@@ -22,7 +22,7 @@ mod upsert;
 mod write;
 
 pub(crate) use custom::unnamed;
-pub(crate) use ddl::Mode as DdlMode;
+pub(crate) use ddl::{ColumnNames, Mode as DdlMode};
 use expr::prec;
 pub use state::MAX_LOWERING_DEPTH;
 pub(crate) use state::Writer;

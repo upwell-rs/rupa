@@ -1,6 +1,8 @@
 use rupa::migrate::commands::{Command, Exit, Format, Redactor, Report};
 use rupa::migrate::schema::TypeRef;
-use rupa::migrate::{ApplyOptions, Planned, RevertTarget, RunError, Version, Warning};
+use rupa::migrate::{
+    ApplyOptions, Error, Planned, RevertTarget, RunError, ValidationError, Version, Warning,
+};
 use rupa::sql::SchemaError;
 use rupa::{DialectId, Execute as _, insert, select};
 
@@ -120,12 +122,11 @@ pub(super) fn case_type_steps_create_and_change_types_on_postgres<H: Harness>(h:
     assert!(!type_exists(h, "address") && !type_exists(h, "parcel_state"));
 }
 
-/// PostgreSQL refuses a new label used in the transaction that adds it,
-/// a field's new type while a column uses the composite, and dropping a type
-/// that columns use. Each fails its migration and leaves the earlier one.
+/// PostgreSQL refuses a new label used in the transaction that adds it and
+/// a field's new type while a column uses the composite. Each fails its
+/// migration and leaves the earlier one.
 pub(super) fn case_postgres_refuses_what_its_type_steps_cannot_do<H: Harness>(h: &mut H) {
-    let refusals: [fn() -> rupa::migrate::Plan; 3] =
-        [add_and_use_a_label, retype_a_used_field, drop_a_used_type];
+    let refusals: [fn() -> rupa::migrate::Plan; 2] = [add_and_use_a_label, retype_a_used_field];
 
     if dialect(h) != DialectId::Postgres {
         return;
@@ -150,6 +151,36 @@ pub(super) fn case_postgres_refuses_what_its_type_steps_cannot_do<H: Harness>(h:
         assert!(has_field(h, "address", "street"));
         assert_eq!(h.count(&format!("{LABELS}'lost'")), 0);
     }
+}
+
+/// PostgreSQL only, whose types the others don't have: dropping a type that
+/// a column uses is refused from the catalog alone, naming the column,
+/// before the target is touched.
+pub(super) fn case_dropping_a_used_type_is_refused_before_acquisition<H: Harness>(h: &mut H) {
+    let entries = [
+        Planned(Plans(planned::<H>("1"), create_parcels)),
+        Planned(Plans(planned::<H>("2"), drop_a_used_type)),
+    ];
+
+    if dialect(h) != DialectId::Postgres {
+        return;
+    }
+
+    let result = wait!(h, h.connect().apply(&catalog(&entries)));
+    let Err(RunError::Infrastructure {
+        source: Error::Validation(ValidationError::Conflict(conflict)),
+        ..
+    }) = &result
+    else {
+        panic!("the drop is refused before acquisition: {result:?}");
+    };
+
+    assert_eq!(
+        conflict.to_string(),
+        "migration 2, step 1: type `parcel_state` is still used by column `state` of table `parcels`"
+    );
+    assert!(!h.table_exists("_rupa_migrations"), "nothing was touched");
+    assert!(!type_exists(h, "parcel_state"));
 }
 
 /// Without composite types, a composite's steps run nothing, and `validate`

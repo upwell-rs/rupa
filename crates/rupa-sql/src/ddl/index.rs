@@ -75,7 +75,7 @@ impl Ddl<'_> {
     /// part that is only a column (error 3762), and every dialect indexes
     /// both the same way. Lowering is followed as deep as the writer follows
     /// it.
-    fn bare_column(&self, node: &ExprNode, depth: usize) -> bool {
+    pub(super) fn bare_column(&self, node: &ExprNode, depth: usize) -> bool {
         match node {
             ExprNode::Column(_) => true,
             ExprNode::Dsl(call) if depth < MAX_LOWERING_DEPTH => call

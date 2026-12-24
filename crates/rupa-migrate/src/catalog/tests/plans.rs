@@ -8,15 +8,13 @@ use rupa_sql::SchemaError;
 use sha2::{Digest, Sha256};
 
 use super::*;
+use crate::fixtures;
 
 pub(super) const NOTES: TableRef = TableRef::new("notes");
 
 /// Planned Rust migrations declare no inputs: their plan is their identity.
 pub(super) fn planless() -> &'static Metadata {
-    Box::leak(Box::new(Metadata {
-        inputs: &[],
-        ..*metadata("1", "")
-    }))
+    fixtures::metadata("1", MigrationKind::Incremental)
 }
 
 pub(super) fn notes() -> Table {
@@ -43,7 +41,7 @@ pub(super) fn notes_title() -> Index {
 }
 
 pub(super) fn plan_digest(plan: fn() -> Plan) -> Checksum {
-    digest(Planned(Fixed(planless(), plan))).expect("valid plan")
+    digest(Planned(Fixture::new(planless(), plan))).expect("valid plan")
 }
 
 pub(super) fn assert_distinct_digests(variants: &[fn() -> Plan], message: &str) {
@@ -58,14 +56,14 @@ pub(super) fn assert_distinct_digests(variants: &[fn() -> Plan], message: &str) 
 
 #[test]
 fn a_planned_migrations_identity_is_its_plan() {
-    let first = digest(Planned(Fixed(planless(), || {
+    let first = digest(Planned(Fixture::new(planless(), || {
         Plan::new().create_table(notes())
     })))
     .expect("planned migrations need no inputs");
-    let refactored = digest(Planned(Fixed(planless(), || {
+    let refactored = digest(Planned(Fixture::new(planless(), || {
         Plan::new().schema(SchemaOp::CreateTable(notes()))
     })));
-    let scripted = digest(Fixed(planless(), Plan::new));
+    let scripted = digest(Fixture::new(planless(), Plan::new));
 
     assert_eq!(
         first,
@@ -136,7 +134,7 @@ fn every_schema_detail_is_checksummed() {
 /// `CHECKSUM_FORMAT`, never an updated expectation.
 #[test]
 fn schema_encoding_is_stable() {
-    let checksum = digest(Planned(Fixed(planless(), || {
+    let checksum = digest(Planned(Fixture::new(planless(), || {
         Plan::new()
             .create_table(notes())
             .add_column_to(
@@ -155,7 +153,7 @@ fn schema_encoding_is_stable() {
 
 #[test]
 fn plans_are_validated_for_the_session_dialect() {
-    let migrations = [Planned(Fixed(planless(), || {
+    let migrations = [Planned(Fixture::new(planless(), || {
         Plan::new().add_column_to(NOTES, ColumnDef::new("slug", ColumnType::Text))
     }))];
     let catalog =
@@ -184,7 +182,7 @@ fn plans_are_validated_for_the_session_dialect() {
 #[test]
 fn an_empty_plan_is_rejected() {
     assert!(matches!(
-        digest(Planned(Fixed(planless(), Plan::new))),
+        digest(Planned(Fixture::new(planless(), Plan::new))),
         Err(ValidationError::EmptyPlan(version)) if version == "1"
     ));
 }
@@ -350,7 +348,7 @@ fn rendered_schema_operations_pass_the_script_grammar() {
     ];
 
     for plan in refused {
-        let migrations = [Planned(Fixed(planless(), plan))];
+        let migrations = [Planned(Fixture::new(planless(), plan))];
         let catalog =
             Catalog::new("primary", VersionScheme::Numbered, &migrations).expect("valid catalog");
 
@@ -369,7 +367,7 @@ fn rendered_schema_operations_pass_the_script_grammar() {
         }
     }
 
-    let migrations = [Planned(Fixed(planless(), || {
+    let migrations = [Planned(Fixture::new(planless(), || {
         Plan::new()
             .create_table(notes())
             .add_column_to(

@@ -37,27 +37,8 @@ fn point(change: TypeChange) -> Plan {
 }
 
 /// A catalog of `migrations`.
-fn catalog_of(migrations: &[Planned<Reversible>]) -> Catalog<'_, Planned<Reversible>> {
+fn catalog_of(migrations: &[Planned<Fixture>]) -> Catalog<'_, Planned<Fixture>> {
     Catalog::new("primary", VersionScheme::Numbered, migrations).expect("valid catalog")
-}
-
-/// A planned migration with an up and a down plan.
-struct Reversible(fn() -> Plan, fn() -> Plan);
-
-impl MigrationInfo for Reversible {
-    fn info(&self) -> &'static Metadata {
-        planless()
-    }
-}
-
-impl PlannedMigration for Reversible {
-    fn plan(&self) -> Plan {
-        (self.0)()
-    }
-
-    fn down(&self) -> Option<Plan> {
-        Some((self.1)())
-    }
 }
 
 #[test]
@@ -159,7 +140,7 @@ fn every_part_of_a_type_step_is_checksummed() {
 /// needs a new `CHECKSUM_FORMAT`, never an updated expectation.
 #[test]
 fn type_step_encoding_is_stable() {
-    let checksum = digest(Planned(Fixed(planless(), || {
+    let checksum = digest(Planned(Fixture::new(planless(), || {
         Plan::new()
             .create_type(&STATUS)
             .create_type(&POINT)
@@ -189,18 +170,17 @@ fn type_step_encoding_is_stable() {
 
 #[test]
 fn a_composites_steps_warn_up_and_down_where_they_run_nothing() {
-    let migrations = [Planned(Reversible(
-        || {
-            Plan::new().create_type(&POINT).alter_type(
-                POINT_REF,
-                TypeChange::AlterAttribute {
-                    name: "x",
-                    ty: ColumnType::BigInt,
-                },
-            )
-        },
-        || Plan::new().drop_type(POINT_REF, TypeKind::Composite),
-    ))];
+    let migrations = [Fixture::new(planless(), || {
+        Plan::new().create_type(&POINT).alter_type(
+            POINT_REF,
+            TypeChange::AlterAttribute {
+                name: "x",
+                ty: ColumnType::BigInt,
+            },
+        )
+    })
+    .down(|| Plan::new().drop_type(POINT_REF, TypeKind::Composite))
+    .planned()];
     let catalog = catalog_of(&migrations);
     let version = catalog.entries[0].version;
     let warning = |dialect| Warning::NoCompositeTypes {
@@ -212,11 +192,11 @@ fn a_composites_steps_warn_up_and_down_where_they_run_nothing() {
     assert_eq!(catalog.warnings(Engine::Postgres), []);
     assert_eq!(
         catalog.warnings(Engine::MySql),
-        [warning(DialectId::MySql); 3]
+        [DialectId::MySql; 3].map(warning)
     );
     assert_eq!(
         catalog.warnings(Engine::Sqlite),
-        [warning(DialectId::Sqlite); 3]
+        [DialectId::Sqlite; 3].map(warning)
     );
     assert_eq!(
         warning(DialectId::MySql).to_string(),
@@ -243,9 +223,9 @@ fn an_enums_step_is_refused_where_there_are_no_enum_types() {
     ];
 
     for up in ups {
-        let migrations = [Planned(Reversible(up, || {
-            Plan::new().drop_type(STATUS_REF, TypeKind::Enum)
-        }))];
+        let migrations = [Fixture::new(planless(), up)
+            .down(|| Plan::new().drop_type(STATUS_REF, TypeKind::Enum))
+            .planned()];
         let catalog = catalog_of(&migrations);
 
         assert!(

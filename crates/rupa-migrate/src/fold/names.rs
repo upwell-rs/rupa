@@ -1,0 +1,197 @@
+//! How each engine compares names, and the names it gives the keys a
+//! migration leaves unnamed.
+
+use rupa_core::ir::TableRef;
+use rupa_core::schema::TypeRef;
+
+use crate::Engine;
+
+/// The longest PostgreSQL name, in bytes.
+const POSTGRES_NAME_BYTES: usize = 63;
+
+/// What a name names, since engines compare some names without case.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Space {
+    /// Tables.
+    Table,
+    /// Enum and composite types.
+    Type,
+    /// Columns, and the fields of a composite type.
+    Column,
+    /// Indexes, and on MySQL unique constraints, which are indexes there.
+    Index,
+    /// Constraints.
+    Constraint,
+    /// The labels of an enum.
+    Label,
+}
+
+/// A name as a step writes it, or as the schema so far has it.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Name<'n> {
+    pub(super) space: Space,
+    /// The schema a table, type or index is named with; `None` for what
+    /// belongs to a table or type.
+    pub(super) schema: Option<&'n str>,
+    pub(super) name: &'n str,
+}
+
+impl<'n> Name<'n> {
+    /// A name of something within a table or type.
+    pub(super) const fn member(space: Space, name: &'n str) -> Self {
+        Self {
+            space,
+            schema: None,
+            name,
+        }
+    }
+
+    /// Whether both certainly name one thing on `engine`.
+    pub(super) fn is(self, engine: Engine, other: Name<'_>) -> bool {
+        self.space == other.space
+            && self.schema == other.schema
+            && same(engine, self.space, self.name, other.name)
+    }
+
+    /// Whether the two may name one thing on `engine`, though they are
+    /// written differently: with and without a schema, since the search path
+    /// or selected database isn't known, or on MySQL in another case, which
+    /// the server's settings tell apart or don't.
+    pub(super) fn may_be(self, engine: Engine, other: Name<'_>) -> bool {
+        let near = |a: &str, b: &str| {
+            if engine == Engine::Postgres {
+                a == b
+            } else {
+                a.eq_ignore_ascii_case(b)
+            }
+        };
+        let schemas = match (self.schema, other.schema) {
+            (Some(a), Some(b)) => near(a, b),
+            _ => true,
+        };
+
+        self.space == other.space
+            && schemas
+            && near(self.name, other.name)
+            && !self.is(engine, other)
+    }
+}
+
+impl From<TableRef> for Name<'static> {
+    fn from(table: TableRef) -> Self {
+        Self {
+            space: Space::Table,
+            schema: table.schema,
+            name: table.name,
+        }
+    }
+}
+
+impl From<TypeRef> for Name<'static> {
+    fn from(ty: TypeRef) -> Self {
+        Self {
+            space: Space::Type,
+            schema: ty.schema,
+            name: ty.name,
+        }
+    }
+}
+
+/// Whether `a` and `b` are one name of `space` on `engine`. PostgreSQL
+/// compares quoted names exactly; MySQL compares columns, indexes and
+/// constraints without case, and SQLite every name but a label.
+pub(super) fn same(engine: Engine, space: Space, a: &str, b: &str) -> bool {
+    let caseless = match engine {
+        Engine::Postgres => false,
+        Engine::MySql => matches!(space, Space::Column | Space::Index | Space::Constraint),
+        Engine::Sqlite => space != Space::Label,
+    };
+
+    if caseless {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a == b
+    }
+}
+
+/// PostgreSQL's name for an unnamed key: `name1_name2_label`, the longer
+/// part shortened first to fit 63 bytes, and the label numbered from 1 while
+/// `taken` says the name is in use.
+pub(super) fn postgres(
+    name1: &str,
+    name2: &str,
+    label: &str,
+    taken: impl Fn(&str) -> bool,
+) -> String {
+    let mut name = object_name(name1, name2, label);
+    let mut pass = 0;
+
+    while taken(&name) {
+        pass += 1;
+        name = object_name(name1, name2, &format!("{label}{pass}"));
+    }
+
+    name
+}
+
+/// `name1_name2_label`, cut as PostgreSQL's `makeObjectName` cuts it.
+fn object_name(name1: &str, name2: &str, label: &str) -> String {
+    let available = POSTGRES_NAME_BYTES.saturating_sub(label.len() + 2);
+    let (mut first, mut second) = (name1.len(), name2.len());
+
+    while first + second > available {
+        if first > second {
+            first -= 1;
+        } else {
+            second -= 1;
+        }
+    }
+
+    format!("{}_{}_{label}", clip(name1, first), clip(name2, second))
+}
+
+/// The longest start of `name` of at most `bytes` bytes.
+fn clip(name: &str, bytes: usize) -> &str {
+    let mut end = bytes;
+
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+
+    &name[..end]
+}
+
+/// MySQL's name for an index named after `base`: `base`, else `base_2`,
+/// `base_3` and on while `taken` says the name is in use.
+pub(super) fn mysql_index(base: &str, taken: impl Fn(&str) -> bool) -> String {
+    let mut name = base.to_owned();
+    let mut number = 1;
+
+    while taken(&name) {
+        number += 1;
+        name = format!("{base}_{number}");
+    }
+
+    name
+}
+
+/// MySQL's name for the next unnamed foreign key of `table`, whose keys are
+/// named `existing`: `table_ibfk_N`, one past the highest `N` there.
+pub(super) fn mysql_foreign_key<'a>(
+    table: &str,
+    existing: impl Iterator<Item = &'a str>,
+) -> String {
+    let prefix = mysql_foreign_key_prefix(table);
+    let highest = existing
+        .filter_map(|name| name.strip_prefix(&prefix)?.parse::<u32>().ok())
+        .max()
+        .unwrap_or(0);
+
+    format!("{prefix}{}", highest + 1)
+}
+
+/// The start of the names MySQL gives the unnamed foreign keys of `table`,
+/// which it renames with the table.
+pub(super) fn mysql_foreign_key_prefix(table: &str) -> String {
+    format!("{table}_ibfk_")
+}

@@ -133,6 +133,9 @@ mod exclusion {
 mod expressions {
     include!("cases/expressions.rs");
 }
+mod fold {
+    include!("cases/fold.rs");
+}
 mod history {
     include!("cases/history.rs");
 }

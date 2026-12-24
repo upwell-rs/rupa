@@ -1,20 +1,21 @@
 mod checksum;
 mod encode;
+mod error;
 mod identity;
 
 use std::fmt;
 
 use rupa_core::dialect::{DialectId, DynDialect};
-use rupa_sql::RenderError;
 
 use checksum::Artifact;
 use identity::{Identity, Member};
 
+pub use error::ValidationError;
 pub use identity::LoweringPanicked;
 
 use crate::{
-    Engine, Metadata, MigrationInfo, MigrationKind, Operation, Plan, Policy, Reversal, ScriptError,
-    Version, VersionError, VersionScheme,
+    Engine, Metadata, MigrationInfo, MigrationKind, Operation, Plan, Policy, Reversal, Version,
+    VersionScheme,
 };
 
 /// Canonical artifact encoding and digest algorithm identity. Frozen from the
@@ -44,84 +45,6 @@ impl fmt::Display for Checksum {
         }
 
         Ok(())
-    }
-}
-
-/// A catalog cannot represent a canonical immutable artifact set.
-#[non_exhaustive]
-#[derive(Debug, thiserror::Error)]
-pub enum ValidationError {
-    /// Invalid explicit stream identifier.
-    #[error("migration stream must be nonempty and contain no whitespace or control characters")]
-    InvalidStream,
-    /// The version does not follow the configured grammar.
-    #[error(transparent)]
-    Version(#[from] VersionError),
-    /// Two artifacts of one kind claim the same version.
-    #[error("duplicate migration version {0}")]
-    Duplicate(Version),
-    /// A snapshot with no incremental at or below its version, so nothing
-    /// for it to stand for.
-    #[error("snapshot {0} covers no incremental at or below its version")]
-    EmptySnapshot(Version),
-    /// A snapshot that declares a down body. A snapshot is never undone:
-    /// the incrementals it covers never ran individually.
-    #[error("snapshot {0} declares a down body; snapshots are never undone")]
-    ReversibleSnapshot(Version),
-    /// An invalid or duplicate logical input path.
-    #[error("invalid or duplicate artifact input path {0:?}")]
-    InputPath(String),
-    /// A declared source contains a lone carriage return.
-    #[error("artifact input {0:?} contains a lone carriage return")]
-    Source(String),
-    /// A planned migration whose plan or down plan has no operations, such
-    /// as a truncated builder chain; recording it would make the completed
-    /// plan a changed checksum wherever the empty one already ran.
-    #[error("planned migration {0} has no operations")]
-    EmptyPlan(String),
-    /// A schema operation the session's dialect cannot express. Boxed to keep
-    /// run errors small.
-    #[error(transparent)]
-    Schema(Box<RenderError>),
-    /// A script refused by the session dialect's grammar before dispatch.
-    #[error(transparent)]
-    Script(#[from] ScriptError),
-    /// The selected session cannot execute the artifact's policy.
-    #[error("migration {0}: the session cannot execute this artifact's policy")]
-    Unsupported(String),
-    /// A DSL lowering panicked computing an artifact's checksum on the
-    /// session's dialect.
-    #[error(transparent)]
-    Lowering(#[from] LoweringPanicked),
-    /// A MySQL `RENAME COLUMN` of a column that a CHECK constraint other
-    /// than rupa's own length check uses. MySQL cannot rename a column a
-    /// check uses, and rupa rewrites only its own `length(col) = N` and
-    /// `length(col) <= N` checks around the rename, never a user's. Refused
-    /// at apply time before anything was sent, so nothing changed.
-    #[error(
-        "cannot rename column {column:?} of table {table:?} on MySQL: CHECK constraint {constraint:?} uses it; drop or rewrite that check in a native step"
-    )]
-    CheckedRename {
-        /// The table whose column was to be renamed.
-        table: String,
-        /// The column's current name.
-        column: String,
-        /// The CHECK constraint that uses the column.
-        constraint: String,
-    },
-    /// A native operation of another engine than the session's.
-    #[error("a native {} script cannot run on a {dialect:?} session", .engine.as_str())]
-    Native {
-        /// The engine the script is written for.
-        engine: Engine,
-        /// The session's dialect.
-        dialect: DialectId,
-    },
-}
-
-impl From<RenderError> for ValidationError {
-    fn from(error: RenderError) -> Self {
-        Self::Schema(Box::new(error))
     }
 }
 
@@ -252,9 +175,10 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
 
     /// Checks the catalog offline against what `engine`'s sessions can
     /// execute: every kind and policy is supported, every planned script, down
-    /// scripts included, passes the engine's grammar and every planned schema
-    /// operation renders. Every entry's checksum for the engine's dialect is
-    /// computed, which lowers its DSL calls for that dialect only.
+    /// scripts included, passes the engine's grammar, every planned schema
+    /// operation renders and can follow the migrations before it. Every
+    /// entry's checksum for the engine's dialect is computed, which lowers
+    /// its DSL calls for that dialect only.
     /// Apply runs the same checks before it touches a target.
     pub fn validate(&self, engine: Engine) -> Result<(), ValidationError> {
         self.check(engine.dialect(), engine.policies())
@@ -262,7 +186,8 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
 
     /// Rejects what a session of `dialect` honouring `policies` cannot
     /// execute: every artifact runs under a supported policy, and every
-    /// planned script and schema operation must pass the dialect. Computes
+    /// planned script and schema operation must pass the dialect, and each
+    /// planned step must follow the steps before it. Computes
     /// every entry's checksum for `dialect` first, so a panicking DSL
     /// lowering is an error before rendering lowers it again.
     pub(crate) fn check(
@@ -285,6 +210,10 @@ impl<'a, M: MigrationInfo> Catalog<'a, M> {
             .flat_map(Plan::operations)
         {
             render(operation, dialect)?;
+        }
+
+        if let Some(engine) = Engine::ALL.into_iter().find(|e| e.dialect() == dialect) {
+            self.fold(engine, &mut Vec::new())?;
         }
 
         Ok(())

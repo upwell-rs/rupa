@@ -104,10 +104,15 @@ fn where_a_comment_sits_and_what_it_says_are_checksummed() {
 fn rendered_comments_pass_the_script_grammar() {
     const TRICKY: &str = "it's _rupa_x; COMMIT; -- /*! SET x */ $$";
 
-    let migrations = [Planned(Fixed(planless(), || {
+    let migrations = [Planned(Fixture::new(planless(), || {
         Plan::new()
             .create_table(notes().column(slug().comment(TRICKY)).comment(TRICKY))
-            .add_column_to(NOTES, slug().comment(TRICKY))
+            .add_column_to(
+                NOTES,
+                ColumnDef::new("summary", ColumnType::Text)
+                    .nullable()
+                    .comment(TRICKY),
+            )
             .comment_table(NOTES, Some(TRICKY))
             .comment_column(NOTES, slug().comment(TRICKY))
             .comment_table(NOTES, None)

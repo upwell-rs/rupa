@@ -27,6 +27,7 @@ mod constraint;
 mod custom;
 mod error;
 mod expr;
+mod fold;
 mod index;
 pub(crate) mod literal;
 mod render;
@@ -36,6 +37,11 @@ mod types;
 
 pub use error::{
     ConstraintChange, ExprRefusal, IndexRefusal, LabelRefusal, SchemaError, Uncreatable,
+};
+#[doc(hidden)]
+pub use fold::{
+    IndexKeyPart, IndexKeyPartKind, IndexKeyText, column_type_name, expression_columns,
+    index_key_text,
 };
 pub use render::render_schema;
 

@@ -112,7 +112,7 @@ fn indexed(def: &'static DslFnDef) -> Plan {
 
 /// The checksum on `dialect` of the only entry of a catalog of `plan`.
 fn digest_on(plan: fn() -> Plan, dialect: DialectId) -> Checksum {
-    let migrations = [Planned(Fixed(planless(), plan))];
+    let migrations = [Planned(Fixture::new(planless(), plan))];
     let catalog =
         Catalog::new("primary", VersionScheme::Numbered, &migrations).expect("valid catalog");
 
@@ -217,7 +217,9 @@ fn the_target_dialects_lowering_changes_its_checksum_only() {
 
 #[test]
 fn a_plan_renders_for_the_dialect_its_status_and_checksums_name() {
-    let migrations = [Planned(Fixed(planless(), || indexed(&POSTGRES_TRIMMED)))];
+    let migrations = [Planned(Fixture::new(planless(), || {
+        indexed(&POSTGRES_TRIMMED)
+    }))];
     let catalog =
         Catalog::new("primary", VersionScheme::Numbered, &migrations).expect("valid catalog");
     let fresh = Inspection {
@@ -242,7 +244,9 @@ fn a_plan_renders_for_the_dialect_its_status_and_checksums_name() {
 
 #[test]
 fn a_lowering_that_panics_on_an_unused_dialect_is_never_run_for_another() {
-    let migrations = [Planned(Fixed(planless(), || indexed(&SQLITE_PANICS)))];
+    let migrations = [Planned(Fixture::new(planless(), || {
+        indexed(&SQLITE_PANICS)
+    }))];
 
     let catalog = Catalog::new("primary", VersionScheme::Numbered, &migrations)
         .expect("building a catalog lowers nothing");
@@ -266,7 +270,9 @@ fn a_lowering_that_panics_on_an_unused_dialect_is_never_run_for_another() {
 
 #[test]
 fn a_lowering_that_panics_on_the_target_is_a_typed_error() {
-    let migrations = [Planned(Fixed(planless(), || indexed(&SQLITE_PANICS)))];
+    let migrations = [Planned(Fixture::new(planless(), || {
+        indexed(&SQLITE_PANICS)
+    }))];
     let expected = LoweringPanicked {
         version: VersionScheme::Numbered.parse("1").expect("version"),
         dialect: DialectId::Sqlite,
@@ -292,7 +298,9 @@ fn a_lowering_that_panics_on_the_target_is_a_typed_error() {
 
 #[test]
 fn a_panicking_lowering_runs_once_per_dialect() {
-    let migrations = [Planned(Fixed(planless(), || indexed(&COUNTED_PANIC)))];
+    let migrations = [Planned(Fixture::new(planless(), || {
+        indexed(&COUNTED_PANIC)
+    }))];
 
     let catalog =
         Catalog::new("primary", VersionScheme::Numbered, &migrations).expect("valid catalog");
@@ -306,10 +314,10 @@ fn a_panicking_lowering_runs_once_per_dialect() {
 #[test]
 fn only_an_encoding_reaching_a_dsl_call_depends_on_the_dialect() {
     let migrations = [
-        Planned(Fixed(planless(), || {
+        Planned(Fixture::new(planless(), || {
             Plan::new().create_index(on(call("lower", column("title"))))
         })),
-        Planned(Fixed(
+        Planned(Fixture::new(
             Box::leak(Box::new(Metadata {
                 version: "2",
                 ..*planless()
@@ -431,7 +439,7 @@ fn every_dialect_has_a_cache_slot() {
         DialectId::Sqlite,
         DialectId::Memory,
     ];
-    let migrations = [Planned(Fixed(planless(), || indexed(&COUNTED)))];
+    let migrations = [Planned(Fixture::new(planless(), || indexed(&COUNTED)))];
 
     let catalog =
         Catalog::new("primary", VersionScheme::Numbered, &migrations).expect("valid catalog");

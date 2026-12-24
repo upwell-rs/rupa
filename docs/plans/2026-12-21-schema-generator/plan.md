@@ -794,7 +794,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   composite step runs nothing and warns, in the report and all three commands, and a column of one is
   refused before the target is acquired; an enum step there is a typed error until T11; each part of an operation changes
   the checksum; pinned checksums are unchanged; done when: the migration suites and the branch checks pass
-- [ ] **T10 — Fold plans into a schema** — tier: senior; depends on: T9;
+- [x] **T10 — Fold plans into a schema** — tier: senior; depends on: T9;
   files: `crates/rupa-migrate/src/fold/`, `crates/rupa-migrate/src/lib.rs`, `crates/rupa-sql/src/ddl/`,
   `crates/rupa-conformance/`; senior because of its rename and drop rules; adds the context, `Folder`,
   `FoldError` and every `SchemaOp`, compiled without the `schema` feature because `apply` uses them; `Operation::Sql` and `Native` are uncertain when
@@ -1196,3 +1196,38 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   `Uncreatable`. `Report`, `Report::Validated`, `ApplyReport`, `RevertReport`, `ApplyPlan` and `RevertPlan`
   are `#[non_exhaustive]` (breaking, in the footer). Each mode's `Session` and command traits moved into
   `session.rs` and `run.rs`. `SchemaOp` stays exhaustive on purpose. Size: about 615 code lines.
+
+### T10 (fold plans)
+
+- The fold lives in `rupa-migrate/src/fold/`; `Folder` (`new`, `plan`, `finish`) is public with `FoldError`
+  (`migration`, `step`, boxed `FoldErrorKind`), `SchemaObject` and `PlanSource`. Unnamed keys and indexes get
+  each engine's own names (PostgreSQL `_key`/`_fkey` with the 63-byte rule, MySQL `_ibfk_N`, SQLite unnamed).
+- Index and unique names share one namespace per schema (per table on MySQL); check constraints per table,
+  and on PostgreSQL every constraint. Renaming onto the same name is not a conflict. Type steps fold on
+  PostgreSQL only.
+- `Warning` loses `Copy` and gains `UnknownName`; `ValidationError` gains `Conflict` (breaking, in the footer).
+- Expression and predicate index text comes from rupa's renderer; the fold-equals-`read_schema` corpus avoids
+  expressions. `public.t` and `t` are not unified; both are left for T12 or the follow-up plan.
+- `separate_uniques` moved to `database/uniques.rs` so the reader and the fold share it.
+- Existing tests that the new checks refuse were changed to stay valid (renames, types, `rendered_comments`,
+  the bounded fixture); dropping a used type became its own PostgreSQL case. The unknown-name case asserts
+  that the database refuses the step (`RunError::Migration`).
+- Size: about 1,941 code lines (rustloc). The owner chose to keep T10 as one PR (Q13).
+- Review fix round: the check refuses only what is certain. A SQL or native step, or a step under another
+  spelling of a name (`users` and `public.users`, since the search path isn't known), makes what it may have
+  changed uncertain; `Folder` treats the two spellings as two names and refuses a mix.
+- What was dropped is remembered inside the table or type it belonged to. A dropped column takes its checks,
+  uniques and the indexes that name it, as each engine does; a rename rewrites expressions and conditions.
+- The check folds back from every version a target can be at, on the plain path and from each snapshot.
+  Unknown names at or below the first snapshot are not reported, since their migrations may have been removed.
+- `ValidationError` moved to `catalog/error.rs`; tests share one planned-migration fixture (`fixtures.rs`). A
+  conformance case runs 23 scenarios the check could have refused against each database.
+- Known gaps: PostgreSQL names over 63 bytes given by the user are not cut in the fold; dropping a primary key
+  by constraint name on PostgreSQL is not folded; an enum rename does not reach index expression text;
+  re-applying after a revert is not checked; the check's time grows with the square of the migration count.
+- Size after the round: 2,715 code lines (rustloc). The owner chose again to keep T10 as one PR (Q14).
+- Second fix round: a step on a column or type a SQL step made still updates the keys, indexes and columns that
+  name it, and what goes along with a drop is recorded as dropped only if it was certainly part of it. When
+  checking, a name the engine chose is never certain, since a relation no migration made may have pushed it to
+  another; a clash with such a name is left to the database. `PlanSource` is ordered. The conformance case holds
+  33 scenarios. Size: 2,734 code lines (rustloc).

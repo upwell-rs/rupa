@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 use super::{Failure, Outcome, Report, human};
 use crate::{
     Attempt, Blocker, CatalogEntry, Classification, Coverage, CoverageSource, Direction, Engine,
-    Exclusion, Execution, HistoryEntry, MigrationKind, RecoveryAction, Reversal, Status, Version,
-    Warning,
+    Exclusion, Execution, HistoryEntry, MigrationKind, RecoveryAction, Reversal, SchemaObject,
+    Status, Version, Warning,
 };
 
 /// The report format and its version.
@@ -314,5 +314,37 @@ fn warning(warning: &Warning) -> Value {
             "type": { "schema": ty.schema, "name": ty.name },
             "message": warning.to_string(),
         }),
+        Warning::UnknownName { version, object } => json!({
+            "kind": "unknown-name",
+            "version": version.to_string(),
+            "object": schema_object(object),
+            "message": warning.to_string(),
+        }),
+    }
+}
+
+fn schema_object(object: &SchemaObject) -> Value {
+    match object {
+        SchemaObject::Table { schema, name } => {
+            json!({ "kind": "table", "schema": schema, "name": name })
+        }
+        SchemaObject::Column { table, column } => {
+            json!({ "kind": "column", "table": table, "name": column })
+        }
+        SchemaObject::Index { table, name } => {
+            json!({ "kind": "index", "table": table, "name": name })
+        }
+        SchemaObject::Constraint { table, name } => {
+            json!({ "kind": "constraint", "table": table, "name": name })
+        }
+        SchemaObject::Type { schema, name } => {
+            json!({ "kind": "type", "schema": schema, "name": name })
+        }
+        SchemaObject::Label { ty, label } => {
+            json!({ "kind": "label", "type": ty, "name": label })
+        }
+        SchemaObject::Attribute { ty, name } => {
+            json!({ "kind": "field", "type": ty, "name": name })
+        }
     }
 }

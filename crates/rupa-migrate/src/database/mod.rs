@@ -9,9 +9,11 @@
 pub(crate) mod read;
 mod schema;
 mod table;
+mod uniques;
 
 pub use schema::{DatabaseSchema, DatabaseType, DatabaseTypeKind};
 pub use table::{
     DatabaseColumn, DatabaseColumnType, DatabaseForeignKey, DatabaseIndex, DatabaseIndexPart,
     DatabaseReferentialAction, DatabaseTable, DatabaseUnique, Supplied,
 };
+pub(crate) use uniques::separate_uniques;
