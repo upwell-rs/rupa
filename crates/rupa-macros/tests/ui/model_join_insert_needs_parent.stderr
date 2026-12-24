@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: `Regional` is only inserted under a parent, which supplies columns it lacks: a joined row has none, so `customer` needs a model with a plain `insert`
+  --> tests/ui/model_join_insert_needs_parent.rs:20:41
+   |
+20 |     #[inner_join(via = Order::customer, insert)]
+   |                                         ^^^^^^ evaluation of `_` failed here

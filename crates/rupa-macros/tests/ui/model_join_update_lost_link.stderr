@@ -1,0 +1,11 @@
+error[E0080]: evaluation panicked: an insert would lose which row `reviewer` holds: `update` writes nothing then, and the model has no field for the column that refers to the row; add one, or `insert`
+  --> tests/ui/model_join_update_lost_link.rs:32:40
+   |
+32 |     #[left_join(via = Order::reviewer, update)]
+   |                                        ^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: this Insertable struct is missing field `customer_id` of `Order`, which is neither nullable nor generated; add the field, or mark it `#[column(generated)]` on `Order` if the database supplies it
+  --> tests/ui/model_join_update_lost_link.rs:38:25
+   |
+38 | #[model(entity = Order, insert, update)]
+   |                         ^^^^^^ evaluation of `_` failed here

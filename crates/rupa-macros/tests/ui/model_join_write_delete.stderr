@@ -1,0 +1,11 @@
+error: a joined row is not deleted with the row that refers to it, since others may refer to it too: delete it on its own
+  --> tests/ui/model_join_write_delete.rs:26:70
+   |
+26 | pub struct Inner { note: String, #[inner_join(via = Order::customer, delete)] customer: CustomerEdit }
+   |                                                                      ^^^^^^
+
+error: a joined row is not deleted with the row that refers to it, since others may refer to it too: delete it on its own
+  --> tests/ui/model_join_write_delete.rs:30:84
+   |
+30 | pub struct Left { note: String, #[left_join(via = Order::reviewer, insert, update, delete)] reviewer: Option<CustomerEdit> }
+   |                                                                                    ^^^^^^
