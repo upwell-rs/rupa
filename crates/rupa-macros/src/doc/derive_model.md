@@ -230,12 +230,9 @@ update::<Order>().one(&order).execute(&db)?;
   column that links it first, in the same transaction, then load again.
 - Moving it in the model instead fails: with `insert` and a key the
   application supplies, as a unique violation, since the parent has no
-  such row and the insert hits the primary key; otherwise, under
-  `update`, as `WriteError::NotFound`.
-- Without `update`, some saves succeed and move nothing. With `insert`
-  and a key the database generates, the row counts as stored: it stays
-  where it was, or with `delete` as well is deleted. With `delete` alone
-  it is deleted.
+  such row and the insert hits the primary key; otherwise, under `insert`
+  or `update`, as `WriteError::NotFound`. With `delete` alone the save
+  succeeds and deletes the row.
 - With a key the application supplies and `delete`, the row may instead
   be deleted under the old parent before the new one looks for it: when
   the old parent comes earlier in its list, or is removed from it. With
@@ -255,10 +252,13 @@ update::<Order>().one(&order).execute(&db)?;
   `filter`: rows the filter hides stay. It can't go with `limit`. A list
   that was never loaded is empty, and deletes every row the filter
   matches.
-- A model may have several lists of one table, by `filter` or by relation.
-  A row that any written one holds is not deleted through another, so it
-  can move between them. A list without write options keeps no row: it
-  only shows what was read.
+- A model may have several lists of one table, by `filter` or by
+  relation. A row that any written one holds is not deleted through
+  another, so it can move between lists that differ by `filter`. It can't
+  move between lists of different relations, which changes the column that
+  links it: the list it moves to takes it for a row of another parent,
+  and with `delete` alone the row stays as it was. A list without write
+  options keeps no row: it only shows what was read.
 - A model with a written list is no `Insertable` or `Updatable`, since a
   statement of its own row would drop the list. So `.value(&m)` and
   `.one(&m)` give a `Write` of all its rows instead of a statement to
