@@ -1,6 +1,19 @@
-//! Carts with lists that only add rows.
+//! Carts with several lists of one table, and with lists that only add rows.
 
 use super::*;
+
+/// A cart with its lines in two lists, by whether they are in stock.
+#[derive(Debug, Clone, PartialEq, rupa::Model)]
+#[model(entity = Cart, insert, update)]
+pub struct SplitCart {
+    #[id]
+    id: Option<i64>,
+    note: String,
+    #[loaded(insert, update, delete, filter = qty > 0, order_by = id asc)]
+    stocked: Vec<LineEdit>,
+    #[loaded(insert, update, delete, filter = qty == 0, order_by = id asc)]
+    empty: Vec<LineEdit>,
+}
 
 /// A cart whose save adds slots and codes, and replaces the codes.
 #[derive(Debug, Clone, PartialEq, rupa::Model)]
@@ -13,6 +26,62 @@ pub struct AddingCart {
     slots: Vec<SlotEdit>,
     #[loaded(insert, delete, order_by = code asc)]
     codes: Vec<CodeEdit>,
+}
+
+/// Inserts a cart with a stocked line and an empty one, and reads it back.
+async fn split<E: Transactional>(e: &E) -> SplitCart {
+    let cart = SplitCart {
+        id: None,
+        note: "first".into(),
+        stocked: vec![line(None, "bolt", 1, vec![mark(None, "urgent")])],
+        empty: vec![line(None, "nut", 0, Vec::new())],
+    };
+
+    insert::<Cart>()
+        .value(&cart)
+        .affected()
+        .execute(e)
+        .await
+        .expect("inserts the cart");
+
+    load_split(e).await
+}
+
+async fn load_split<E: Executor>(e: &E) -> SplitCart {
+    select::<SplitCart>()
+        .one()
+        .execute(e)
+        .await
+        .expect("the cart")
+}
+
+/// A save deletes from every list before it writes a row: a unique value
+/// freed from the second list is used in the first, and a new row of the
+/// first list that the second would load is not deleted.
+pub async fn case_write_deletes_from_every_list_first<E: Transactional>(e: &E) {
+    let mut cart = split(e).await;
+
+    cart.empty.clear();
+    cart.stocked.push(line(None, "nut", 2, Vec::new()));
+
+    save(e, &cart).await;
+
+    let saved = load_split(e).await;
+
+    cart.stocked[1].id = saved.stocked[1].id;
+
+    assert_eq!(saved, cart);
+
+    cart.stocked.push(line(None, "late", 0, Vec::new()));
+
+    save(e, &cart).await;
+
+    let saved = load_split(e).await;
+
+    cart.empty = cart.stocked.split_off(2);
+    cart.empty[0].id = saved.empty[0].id;
+
+    assert_eq!(saved, cart);
 }
 
 /// `insert` without `update` adds the listed rows that the parent does not

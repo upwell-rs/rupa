@@ -7,6 +7,15 @@
 //! `None`; its linked columns always take the parent's values. Where the
 //! application supplies the key, only the database knows whether a child is
 //! new, so each is looked for first.
+//!
+//! The fields of a model are written in this order, so that a freed unique
+//! value can be used again, whichever list it is freed from:
+//!
+//! 1. [`delete_children`], for every field with `delete`;
+//! 2. for every field, [`update_children`] with `update`,
+//!    [`insert_new_children`] with `insert`, or [`save_children`] with both.
+//!
+//! Under a new parent only [`insert_children`] applies.
 
 use crate::capability::{CanDelete, CanInsert};
 use crate::entity::Relation;
