@@ -64,7 +64,7 @@
 //! in their first poll and so cannot be cancelled midway.
 
 #[cfg(all(test, feature = "async"))]
-mod async_tests;
+pub(crate) mod async_tests;
 #[cfg(feature = "async")]
 pub(crate) mod asynchronous;
 mod gate;
@@ -72,7 +72,7 @@ mod state;
 #[cfg(feature = "sync")]
 pub(crate) mod sync;
 #[cfg(all(test, feature = "sync"))]
-mod sync_tests;
+pub(crate) mod sync_tests;
 #[cfg(test)]
 mod tests;
 

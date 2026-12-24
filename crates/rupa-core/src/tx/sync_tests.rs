@@ -5,17 +5,18 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
-use crate::dialect::Postgres;
+use crate::dialect::{DialectId, Postgres};
 use crate::error::ResultError;
 use crate::exec::{Engine, ExecError, Immediate, Outcome};
 use crate::ir::Statement;
 use crate::lock::LockKey;
+use crate::observe::{self, Slow, SqlText, StatementInfo};
 use crate::query::Expect;
 use crate::raw;
 use crate::sync::{Executor, Transaction, Transactional, Tx, TxConnection};
 
 #[derive(Debug, thiserror::Error)]
-enum Fake {
+pub(crate) enum Fake {
     #[error(transparent)]
     Tx(#[from] TxError),
     #[error(transparent)]
@@ -44,7 +45,7 @@ enum Sent {
 /// A connection that, while `refusing`, fails transaction-control
 /// statements.
 #[derive(Debug, Default)]
-struct Conn {
+pub(crate) struct Conn {
     refusing: AtomicBool,
     sent: Mutex<Vec<Sent>>,
     slot: TxSlot,
@@ -77,10 +78,14 @@ impl Executor for Conn {
         &Postgres
     }
 
-    fn execute(&self, _statement: &Statement, _expect: Expect) -> Result<Outcome, Fake> {
-        self.record(Sent::Statement);
+    fn execute(&self, statement: &Statement, _expect: Expect) -> Result<Outcome, Fake> {
+        let info = StatementInfo::new(DialectId::Postgres, statement, SqlText::Runtime);
 
-        Ok(Outcome::Affected(1))
+        observe::now(info, Slow::default(), || {
+            self.record(Sent::Statement);
+
+            Ok(Outcome::Affected(1))
+        })
     }
 }
 

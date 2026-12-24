@@ -15,11 +15,12 @@ use crate::error::ResultError;
 use crate::exec::{Awaited, ExecError, Outcome};
 use crate::ir::Statement;
 use crate::lock::{LockKey, LockNamespace, LockState};
+use crate::observe::{self, Slow, SqlText, StatementInfo};
 use crate::query::Expect;
 
 /// The fake's error: only the typed errors the guards raise themselves.
 #[derive(Debug, thiserror::Error)]
-enum Fake {
+pub(crate) enum Fake {
     #[error(transparent)]
     Tx(#[from] TxError),
     #[error(transparent)]
@@ -39,7 +40,7 @@ impl ExecError for Fake {
 /// leaves transaction-control statements unanswered. It defers and sends
 /// owed rollbacks, and refuses use once poisoned, as async drivers do.
 #[derive(Debug)]
-struct HeldConn {
+pub(crate) struct HeldConn {
     held: AtomicBool,
     sent: Mutex<Vec<TxStatement>>,
     pending: PendingRollback,
@@ -48,7 +49,7 @@ struct HeldConn {
 }
 
 impl HeldConn {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             held: AtomicBool::new(false),
             sent: Mutex::default(),
@@ -58,7 +59,7 @@ impl HeldConn {
         }
     }
 
-    fn hold(&self, held: bool) {
+    pub(crate) fn hold(&self, held: bool) {
         self.held.store(held, Ordering::Relaxed);
     }
 
@@ -125,15 +126,17 @@ impl Executor for HeldConn {
 
     fn execute(
         &self,
-        _statement: &Statement,
+        statement: &Statement,
         _expect: Expect,
     ) -> impl Future<Output = Result<Outcome, Fake>> + Send {
-        std::future::ready(
-            self.locks
-                .usable()
-                .map(|()| Outcome::Affected(1))
-                .map_err(Fake::from),
-        )
+        let info = StatementInfo::new(DialectId::Postgres, statement, SqlText::Runtime);
+        let outcome = self
+            .locks
+            .usable()
+            .map(|()| Outcome::Affected(1))
+            .map_err(Fake::from);
+
+        observe::awaited(info, Slow::default(), std::future::ready(outcome))
     }
 }
 
@@ -187,14 +190,14 @@ impl Transactional for HeldConn {
 }
 
 /// Polls `future` once, then drops it: `true` if it was still pending.
-fn poll_once_and_drop<F: Future>(future: F) -> bool {
+pub(crate) fn poll_once_and_drop<F: Future>(future: F) -> bool {
     let mut cx = Context::from_waker(Waker::noop());
 
     pin!(future).poll(&mut cx).is_pending()
 }
 
 /// Polls `future` to its output; it must not wait.
-fn now<F: Future>(future: F) -> F::Output {
+pub(crate) fn now<F: Future>(future: F) -> F::Output {
     let mut cx = Context::from_waker(Waker::noop());
 
     match pin!(future).poll(&mut cx) {

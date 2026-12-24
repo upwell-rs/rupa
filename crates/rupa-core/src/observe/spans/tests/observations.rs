@@ -1,18 +1,13 @@
-//! The `tracing` signals, seen by a small subscriber.
+//! Observations of single statements and of bare transaction guards.
 
-use std::collections::BTreeMap;
-use std::fmt;
 use std::future;
-use std::pin::pin;
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::pin::{Pin, pin};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
-use tracing::field::{Field, Visit};
-use tracing::span::{Attributes, Id, Record};
-use tracing::subscriber::Interest;
-use tracing::{Dispatch, Event, Level, Metadata, Subscriber, dispatcher};
+use tracing::Level;
 
+use super::capture::Capture;
 use crate::dialect::DialectId;
 use crate::error::{ConstraintKind, ErrorKind, ResultError};
 use crate::exec::ExecError;
@@ -42,137 +37,13 @@ impl ExecError for Refused {
     }
 }
 
-/// A span or event as the subscriber saw it.
-#[derive(Debug)]
-struct Seen {
-    name: &'static str,
-    target: String,
-    level: Level,
-    fields: BTreeMap<&'static str, String>,
-    /// The index of the span it was made in.
-    parent: Option<usize>,
-}
-
-impl Seen {
-    fn new(metadata: &Metadata<'_>, parent: Option<usize>) -> Self {
-        Self {
-            name: metadata.name(),
-            target: metadata.target().to_owned(),
-            level: *metadata.level(),
-            fields: BTreeMap::new(),
-            parent,
-        }
-    }
-
-    fn field(&self, name: &str) -> Option<&str> {
-        self.fields.get(name).map(String::as_str)
-    }
-}
-
-impl Visit for Seen {
-    fn record_str(&mut self, field: &Field, value: &str) {
-        self.fields.insert(field.name(), value.to_owned());
-    }
-
-    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
-        self.fields.insert(field.name(), format!("{value:?}"));
-    }
-}
-
-/// Everything the subscriber was told.
-#[derive(Debug, Default)]
-struct Log {
-    spans: Vec<Seen>,
-    events: Vec<Seen>,
-    entered: Vec<usize>,
-}
-
-/// Takes everything up to `max`.
-#[derive(Clone)]
-struct Capture {
-    max: Level,
-    log: Arc<Mutex<Log>>,
-}
-
-impl Capture {
-    fn new(max: Level) -> Self {
-        Self {
-            max,
-            log: Arc::default(),
-        }
-    }
-
-    fn log(&self) -> MutexGuard<'_, Log> {
-        self.log.lock().expect("no test panics while it records")
-    }
-
-    /// Runs `run` with this as the thread's subscriber.
-    fn during<T>(&self, run: impl FnOnce() -> T) -> T {
-        /// While a second dispatcher lives, `tracing` asks all of them about a
-        /// callsite, not only the one of the thread that reaches it first.
-        static OTHER: LazyLock<Dispatch> =
-            LazyLock::new(|| Dispatch::new(Capture::new(Level::TRACE)));
-
-        LazyLock::force(&OTHER);
-
-        dispatcher::with_default(&Dispatch::new(self.clone()), run)
-    }
-}
-
-/// The index of the span `id` names.
-fn index(id: &Id) -> usize {
-    usize::try_from(id.into_u64() - 1).expect("a test makes few spans")
-}
-
-impl Subscriber for Capture {
-    fn register_callsite(&self, _: &'static Metadata<'static>) -> Interest {
-        Interest::sometimes()
-    }
-
-    fn enabled(&self, metadata: &Metadata<'_>) -> bool {
-        *metadata.level() <= self.max
-    }
-
-    fn new_span(&self, attributes: &Attributes<'_>) -> Id {
-        let mut log = self.log();
-        let mut span = Seen::new(attributes.metadata(), log.entered.last().copied());
-
-        attributes.record(&mut span);
-        log.spans.push(span);
-
-        Id::from_u64(log.spans.len() as u64)
-    }
-
-    fn record(&self, id: &Id, values: &Record<'_>) {
-        values.record(&mut self.log().spans[index(id)]);
-    }
-
-    fn record_follows_from(&self, _: &Id, _: &Id) {}
-
-    fn event(&self, event: &Event<'_>) {
-        let mut log = self.log();
-        let mut seen = Seen::new(event.metadata(), log.entered.last().copied());
-
-        event.record(&mut seen);
-        log.events.push(seen);
-    }
-
-    fn enter(&self, id: &Id) {
-        self.log().entered.push(index(id));
-    }
-
-    fn exit(&self, _: &Id) {
-        self.log().entered.pop();
-    }
-}
-
 fn info(sql: SqlText<'_>) -> StatementInfo<'_> {
     let query = raw().sql("SELECT 1").rows::<i64>();
 
     StatementInfo::new(DialectId::Postgres, query.statement(), sql)
 }
 
-fn poll<F: Future>(future: std::pin::Pin<&mut F>) -> Poll<F::Output> {
+fn poll<F: Future>(future: Pin<&mut F>) -> Poll<F::Output> {
     future.poll(&mut Context::from_waker(Waker::noop()))
 }
 
