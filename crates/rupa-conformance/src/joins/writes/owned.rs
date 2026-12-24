@@ -124,8 +124,8 @@ pub struct AdoptingCart {
 /// generated must be its parent's. One moved from another parent is
 /// `NotFound`, and nothing is deleted, not even under the parent it left.
 pub async fn case_write_a_moved_row_is_refused<E: Transactional>(e: &E) {
-    let first = stored(e, new_cart("welcome")).await;
-    let second = stored(e, new_cart("other")).await;
+    let mut first = stored(e, new_cart("welcome")).await;
+    let mut second = stored(e, new_cart("other")).await;
     let before = tables(e).await;
     let mut remarked = select::<RemarkedCart>()
         .filter(|_| Cart::ID.eq(1))
@@ -145,7 +145,7 @@ pub async fn case_write_a_moved_row_is_refused<E: Transactional>(e: &E) {
     let adopting = AdoptingCart {
         id: second.id,
         note: "changed".into(),
-        lines: vec![second.lines[1].clone(), first.lines[0].clone()],
+        lines: vec![second.lines.remove(1), first.lines.remove(0)],
     };
     let written = update::<Cart>().one(&adopting).execute(e).await;
 

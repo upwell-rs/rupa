@@ -205,9 +205,17 @@ impl Linked {
 pub(super) fn resolve(input: Input, earlier: &[Step]) -> Value {
     match input {
         Input::Value(value) => value,
-        Input::Stored(StoredColumn { node, at }) => row_at(earlier, node)
-            .and_then(|row| row.found(at))
-            .cloned()
+        stored => resolved(&stored, earlier).clone(),
+    }
+}
+
+/// The value of `input`, borrowed, whose row is among the operations run
+/// before.
+pub(super) fn resolved<'s>(input: &'s Input, earlier: &'s [Step]) -> &'s Value {
+    match input {
+        Input::Value(value) => value,
+        Input::Stored(StoredColumn { node, at }) => row_at(earlier, *node)
+            .and_then(|row| row.found(*at))
             .expect("a graph's rows refer to rows written before them"),
     }
 }
