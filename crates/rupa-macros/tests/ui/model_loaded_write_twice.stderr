@@ -1,0 +1,5 @@
+error: `insert` given twice
+  --> tests/ui/model_loaded_write_twice.rs:13:77
+   |
+13 | pub struct UserEdit { #[id] id: Option<i64>, name: String, #[loaded(insert, insert)] posts: Vec<Post> }
+   |                                                                             ^^^^^^

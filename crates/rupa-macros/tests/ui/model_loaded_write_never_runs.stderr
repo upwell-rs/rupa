@@ -1,0 +1,5 @@
+error: `update` of `posts` never runs without `update` on the model: add it to `#[model(..)]`
+  --> tests/ui/model_loaded_write_never_runs.rs:17:69
+   |
+17 | pub struct UserEdit { #[id] id: Option<i64>, name: String, #[loaded(update)] posts: Vec<PostEdit> }
+   |                                                                     ^^^^^^
