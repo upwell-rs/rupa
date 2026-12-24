@@ -20,7 +20,8 @@ migrations = [
     "dep:rupa-migrate",
 ]
 # The shared check of what a SQL driver reports through `tracing`
-# (`run_observed`, and `run_observed_migration` with `migrations`).
+# (`run_observed` and `run_observed_connection`, and `run_observed_migration`
+# with `migrations`).
 observed = ["rupa/tracing", "dep:tracing"]
 
 [dependencies]

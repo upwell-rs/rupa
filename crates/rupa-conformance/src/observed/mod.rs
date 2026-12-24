@@ -1,11 +1,13 @@
 //! What a SQL driver reports through `tracing`: one observation for each
-//! statement it sends for the application and none for anything else, with no
-//! value, run-time text or database message in it. The memory backend sends no
+//! statement it sends for the application, transaction, connection, migration
+//! and schema change, and none for rupa's own bookkeeping, with no value,
+//! run-time text or name, connection setting or database message in it. The memory backend sends no
 //! SQL, so it does not run these.
 //!
 //! The cases are written once and emitted for both modes. Each observes only
 //! the calls it captures, on the thread or future that makes them.
 
+mod connections;
 mod locks;
 #[cfg(feature = "migrations")]
 mod migration;
@@ -13,6 +15,8 @@ mod reported;
 mod run;
 mod statements;
 mod streams;
+mod transactions;
+mod work;
 
 /// The subscriber of `rupa-core`'s own tests of its spans.
 #[path = "../../../rupa-core/src/observe/spans/tests/capture.rs"]
@@ -20,8 +24,11 @@ mod capture;
 
 use crate::fixture::NewNote;
 
+pub use connections::{run_observed_connection, run_observed_connection_sync};
 #[cfg(feature = "migrations")]
-pub use migration::{run_observed_migration, run_observed_migration_sync};
+pub use migration::{
+    run_observed_cancelled_migration, run_observed_migration, run_observed_migration_sync,
+};
 pub use run::{run_observed, run_observed_sync};
 
 /// Fixed text that reads no table and no row, on every database.

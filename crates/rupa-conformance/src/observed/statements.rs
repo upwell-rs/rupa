@@ -108,6 +108,24 @@ macro_rules! statement_cases {
                 );
             }
 
+            /// Asking whether rows exist or how many there are is not a
+            /// `select`.
+            pub $($async)* fn questions_about_rows<E: Executor>(e: &E) {
+                let capture = Capture::new(Level::TRACE);
+
+                $captured!(capture, {
+                    select::<Note>().exists().execute(e)$($await)*.expect("exists");
+                    select::<Note>().count().execute(e)$($await)*.expect("count");
+                });
+
+                let reported = Reported::of(&capture)
+                    .on(e.dialect().id())
+                    .succeeded()
+                    .with_text_naming("notes");
+
+                assert_eq!(reported.operations(), ["exists", "count"]);
+            }
+
             /// A statement built once is observed once per call, with its
             /// text and without the values of the call.
             pub $($async)* fn a_bound_statement<E: Executor>(e: &E) {

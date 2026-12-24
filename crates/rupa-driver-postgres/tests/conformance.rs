@@ -5,10 +5,10 @@ mod common;
 use std::time::Duration;
 
 use common::Server;
-use rupa::sync::TxConnection;
-use rupa::{DbConfig, DriverConfig, PostgresOptions, Registry};
+use rupa::sync::{Connect as _, TxConnection};
+use rupa::{DbConfig, DialectId, DriverConfig, PostgresOptions, Registry};
 use rupa_conformance::{Blocking, Harness, POSTGRES_DDL};
-use rupa_driver_postgres::{PgDriver, PgExecutor};
+use rupa_driver_postgres::{PgDriver, PgExecutor, PgPool};
 
 struct Pg(Blocking<PgExecutor>);
 
@@ -63,8 +63,8 @@ fn conformance() {
     pollster::block_on(rupa_conformance::run_database(&db, POSTGRES_DDL));
 }
 
-/// What the executor reports, and nothing of a migration run on a database of
-/// its own.
+/// What the executor and its pool report, also of connecting, and of
+/// migrations run on a database of their own.
 fn observed(server: &Server, h: &mut Pg) {
     pollster::block_on(h.reset());
     let slow = PgExecutor::new(server.client()).with_slow_statement(Duration::from_nanos(1));
@@ -76,6 +76,10 @@ fn observed(server: &Server, h: &mut Pg) {
         .expect("create a database");
     let (server_url, _) = server.url.rsplit_once('/').expect("a database name");
     let url = format!("{server_url}/observed_migration");
-    let client = postgres::Client::connect(&url, postgres::NoTls).expect("connect");
-    rupa_conformance::run_observed_migration_sync(&mut PgExecutor::new(client));
+    rupa_conformance::run_observed_migration_sync(|| {
+        PgExecutor::new(postgres::Client::connect(&url, postgres::NoTls).expect("connect"))
+    });
+    rupa_conformance::run_observed_connection_sync(DialectId::Postgres, &server.url, |url| {
+        PgPool::connect_one(&DbConfig::new(url))
+    });
 }

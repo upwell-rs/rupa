@@ -65,9 +65,13 @@ pub use locks::{
     dropped_pooled_tx_lock, lock_waits, lock_waits_sync, run_locks,
 };
 #[cfg(feature = "observed")]
-pub use observed::{run_observed, run_observed_sync};
+pub use observed::{
+    run_observed, run_observed_connection, run_observed_connection_sync, run_observed_sync,
+};
 #[cfg(all(feature = "observed", feature = "migrations"))]
-pub use observed::{run_observed_migration, run_observed_migration_sync};
+pub use observed::{
+    run_observed_cancelled_migration, run_observed_migration, run_observed_migration_sync,
+};
 pub use row_runners::{
     run_pool_rows, run_pool_rows_sync, run_rows, run_rows_sync, run_run_time_text,
     run_run_time_text_sync, run_single_rows,

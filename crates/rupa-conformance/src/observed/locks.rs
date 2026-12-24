@@ -1,12 +1,12 @@
 //! The cases of advisory locks: an application's own lock statements are
-//! statements, and the releases rupa sends on its own account are none.
+//! statements, and so are the releases its connection owes for them.
 //! Written once and emitted for both modes; an engine without advisory
 //! locks (SQLite) refuses them, so it skips these.
 
 use rupa::core::Capability;
 use rupa::lock::{LockKey, LockNamespace};
 use rupa::prelude::*;
-use rupa::{Dialect, raw};
+use rupa::{Dialect, DialectId, raw};
 use tracing::Level;
 
 use super::capture::Capture;
@@ -45,7 +45,9 @@ macro_rules! lock_cases {
 
             /// A lock the application takes or releases itself is a `lock`
             /// statement, for a transaction and for the session. The end of
-            /// a transaction releases its locks unreported.
+            /// a transaction releases its locks: PostgreSQL does it unasked,
+            /// while MySQL has session locks only, so a release is sent and
+            /// reported.
             pub $($async)* fn an_application_lock<E: Transactional + TxConnection>(e: &E) {
                 if !e.dialect().supports(Capability::AdvisoryLocks) {
                     return;
@@ -65,12 +67,16 @@ macro_rules! lock_cases {
                 });
 
                 let reported = Reported::of(&capture).on(e.dialect().id()).succeeded();
+                let releases = match e.dialect().id() {
+                    DialectId::MySql => 1,
+                    _ => 0,
+                };
 
-                assert_eq!(reported.operations(), ["lock"; 3]);
+                assert_eq!(reported.operations(), vec!["lock"; 3 + releases]);
             }
 
             /// A release the connection owes is sent before its next
-            /// statement, and only that statement is reported.
+            /// statement, and reported when it is.
             pub $($async)* fn an_owed_lock_release<E: Transactional + TxConnection>(e: &E) {
                 if !e.dialect().supports(Capability::AdvisoryLocks) {
                     return;
@@ -93,7 +99,7 @@ macro_rules! lock_cases {
                 let reported = Reported::of(&capture).on(e.dialect().id()).succeeded();
 
                 assert!(!e.is_dirty(), "the release was sent");
-                assert_eq!(reported.operations(), ["raw"]);
+                assert_eq!(reported.operations(), ["lock", "raw"]);
             }
         }
     };

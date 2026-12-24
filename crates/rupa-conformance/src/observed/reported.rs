@@ -5,10 +5,12 @@
 use rupa::core::DialectId;
 use tracing::Level;
 
-use super::capture::{Capture, Seen};
+use super::capture::{Capture, Log, Seen};
+use super::work::{Work, work};
 
 const STATEMENT: &str = "rupa::statement";
 const TRANSACTION: &str = "rupa::transaction";
+const FETCH: &str = "rupa::fetch";
 
 /// The fields a statement's span and its event both carry.
 const SHARED: [&str; 5] = [
@@ -40,6 +42,31 @@ impl Observation {
     }
 }
 
+/// A failure reported by an event of its own: of a transaction's step, or of
+/// reading more rows of a stream.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Failure {
+    /// The step or the operation that failed.
+    pub(super) what: Option<String>,
+    pub(super) error: Option<String>,
+    /// The name of the span it was reported in.
+    pub(super) within: Option<&'static str>,
+}
+
+impl Failure {
+    /// The failure `event` reports, named by its field `what`.
+    fn of(event: &Seen, what: &str, log: &Log) -> Self {
+        assert_eq!(event.level, Level::WARN, "{event:?}");
+        assert!(event.field("error.type").is_some(), "{event:?}");
+
+        Self {
+            what: event.field(what).map(str::to_owned),
+            error: event.field("error.type").map(str::to_owned),
+            within: event.parent.map(|parent| log.spans[parent].name),
+        }
+    }
+}
+
 /// Everything rupa reported during a captured run.
 #[derive(Debug)]
 pub(super) struct Reported {
@@ -47,6 +74,13 @@ pub(super) struct Reported {
     /// The outcome of each transaction and savepoint, in the order they
     /// ended.
     pub(super) transactions: Vec<String>,
+    /// The steps of transactions that failed.
+    pub(super) failed_steps: Vec<Failure>,
+    /// The streams whose later rows could not be read.
+    pub(super) failed_fetches: Vec<Failure>,
+    /// The connections, migration runs, migrations and schema changes, in the
+    /// order they started.
+    pub(super) work: Vec<Work>,
     /// Every span and event with all their fields and messages.
     everything: String,
 }
@@ -100,6 +134,18 @@ impl Reported {
             .filter_map(|event| event.field("outcome").map(str::to_owned))
             .collect();
 
+        let failed_steps = events
+            .iter()
+            .filter(|event| event.field("failed_step").is_some())
+            .map(|event| Failure::of(event, "failed_step", &log))
+            .collect();
+        let failed_fetches = events
+            .iter()
+            .filter(|event| event.target == FETCH)
+            .map(|event| Failure::of(event, "db.operation.name", &log))
+            .collect();
+
+        assert!(log.entered.is_empty(), "every span was left");
         assert_eq!(
             statement_events,
             statements.len(),
@@ -109,6 +155,9 @@ impl Reported {
         Self {
             statements,
             transactions,
+            failed_steps,
+            failed_fetches,
+            work: work(&log),
             everything: format!(
                 "{:?}{events:?}",
                 log.spans.iter().filter(ours).collect::<Vec<_>>()

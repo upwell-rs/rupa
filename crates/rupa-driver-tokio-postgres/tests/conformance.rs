@@ -7,8 +7,8 @@ use std::time::Duration;
 use common::Server;
 use rupa::Execute as _;
 use rupa::TxError;
-use rupa::asynchronous::TxConnection;
-use rupa::{DbConfig, Registry};
+use rupa::asynchronous::{Connect as _, TxConnection};
+use rupa::{DbConfig, DialectId, Registry};
 use rupa_conformance::{Harness, POSTGRES_DDL};
 use rupa_driver_tokio_postgres::{PgDriver, PgError, PgExecutor, PgPool};
 
@@ -94,8 +94,8 @@ async fn conformance() {
     dirty_connections_are_cleaned_on_return(url).await;
 }
 
-/// What the executor reports, and nothing of a migration run on a database of
-/// its own.
+/// What the executor and its pool report, also of connecting, and of
+/// migrations run on a database of their own.
 async fn observed(server: &Server, h: &mut Pg) {
     h.reset().await;
     let slow = PgExecutor::new(server.client().await).with_slow_statement(Duration::from_nanos(1));
@@ -106,14 +106,23 @@ async fn observed(server: &Server, h: &mut Pg) {
         .await
         .expect("create a database");
     let (server_url, _) = server.url.rsplit_once('/').expect("a database name");
-    let (client, connection) = tokio_postgres::connect(
-        &format!("{server_url}/observed_migration"),
-        tokio_postgres::NoTls,
-    )
-    .await
-    .expect("connect");
-    tokio::spawn(connection);
-    rupa_conformance::run_observed_migration(&mut PgExecutor::new(client)).await;
+    let url = format!("{server_url}/observed_migration");
+    let connect = async || {
+        let (client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+            .await
+            .expect("connect");
+
+        tokio::spawn(connection);
+
+        PgExecutor::new(client)
+    };
+
+    rupa_conformance::run_observed_migration(connect).await;
+    rupa_conformance::run_observed_cancelled_migration(connect().await).await;
+    rupa_conformance::run_observed_connection(DialectId::Postgres, &server.url, async |url| {
+        PgPool::connect_one(&DbConfig::new(url)).await
+    })
+    .await;
 }
 
 /// A pooled connection whose transaction was dropped goes back dirty; the

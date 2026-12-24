@@ -6,8 +6,8 @@ mod write_intent;
 use std::time::Duration;
 
 use rupa::Execute as _;
-use rupa::asynchronous::{Transactional, TxConnection};
-use rupa::{DbConfig, DriverConfig, PoolConfig, Registry, SqliteOptions};
+use rupa::asynchronous::{Connect as _, Transactional, TxConnection};
+use rupa::{DbConfig, DialectId, DriverConfig, PoolConfig, Registry, SqliteOptions};
 use rupa_conformance::{Harness, SQLITE_ATTACH, SQLITE_DDL};
 use rupa_driver_sqlx::sqlite::{SqliteDriver, SqliteExecutor, SqliteManager, SqlitePool};
 
@@ -51,8 +51,8 @@ async fn conformance() {
     rupa_conformance::run_database(&rupa::Database::new(pool), SQLITE_DDL).await;
 }
 
-/// What the executor reports, and nothing of a migration run on a database of
-/// its own.
+/// What the executor and its pool report, also of connecting, and of
+/// migrations run on a database of their own.
 async fn observed(h: &mut Sqlite) {
     h.reset().await;
     let slow = SqliteExecutor::connect("sqlite::memory:")
@@ -61,10 +61,21 @@ async fn observed(h: &mut Sqlite) {
         .with_slow_statement(Duration::from_nanos(1));
     rupa_conformance::run_observed(&h.0, &slow).await;
 
-    let mut session = SqliteExecutor::connect("sqlite::memory:")
-        .await
-        .expect("connect");
-    rupa_conformance::run_observed_migration(&mut session).await;
+    let connect = async || {
+        SqliteExecutor::connect("sqlite::memory:")
+            .await
+            .expect("connect")
+    };
+    rupa_conformance::run_observed_migration(connect).await;
+    rupa_conformance::run_observed_cancelled_migration(connect().await).await;
+    rupa_conformance::run_observed_connection(DialectId::Sqlite, "sqlite::memory:", async |url| {
+        SqliteExecutor::connect(&url).await
+    })
+    .await;
+    rupa_conformance::run_observed_connection(DialectId::Sqlite, "sqlite::memory:", async |url| {
+        SqlitePool::connect_one(&DbConfig::new(url)).await
+    })
+    .await;
 }
 
 /// On a file, a pooled transaction cancelled while it holds the write lock

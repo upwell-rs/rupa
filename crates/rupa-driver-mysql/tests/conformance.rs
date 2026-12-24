@@ -7,11 +7,11 @@ use std::time::Duration;
 
 use common::Server;
 use rupa::asynchronous::Blocking;
-use rupa::sync::TxConnection;
-use rupa::{DbConfig, MySqlOptions, Registry};
+use rupa::sync::{Connect as _, TxConnection};
+use rupa::{DbConfig, DialectId, MySqlOptions, Registry};
 use rupa_conformance::scripts::{MYSQL_SCRIPT, REFUSED_MYSQL_SCRIPTS, check_script};
 use rupa_conformance::{Harness, MYSQL_DDL};
-use rupa_driver_mysql::{MySqlDriver, MySqlError, MySqlExecutor};
+use rupa_driver_mysql::{MySqlDriver, MySqlError, MySqlExecutor, MySqlPool};
 
 /// MySQL aborted the statement as a deadlock victim (`ER_LOCK_DEADLOCK`).
 const ER_LOCK_DEADLOCK: u16 = 1213;
@@ -80,8 +80,8 @@ fn conformance() {
     pollster::block_on(rupa_conformance::run_database(&db, MYSQL_DDL));
 }
 
-/// What the executor reports, and nothing of a migration run on a database of
-/// its own.
+/// What the executor and its pool report, also of connecting, and of
+/// migrations run on a database of their own.
 fn observed(server: &Server, h: &mut My) {
     pollster::block_on(h.reset());
     let slow = server
@@ -93,9 +93,15 @@ fn observed(server: &Server, h: &mut My) {
         .script("CREATE DATABASE observed_migration")
         .expect("create a database");
     let url = server.url.replace("/test", "/observed_migration");
-    let mut session =
-        MySqlExecutor::connect(mysql::Opts::from_url(&url).expect("url")).expect("connect");
-    rupa_conformance::run_observed_migration_sync(&mut session);
+    rupa_conformance::run_observed_migration_sync(|| {
+        MySqlExecutor::connect(mysql::Opts::from_url(&url).expect("url")).expect("connect")
+    });
+    rupa_conformance::run_observed_connection_sync(DialectId::MySql, &server.url, |url| {
+        MySqlExecutor::connect(mysql::Opts::from_url(&url).expect("url"))
+    });
+    rupa_conformance::run_observed_connection_sync(DialectId::MySql, &server.url, |url| {
+        MySqlPool::connect_one(&DbConfig::new(url))
+    });
 }
 
 /// Quoted and commented semicolons and `DELIMITER` routine bodies run as

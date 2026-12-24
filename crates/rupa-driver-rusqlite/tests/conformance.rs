@@ -2,9 +2,10 @@
 
 use std::time::Duration;
 
-use rupa::sync::TxConnection;
+use rupa::sync::{Connect as _, TxConnection};
+use rupa::{DbConfig, DialectId};
 use rupa_conformance::{Blocking, Harness, SQLITE_ATTACH, SQLITE_DDL};
-use rupa_driver_rusqlite::SqliteExecutor;
+use rupa_driver_rusqlite::{SqliteExecutor, SqlitePool};
 
 struct Sqlite(Blocking<SqliteExecutor>);
 
@@ -39,7 +40,15 @@ fn conformance() {
         .expect("open")
         .with_slow_statement(Duration::from_nanos(1));
     rupa_conformance::run_observed_sync(&h.0.0, &slow);
-    rupa_conformance::run_observed_migration_sync(
-        &mut SqliteExecutor::open_in_memory().expect("open"),
+    rupa_conformance::run_observed_migration_sync(|| {
+        SqliteExecutor::open_in_memory().expect("open")
+    });
+    rupa_conformance::run_observed_connection_sync(
+        DialectId::Sqlite,
+        ":memory:",
+        SqliteExecutor::open,
     );
+    rupa_conformance::run_observed_connection_sync(DialectId::Sqlite, "sqlite::memory:", |url| {
+        SqlitePool::connect_one(&DbConfig::new(url))
+    });
 }
