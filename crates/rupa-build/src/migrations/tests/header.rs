@@ -12,6 +12,7 @@ fn leading_comment_lines_become_the_description_and_leave_the_body_intact() {
             description: Some("Create notes with a seed row".into()),
             frontmatter: None,
             body: "SELECT 1; -- trailing\n",
+            first_line: 3,
         }
     );
 }
@@ -55,6 +56,7 @@ fn frontmatter_starts_at_rupa_and_keeps_its_indentation() {
             description: Some("Index notes without blocking writes.".into()),
             frontmatter: Some("rupa:\n  policy: nontransactional".into()),
             body: "CREATE INDEX CONCURRENTLY i ON notes (title);\n",
+            first_line: 4,
         }
     );
 }

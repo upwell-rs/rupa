@@ -64,14 +64,17 @@ impl<M> Catalog<'_, M> {
                 .iter()
                 .copied()
                 .filter(|entry| entry.version > base.version);
-            let run: Vec<_> = std::iter::once(base).chain(after).collect();
-            let mut start = empty.clone();
-
-            start.follow_covered(base, incrementals.iter().copied(), |entry| {
+            let run: Vec<_> = after.collect();
+            let source = PlanSource::Up(base.version);
+            let left = empty.covered_by(base, incrementals.iter().copied(), |entry| {
                 PlanSource::Up(entry.version)
             });
+            let mut start = left.start_of(&source, base.plan.as_ref());
+            let up = fold(&mut start, base, source, &mut unknowns);
 
-            folded = folded.and(walk(start, &run, &mut unknowns));
+            start.adopt(&left, base.plan.as_ref());
+
+            folded = folded.and(up.and_then(|()| walk(start, &run, &mut unknowns)));
         }
 
         for entry in self.snapshots().chain(

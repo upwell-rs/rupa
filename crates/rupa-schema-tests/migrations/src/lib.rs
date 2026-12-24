@@ -2,11 +2,15 @@
 //!
 //! `primary` mixes SQL, scripted and planned migrations and runs on SQLite
 //! in the build script. `portable` holds planned migrations only, which
-//! every engine can run, for the container tests.
+//! every engine can run, for the container tests. `sql` holds SQL only and
+//! `enums` plans that create and change enums, and a snapshot of them, for
+//! generating from the migrations.
 
 #![warn(missing_docs)]
 
-use rupa::VarChar;
+use rupa::core::custom::{CustomType, TypeName};
+use rupa::migrate::schema::{ColumnDef, ColumnType, Table};
+use rupa::{EnumValue as _, VarChar};
 
 /// A note, created by SQL; the planned migrations refer to its table.
 #[derive(Debug, rupa::Entity)]
@@ -66,6 +70,61 @@ pub struct Login {
     pub address: String,
 }
 
+/// The state of a [`Ticket`] of the `enums` stream. A set of it keeps the
+/// discriminants, which are not the positions of the labels.
+#[derive(Debug, Clone, Copy, PartialEq, rupa::EnumValue)]
+#[enum_value(name = "status", rename_all = "lowercase")]
+pub enum Status {
+    /// Not dealt with.
+    Open = 1,
+    /// Dealt with.
+    Done = 0,
+}
+
+/// A ticket of the `enums` stream, whose plan adds a set of [`Status`].
+#[derive(Debug, rupa::Entity)]
+#[entity(table = "tickets")]
+pub struct Ticket {
+    /// Primary key, assigned by the database.
+    #[id(generated)]
+    pub id: i64,
+    /// Where it stands.
+    pub status: Status,
+}
+
+/// The type `priority` of `labels`, written by hand, so that it says nothing
+/// of the bits of a set of it.
+const fn priority(labels: &'static [&'static str]) -> CustomType {
+    CustomType::enumeration(labels).named(TypeName::new(None, "priority", r#""priority""#))
+}
+
+/// `priority` as the `enums` stream first makes it.
+pub static PRIORITY: CustomType = priority(&["low", "high"]);
+
+/// `priority` once `urgent` is added before the others.
+pub static LATER_PRIORITY: CustomType = priority(&["urgent", "low", "high"]);
+
+/// The tickets, with a set of [`Status`].
+pub fn tickets() -> Table {
+    static SEEN: CustomType = CustomType::set(Status::TYPE);
+
+    let mut tickets = Table::of::<Ticket>();
+
+    tickets
+        .columns
+        .push(ColumnDef::new("seen", ColumnType::Custom(&SEEN)));
+
+    tickets
+}
+
+/// The tasks, each with a set of `priority`, given as `seen`.
+pub fn tasks(seen: &'static CustomType) -> Table {
+    Table::named("tasks")
+        .column(ColumnDef::new("id", ColumnType::BigInt).identity())
+        .column(ColumnDef::new("seen", ColumnType::Custom(seen)))
+        .primary_key(["id"])
+}
+
 /// The `primary` stream: SQL, scripted and planned migrations.
 pub mod primary {
     rupa::migrate::include_migrations!("primary");
@@ -74,4 +133,14 @@ pub mod primary {
 /// The `portable` stream: planned migrations only.
 pub mod portable {
     rupa::migrate::include_migrations!("portable");
+}
+
+/// The `sql` stream: SQL migrations only.
+pub mod sql {
+    rupa::migrate::include_migrations!("sql");
+}
+
+/// The `enums` stream: plans that create and change enums.
+pub mod enums {
+    rupa::migrate::include_migrations!("enums");
 }

@@ -16,6 +16,8 @@ use crate::{
 mod reach;
 #[cfg(feature = "schema")]
 mod scripts;
+#[cfg(feature = "schema")]
+mod squashed;
 mod steps;
 
 const PORTABLE: [DialectId; 2] = [DialectId::MySql, DialectId::Sqlite];

@@ -12,6 +12,8 @@ pub(super) struct Split<'a> {
     pub(super) description: Option<String>,
     pub(super) frontmatter: Option<String>,
     pub(super) body: &'a str,
+    /// The line of the source `body` starts on.
+    pub(super) first_line: u32,
 }
 
 /// What a migration's header declares besides its body.
@@ -50,6 +52,7 @@ impl Split<'_> {
 /// checksum.
 pub(super) fn split<'a>(source: &'a str, marker: &str) -> Split<'a> {
     let mut lines = Vec::new();
+    let mut first_line = 1_u32;
     let mut frontmatter: Option<String> = None;
     let mut body = source.strip_prefix('\u{feff}').unwrap_or(source);
 
@@ -67,6 +70,7 @@ pub(super) fn split<'a>(source: &'a str, marker: &str) -> Split<'a> {
             lines.push(line.trim());
         }
 
+        first_line = first_line.saturating_add(1);
         body = rest;
     }
 
@@ -76,5 +80,6 @@ pub(super) fn split<'a>(source: &'a str, marker: &str) -> Split<'a> {
         description,
         frontmatter,
         body,
+        first_line,
     }
 }

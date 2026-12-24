@@ -268,12 +268,16 @@ impl<M: Clone> super::Context<M> {
         self.type_used(def)?;
 
         let (column, uses) = self.described(def)?;
+        let bits = self.unnamed_bits(def.ty);
+
+        self.hear_column(def);
 
         Ok(ColumnState {
             made: self.made(by),
             origin: Origin::Step,
             column,
             uses,
+            bits,
             value: Value::Planned(match def.default {
                 Some(ColumnDefault::Sql(text)) => Some(text),
                 _ => None,

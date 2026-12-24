@@ -848,7 +848,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   feature turned off, refuse nothing that works; the context equals `read_schema` after every migration of
   the corpora of T12 to T14; every migration of the existing suites still applies; done when: the migration
   suites of all drivers and the branch checks pass
-- [ ] **T16 — Generate from the migrations** — tier: standard; depends on: T15;
+- [x] **T16 — Generate from the migrations** — tier: standard; depends on: T15;
   files: `crates/rupa-migrate/src/model.rs`, `crates/rupa-migrate/src/macros.rs`,
   `crates/rupa-migrate/src/lib.rs`, `crates/rupa-build/src/`, `crates/rupa-schema-tests/`; adds
   `Migrations::schema`, `Migrations::from_catalog`, `CatalogMigrations`, `Planned`, the `schema: none`
@@ -1380,3 +1380,36 @@ After T12's third review:
 - Reviewing T15 took a third round of fixes, since the first comparison covered neither checks nor text that is no valid query. 200,000 changed queries now give no panic; a small version of that is in the tests.
 - T15 grew by about 1,060 net code lines for this, to about 5,230. It stays one pull request.
 - The owner approved one short extra review of T15's last fixes. It found four tidying and test points: a clone in `postgres/relations.rs`, `catch_unwind` in a test, a repeated check in the tests (now `leaves`) and no test of the 64-level limit for labels. All four are fixed.
+
+### T16 (generate from the migrations)
+
+- `rupa-migrate` has `#[doc(hidden)]` types for `rupa-build` alone: `DeclaredEnum`, `DeclaredColumn`, `DeclaredLabel`, `Folder::declared_enums` and `Folder::followed_enums`. `DatabaseSchema` can't say which columns a plan gave an enum on MySQL or SQLite.
+- Each label of a folded enum keeps the bit it was added with, and a declared enum's variants write it as their discriminant. Enums no migration declares still use positions.
+- On PostgreSQL, options for an enum type also cover its set columns. On MySQL and SQLite, `EnumOptions::of` names columns only.
+- Two refusals the plan doesn't name: `from_catalog` without options, since nothing else says the engine, and a snapshot that can't be read once the migrations it covers are gone.
+- `attributes_from` gives a `cargo::warning` for a column that is gone or has another type.
+- `rupa-build`'s feature `schema` turns on `rupa-migrate/schema`.
+- Changed outside the listed files: the rustdoc of `include_schema!` in `crates/rupa/src/lib.rs`.
+
+### Review of T16
+
+- The bits of a set's labels are worked out in one place, `fold/bits.rs`, for every way of generating: the discriminants of the enum a plan names come first, then the order the labels were added in, migrations a snapshot covers included, then the position. Where these contradict each other or can't tell, a set that stores bits (PostgreSQL, SQLite) stops the build; elsewhere it is a warning.
+- For this `CustomType` has two additions, `with_bits` and `bits`, which `#[derive(EnumValue)]` fills in from the discriminants. They change no SQL, no checksum and no equality of types.
+- A set label the migrations don't have is therefore refused on PostgreSQL and SQLite, not given the bit of its position.
+- Several calls of `attributes_from` add up, for a database of more than one set of migrations.
+- A snapshot written in SQL now takes over the enums of the plans it covers, also when migrations run. Before, a label renamed later on MySQL or SQLite skipped the columns of the snapshot's own tables, with a warning. The run, the check and the generator share `fold/covered.rs`. A column that can't be matched is still warned about.
+- With the moves out of `mod.rs` files that the review asked for, T16 is about 3,540 added code lines. It stays one pull request, since these parts depend on each other.
+- Known limit: a set of an enum without a type name gets no bits through `attributes_from`.
+- A set column keeps the bits its rows have when its type is dropped, replaced or renamed onto. They are compared with the enum that ends up with the name, and a label whose bit differs or that is gone counts as contradicted.
+- Whether a bit is certain is kept for each label, so discriminants a later migration names settle it. After a migration that can't be read, a label whose bit may have been taken there is in doubt.
+- Where every migration a snapshot covers says `schema: none`, the snapshot's order of the labels counts, in both ways of generating: those migrations state that they change nothing the generated code has.
+- A test goes through all 256 sequences of four changes on PostgreSQL and expects a doubt exactly where the bits don't fit every row.
+- Known limits, all on the side of refusing: an older snapshot is no source for a newer one; a bit one catalog tells doesn't settle a doubt in another; after an unreadable script, a dropped type replaced by one with a new label is refused on PostgreSQL even if the new enum says all its bits.
+- A label that a hand-written type only lists, and no migration added, is numbered after those the type has and never moves the bit of a real one.
+- A type made after a set column takes over the bits the application's enum said for that column.
+- After a migration that can't be read, a label added on SQLite stays in doubt until an enum says its bit, which every derived enum does. An enum that only lists the labels no longer settles it, since it may lack what the script added.
+- The owner agreed to a third follow-up review of these fixes on 2026-12-23.
+- A rule that kept the old bits of a set dropped and made again in a migration that also runs SQL was built and taken out again: it made a migration that runs on SQLite skip tables, and refused sets nobody had dropped. Such a set starts anew with the bits of the enum the migration names.
+- Known limit, on the side of wrong bits: rows that SQL copies are not followed, in the same migration, a later one or under another name. The enum then needs the same discriminants as before, as `docs/migrations.md` says.
+- A type that takes a name only columns used before no longer takes over the bits their enum said; where they differ, the sets are refused.
+- The owner agreed to a fourth follow-up review, of these last fixes only, on 2026-12-23.

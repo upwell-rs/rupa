@@ -2,12 +2,13 @@
 //! engine's catalog spells it, and what supplies its value.
 
 use rupa_core::Generated;
-use rupa_core::custom::CustomKind;
+use rupa_core::custom::{CustomKind, CustomType};
 use rupa_core::dialect::DynDialect;
 use rupa_core::schema::{ColumnDef, ColumnType, TypeRef};
 use rupa_sql::RenderError;
 
 use super::keywords;
+use super::label_bit::Kept;
 use super::names::{Name, Qualified};
 use super::parts::{Form, TypeUse, Written};
 use crate::{DatabaseColumn, DatabaseColumnType, Engine, Supplied};
@@ -63,21 +64,27 @@ pub(super) fn comment(engine: Engine, comment: Option<&str>) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The named type the column `def` is of, or holds an array or a set of,
-/// with the labels it was declared with.
-pub(super) fn uses(def: &ColumnDef) -> Option<TypeUse> {
-    let ColumnType::Custom(custom) = def.ty else {
+/// The enum or composite that `ty` is, or holds an array or a set of.
+pub(super) fn named(ty: ColumnType) -> Option<(Form, &'static CustomType)> {
+    let ColumnType::Custom(custom) = ty else {
         return None;
     };
-    let (form, named) = match custom.kind {
-        CustomKind::Enum { .. } | CustomKind::Composite { .. } => (Form::One, custom),
+
+    match custom.kind {
+        CustomKind::Enum { .. } | CustomKind::Composite { .. } => Some((Form::One, custom)),
         CustomKind::Array {
             column: ColumnType::Custom(element),
             ..
-        } => (Form::Array, element),
-        CustomKind::Set { of } => (Form::Set, of),
-        _ => return None,
-    };
+        } => Some((Form::Array, element)),
+        CustomKind::Set { of } => Some((Form::Set, of)),
+        _ => None,
+    }
+}
+
+/// The named type the column `def` is of, or holds an array or a set of,
+/// with the labels it was declared with.
+pub(super) fn uses(def: &ColumnDef) -> Option<TypeUse> {
+    let (form, named) = named(def.ty)?;
 
     Some(TypeUse {
         ty: Name::from(TypeRef::from(named.name?)).into(),
@@ -87,6 +94,7 @@ pub(super) fn uses(def: &ColumnDef) -> Option<TypeUse> {
             ty: def.ty,
         }),
         labels: named.labels().iter().map(|&l| l.to_owned()).collect(),
+        kept: Kept::default(),
     })
 }
 

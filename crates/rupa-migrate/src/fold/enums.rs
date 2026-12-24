@@ -4,6 +4,7 @@
 
 use rupa_core::schema::{ColumnDef, SchemaOp, TypeChange, TypeRef};
 
+use super::label_bit::Kept;
 use super::labels::LabelChange;
 use super::names::{Name, Qualified};
 use super::parts::{self, ColumnState, Form, TypeBody, TypeState, TypeUse, Written};
@@ -61,7 +62,7 @@ impl<M: Clone> Context<M> {
     }
 
     /// The columns of every table: its schema, its name and its columns.
-    fn holders(&self) -> impl Iterator<Item = (Option<&str>, &str, &[ColumnState<M>])> {
+    pub(super) fn holders(&self) -> impl Iterator<Item = (Option<&str>, &str, &[ColumnState<M>])> {
         let tables = self
             .tables
             .iter()
@@ -80,7 +81,8 @@ impl<M: Clone> Context<M> {
     /// Whether `change` of the enum `ty` may miss a column of it, which no
     /// step rupa can read told of: none is known although no step certainly
     /// made the type since the last one it can't read, or one may be of the
-    /// type under another name. If only some of the columns are known, that
+    /// type under another name, or a snapshot in SQL doesn't show one that the
+    /// migrations it covers made. If only some of the columns are known, that
     /// shows only where no step made the type.
     ///
     /// A column SQL made lists the labels without telling whose they are, so
@@ -112,13 +114,23 @@ impl<M: Clone> Context<M> {
                     .any(|state| state.lists(&labels))
             })
         };
+        let missed = || {
+            self.missed
+                .iter()
+                .filter(|used| self.changes(used, change))
+                .map(TypeUse::name)
+                .any(|own| own.is(self.engine, ty) || own.may_be(self.engine, ty))
+        };
         let hidden = match self.find_type(ty) {
             Some(at) => !reached && !self.types[at].made.certain(self.epoch),
             None => !reached || self.epoch > 0,
         };
 
         changes
-            && (hidden || used().any(|used| used.name().may_be(self.engine, ty)) || look_alike())
+            && (hidden
+                || missed()
+                || used().any(|used| used.name().may_be(self.engine, ty))
+                || look_alike())
     }
 
     /// Whether a column SQL made may hold the enum `ty` as text on SQLite,
@@ -154,7 +166,11 @@ impl<M: Clone> Context<M> {
         let engine = self.engine;
 
         for state in self.columns_mut() {
-            let Some(used) = state.uses.as_mut().filter(|used| used.ty == *ty) else {
+            let Some(used) = state
+                .uses
+                .as_mut()
+                .filter(|used| used.is_of(engine, ty.ty()))
+            else {
                 continue;
             };
             let Ok(labels) = change.applied(&used.labels) else {
@@ -178,9 +194,8 @@ impl<M: Clone> Context<M> {
     /// which hold sets of it: they stay as they are, and a type that takes
     /// the name later isn't theirs.
     pub(super) fn forget_users(&mut self, ty: &Qualified) {
-        for state in self.columns_mut() {
-            state.uses.take_if(|used| used.ty == *ty);
-        }
+        self.drop_bits(ty.ty());
+        self.missed.retain(|used| used.ty != *ty);
     }
 
     /// What `op` changes in the columns of an enum on an engine without
@@ -259,6 +274,7 @@ impl<M: Clone> Context<M> {
             form: used.form,
             written: used.written,
             labels,
+            kept: Kept::default(),
         };
 
         if let Some(Written { column, ty }) = used.written.filter(|_| self.engine == Engine::MySql)

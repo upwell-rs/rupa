@@ -7,7 +7,7 @@
 
 use rupa_migrate::Engine;
 
-use super::{Capabilities, CompositeOptions, EnumOptions};
+use super::{Capabilities, CompositeOptions, EnumOptions, Planned};
 
 /// What to generate for a schema, and how.
 ///
@@ -35,6 +35,7 @@ use super::{Capabilities, CompositeOptions, EnumOptions};
 #[must_use]
 pub struct SchemaOptions {
     pub(crate) engine: Engine,
+    pub(crate) planned: Planned,
     pub(crate) capabilities: Capabilities,
     pub(crate) derives: Vec<String>,
     pub(crate) attributes: Vec<String>,
@@ -51,6 +52,7 @@ impl SchemaOptions {
     pub const fn new(engine: Engine) -> Self {
         Self {
             engine,
+            planned: Planned::Refuse,
             capabilities: Capabilities::ALL,
             derives: Vec::new(),
             attributes: Vec::new(),
@@ -66,6 +68,14 @@ impl SchemaOptions {
     /// [`TableOptions::capabilities`].
     pub const fn capabilities(mut self, capabilities: Capabilities) -> Self {
         self.capabilities = capabilities;
+
+        self
+    }
+
+    /// What to do with a planned Rust migration of the crate, when
+    /// generating with [`Migrations::schema`](crate::Migrations::schema).
+    pub const fn planned(mut self, planned: Planned) -> Self {
+        self.planned = planned;
 
         self
     }
@@ -125,8 +135,10 @@ impl SchemaOptions {
     /// replaced.
     ///
     /// Without this, each PostgreSQL enum type is an enum named like the
-    /// type in PascalCase, and each MySQL `ENUM` or `SET` column one named
-    /// like its table and column, as `OrdersStatus` for `orders.status`.
+    /// type in PascalCase, and so is each enum the migrations declare, shared
+    /// by the columns they give it. Each other MySQL `ENUM` or `SET` column is
+    /// one named like its table and column, as `OrdersStatus` for
+    /// `orders.status`.
     pub fn enumeration(mut self, name: impl Into<String>, options: EnumOptions) -> Self {
         let name = name.into();
 

@@ -55,6 +55,7 @@ impl<M: Clone> Context<M> {
     }
 
     pub(crate) fn follow_script(&mut self, _by: &M, _sql: &str) {
+        self.followed = true;
         self.uncertain();
     }
 

@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use rupa_migrate::VersionScheme;
+
 use super::*;
 
 mod discovery;
@@ -11,6 +13,8 @@ mod identity;
 mod isolation;
 mod output;
 mod snapshots;
+#[cfg(feature = "schema")]
+mod types;
 
 /// Fixture files paired with the error they must produce.
 type RejectedCase = (&'static [(&'static str, &'static str)], fn(&Error) -> bool);
@@ -46,6 +50,13 @@ impl Fixture {
 
     fn discover(&self, scheme: VersionScheme) -> Result<Vec<discover::Artifact>, Error> {
         discover::discover(self.path(), scheme)
+    }
+}
+
+impl Migrations {
+    /// The source of the catalog of the migrations in `dir`.
+    fn generate(&self, dir: &Path) -> Result<String, Error> {
+        render::catalog(&self.stream, self.scheme, &self.discover(dir)?)
     }
 }
 

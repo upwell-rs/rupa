@@ -4,7 +4,7 @@ use super::*;
 
 /// A migration with a plan, or without one, as a script file or an
 /// imperative body has none.
-enum Body {
+pub(super) enum Body {
     Planned(Planned<Fixture>),
     Opaque(&'static Metadata),
 }
@@ -26,7 +26,7 @@ impl MigrationInfo for Body {
 }
 
 /// [`migrations`] with `snapshot` in place of theirs.
-fn covered_by(snapshot: Body) -> Vec<Body> {
+pub(super) fn covered_by(snapshot: Body) -> Vec<Body> {
     migrations()
         .into_iter()
         .filter(|own| own.info().kind == MigrationKind::Incremental)
@@ -35,12 +35,12 @@ fn covered_by(snapshot: Body) -> Vec<Body> {
         .collect()
 }
 
-fn opaque(version: &'static str, kind: MigrationKind) -> Body {
+pub(super) fn opaque(version: &'static str, kind: MigrationKind) -> Body {
     Body::Opaque(metadata(version, kind))
 }
 
 /// An incremental with `plan`.
-fn incremental(version: &'static str, plan: fn() -> Plan) -> Body {
+pub(super) fn incremental(version: &'static str, plan: fn() -> Plan) -> Body {
     Body::Planned(Fixture::new(metadata(version, MigrationKind::Incremental), plan).planned())
 }
 
@@ -64,7 +64,7 @@ fn create_markers() -> Plan {
 }
 
 /// What the incremental `of` is warned of after `route`.
-fn warned<M>(
+pub(super) fn warned<M>(
     catalog: &Catalog<'_, M>,
     mut route: Route,
     of: &str,
@@ -82,7 +82,10 @@ fn warned<M>(
 }
 
 /// The plan of an apply on a target that ran nothing.
-fn fresh_plan<'c, M>(catalog: &'c Catalog<'_, M>, dialect: DialectId) -> crate::ApplyPlan<'c> {
+pub(super) fn fresh_plan<'c, M>(
+    catalog: &'c Catalog<'_, M>,
+    dialect: DialectId,
+) -> crate::ApplyPlan<'c> {
     let fresh = Inspection {
         exclusion: Exclusion::Free,
         journal: Journal::Fresh,

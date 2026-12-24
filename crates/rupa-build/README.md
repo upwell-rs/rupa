@@ -44,10 +44,32 @@ snapshot with a down file, or two snapshots of one version, fail the build. A sc
 `Migration` impl defines `down` is generated as reversible. Leading `--` or `//!` lines are the description and
 are excluded from the checksum. From the first line starting with `rupa:`, the
 header is YAML frontmatter instead (`-- rupa:` then `--   policy: nontransactional`,
-or the flow form `-- rupa: { policy: nontransactional }`); its settings are part
-of the checksum. Unknown keys or values, malformed YAML, and frontmatter in a
+or the flow form `-- rupa: { policy: nontransactional }`); `policy` is part of
+the checksum, `schema` (see below) is not. Unknown keys or values, malformed YAML, and frontmatter in a
 scripted directory migration's `.rs` helpers fail the build; a planned directory
 migration's helpers and non-Rust helpers are never header-parsed. Anything else fails the build; dotfiles are ignored.
+
+## Schema generation
+
+With the `schema` feature the Rust types of the tables are generated too, for
+`rupa::include_schema!(stream)`:
+
+| Source | Call | Reads |
+|---|---|---|
+| The crate's own directory | `Migrations::new(stream).schema(options).compile()` | SQL migrations |
+| A catalog of another crate | `Migrations::from_catalog(&catalog).schema(options).compile()` | SQL and planned migrations |
+| A database the build script migrated | `Migrations::from_database(stream, schema).compile()` | every migration |
+
+The first two need no database, and `options` names the engine. A migration
+that can't be read fails the build: a scripted one, and, from the crate's own
+directory, a planned one (`SchemaOptions::planned(Planned::Ignore)` leaves it
+out with a warning). `rupa: { schema: none }` in the header of a migration that
+changes no table or type skips it. Folding starts from the newest snapshot the
+source can read.
+
+An enum a plan creates is one Rust enum on every engine, shared by the columns
+the plans give it. A database keeps that only on PostgreSQL;
+`.attributes_from(&catalog)` gives it to the others.
 
 ## Internal role
 
@@ -87,4 +109,4 @@ symbolic link among them.
 
 ## Feature flags
 
-None.
+`schema`: the schema generation above. It turns on `rupa-migrate/schema`.

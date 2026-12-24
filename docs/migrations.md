@@ -904,6 +904,18 @@ engine, in-memory included.
   engine: MySQL's columns take the new labels until the enum is dropped, and
   the stored bits of the others stay, so give the variants discriminants
   before a label goes before others.
+- **Generated enums** keep those bits. No database names them, so rupa-build
+  takes them from the migrations: the discriminants of the enum a plan names,
+  or else the order the labels were added in, which a snapshot takes over from
+  the migrations it covers. If those contradict each other, or don't tell a
+  label's bit, generating a set of the enum for PostgreSQL or SQLite fails
+  with `SchemaError::ContradictedBits` or `SchemaError::UntoldBits`: give the
+  variants the discriminants that are stored, which changes no checksum, or
+  name your own enum with `EnumOptions::existing`.
+- **Rows that SQL copies** are not followed. A set that is dropped and made
+  again starts anew, with the bits of the enum the migration names. If SQL
+  copies its rows, in the same or a later migration or under another name, the
+  enum needs the same discriminants as before.
 - **MySQL** keeps a label per position, so the column must list the labels
   in the enum's order. A label with a comma is refused with
   `SchemaError::EnumLabel`.
@@ -1392,7 +1404,9 @@ MySQL and SQLite have no enum types, so rupa changes the columns of the enum
 instead. It knows them from the plans before the step: the ones this target
 ran, and the ones its snapshot or adoption stands for. Where a snapshot has a
 plan of schema steps alone, that plan tells what it made; otherwise the
-migrations it covers do.
+migrations it covers do. A snapshot in SQL names no enum on MySQL and SQLite,
+so its columns are of the enums that the covered plans gave the columns of the
+same table and name.
 
 ```rust,ignore
 // 1: the enum, and a table of it
@@ -1447,8 +1461,8 @@ Rust enum has now.
   known ones isn't told, so update its rows yourself.
 - **`Warning::UnknownEnumColumns`** marks a step that may leave a column of
   the enum as it was: the plans before it show none, though something rupa
-  can't read may have made one, or no step creates the enum. The step still
-  runs. The warning is in the same places as `NoCompositeTypes`. It can't
+  can't read may have made one, no step creates the enum, or a snapshot in SQL
+  lacks one that the plans it covers made. The step still runs. The warning is in the same places as `NoCompositeTypes`. It can't
   tell of a column made elsewhere if a plan creates the enum and other
   columns of it: change that one in a `sql` or `native` step of your own.
 - **`drop_type` is refused while a column uses the enum**, on every engine and

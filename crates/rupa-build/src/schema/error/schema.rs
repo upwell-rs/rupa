@@ -1,6 +1,8 @@
-//! Why a schema can't be turned into Rust types.
+//! [`SchemaError`].
 
-use rupa_migrate::Engine;
+use rupa_migrate::{Engine, FoldError};
+
+use super::{Expected, Named, OptionScope};
 
 /// A schema, or the options for it, can't be turned into Rust types.
 ///
@@ -184,6 +186,47 @@ pub enum SchemaError {
         /// The column whose labels are in another order.
         second: String,
     },
+    /// Set columns that share an enum keep different bits for its labels.
+    #[error(
+        "the enum `{enumeration}` is given the sets `{first}` and `{second}`, which keep different \
+         bits for its labels, so one enum would read one of them as other labels; give each its \
+         own"
+    )]
+    SetBits {
+        /// The enum's name.
+        enumeration: String,
+        /// The first column.
+        first: String,
+        /// The column whose bits differ from the first's.
+        second: String,
+    },
+    /// The migrations contradict each other on the bit that the sets of an
+    /// enum keep for a label.
+    #[error(
+        "the migrations give the label `{label}` of the enum `{enumeration}` different bits, and \
+         stored sets keep only one of them; give the variants of the enums the migrations use \
+         the discriminants that are stored, which changes no checksum, or name the application's \
+         enum with `EnumOptions::existing`"
+    )]
+    ContradictedBits {
+        /// The enum's name.
+        enumeration: String,
+        /// The label.
+        label: String,
+    },
+    /// Nothing tells which bit the sets of an enum keep for a label.
+    #[error(
+        "no migration that can be read tells when the label `{label}` was added to the enum \
+         `{enumeration}`, and so which bit stored sets keep for it; give the variants of the \
+         enum the migrations use the discriminants that are stored, which changes no checksum, \
+         or name the application's enum with `EnumOptions::existing`"
+    )]
+    UntoldBits {
+        /// The enum's name.
+        enumeration: String,
+        /// The label.
+        label: String,
+    },
     /// An option names a label the enum doesn't have.
     #[error("the enum `{enumeration}` has no label `{label}` to name a variant for")]
     UnknownLabel {
@@ -254,92 +297,73 @@ pub enum SchemaError {
         /// The type as the database spells it.
         declared: String,
     },
-}
-
-/// What an option is set for, as [`SchemaError::Option`] reports it.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum OptionScope {
-    /// Every table: an option of [`SchemaOptions`](super::SchemaOptions).
-    Schema,
-    /// Columns of a database type:
-    /// [`SchemaOptions::database_type`](super::SchemaOptions::database_type).
-    DatabaseType(String),
-    /// A table, written `table` or `schema.table`.
-    Table(String),
-    /// An enum or a composite type, by its name in the options.
-    Type(String),
-    /// A column of a table.
-    Column {
-        /// The table, written `table` or `schema.table`.
-        table: String,
-        /// The column.
-        column: String,
+    /// Generating from a catalog without options, which say for which
+    /// engine.
+    #[error(
+        "generating from a catalog needs `.schema(SchemaOptions::new(engine))`, which says for \
+         which engine"
+    )]
+    CatalogOptions,
+    /// A migration file can't follow the ones before it, or rupa can't read
+    /// it.
+    #[error(
+        "{0}; add `rupa: {{ schema: none }}` to the header of a migration that changes no table \
+         or type, or generate from a database with `Migrations::from_database`"
+    )]
+    Script(#[source] Box<FoldError>),
+    /// A migration of a catalog can't follow the ones before it, or rupa
+    /// can't read it.
+    #[error(
+        "{0}; a line counts from the line after the file's header, which the catalog leaves \
+         out. Add `rupa: {{ schema: none }}` to the header of a migration that \
+         changes no table or type, or generate from a database with \
+         `Migrations::from_database`"
+    )]
+    Catalog(#[source] Box<FoldError>),
+    /// A scripted migration, whose code can't be read.
+    #[error(
+        "{migration}: rupa can't read what a scripted migration does; add \
+         `rupa: {{ schema: none }}` to its header if it changes no table or type, or generate \
+         from a database with `Migrations::from_database`"
+    )]
+    Scripted {
+        /// The migration.
+        migration: String,
     },
-}
-
-/// Written after the option's name: nothing for the schema, otherwise
-/// `for` or `of` and what the option is set for.
-impl std::fmt::Display for OptionScope {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Schema => Ok(()),
-            Self::DatabaseType(declared) => write!(f, " for `{declared}`"),
-            Self::Table(table) | Self::Type(table) => write!(f, " of `{table}`"),
-            Self::Column { table, column } => write!(f, " of `{table}.{column}`"),
-        }
-    }
-}
-
-/// What a name or collision is about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum Named {
-    /// A table, and the type made for it.
-    Table,
-    /// A column, and the field made for it.
-    Column,
-    /// A type: a table, an enum or a composite, and the type made for it.
-    Type,
-    /// An enum's label, and the variant made for it.
-    Label,
-    /// An attribute of a composite type, and the field made for it.
-    Attribute,
-}
-
-impl std::fmt::Display for Named {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::Table => "table",
-            Self::Column => "column",
-            Self::Type => "type",
-            Self::Label => "label",
-            Self::Attribute => "attribute",
-        })
-    }
-}
-
-/// What an option's text should be.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum Expected {
-    /// A Rust type.
-    Type,
-    /// The path of a derive macro.
-    Derive,
-    /// One or more outer attributes.
-    Attribute,
-    /// A Rust identifier.
-    Identifier,
-}
-
-impl std::fmt::Display for Expected {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::Type => "a Rust type",
-            Self::Derive => "the path of a derive macro",
-            Self::Attribute => "one or more outer attributes",
-            Self::Identifier => "a Rust identifier",
-        })
-    }
+    /// A planned Rust migration in the crate that generates, whose plan its
+    /// build script can't run.
+    #[error(
+        "{migration}: a build script can't run the plan of a planned migration of its own \
+         crate; generate in a crate that depends on this one with `Migrations::from_catalog`, or \
+         set `SchemaOptions::planned(Planned::Ignore)` to leave its changes out"
+    )]
+    PlannedRust {
+        /// The migration.
+        migration: String,
+    },
+    /// A migration has a script for another engine than the schema's, which
+    /// the generated catalog can't run here.
+    #[error(
+        "{migration}: it has a native step for {native:?}, but the schema is for {engine:?}; \
+         generate for {native:?}, or add `rupa: {{ schema: none }}` to its header if it changes \
+         no table or type"
+    )]
+    Native {
+        /// The migration.
+        migration: String,
+        /// The engine of the step.
+        native: Engine,
+        /// The schema's engine.
+        engine: Engine,
+    },
+    /// A snapshot that can't be read covers migrations that are no longer
+    /// there, so nothing tells what they made.
+    #[error(
+        "{snapshot}: it can't be read, and the migrations it covers are gone; keep them, or \
+         generate from a database with `Migrations::from_database`"
+    )]
+    Uncovered {
+        /// The snapshot.
+        snapshot: String,
+    },
 }

@@ -26,9 +26,7 @@ impl NewPlace {
 impl<M: Clone> Context<M> {
     pub(super) fn sql_type(&mut self, by: &M, new: &NewType) -> Result<(), FoldErrorKind<M>> {
         let body = match &new.body {
-            NewBody::Enum(labels) => {
-                TypeBody::Enum(labels.iter().map(|label| self.label(by, label)).collect())
-            }
+            NewBody::Enum(labels) => self.enum_of(by, labels),
             NewBody::Composite(fields) => TypeBody::Composite(
                 fields
                     .iter()
@@ -144,6 +142,8 @@ impl<M: Clone> Context<M> {
         if self.mode == Mode::Fold {
             return added;
         }
+
+        self.doubt_added(name, label);
 
         let Some(at) = self.find_type(name) else {
             return Ok(());

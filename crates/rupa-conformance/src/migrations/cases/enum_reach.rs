@@ -10,7 +10,7 @@ use super::support::{
 };
 use super::{Harness, Inspect as _, Session, catalog};
 use crate::migrations::fixture::{
-    PlanOrScript, Plans, add_and_comment_mood, add_late, add_moods, create_drafts,
+    PlanOrScript, Plans, SqlPlan, add_and_comment_mood, add_late, add_moods, create_drafts,
     create_drafts_by_another_name, create_job_state, create_jobs_and_drafts,
     drop_drafts_and_job_state, keep_busy, move_moods, rename_busy,
 };
@@ -42,14 +42,23 @@ fn jobs_and_drafts<H: Harness>(h: &H) -> &'static str {
     sent.join(";\n").leak()
 }
 
+/// The snapshot of [`create_jobs_and_drafts`] in SQL, which rupa reads.
+fn in_sql<H: Harness>(h: &H) -> PlanOrScript {
+    PlanOrScript::Sql(Planned(SqlPlan(
+        planned_snapshot::<H>("1"),
+        jobs_and_drafts(h),
+    )))
+}
+
 /// What each of `steps` sends.
 fn executions<'s>(steps: &'s [rupa::migrate::Step<'_>]) -> Vec<&'s Execution> {
     steps.iter().map(|step| &step.execution).collect()
 }
 
 /// An enum changes the same on a target that starts from a snapshot whose
-/// body doesn't tell what it makes, be it a script or a plan with a step
-/// that isn't rupa's, as on one that ran what the snapshot covers.
+/// body doesn't tell what it makes, be it a script, a plan with a step that
+/// isn't rupa's or SQL that names no enum, as on one that ran what the
+/// snapshot covers.
 /// The preview shows it, in that run and in a later one, and a migration
 /// without a plan in between changes nothing of it.
 pub(super) fn case_an_enum_changes_whatever_snapshot_a_target_starts_from<H: Harness>(h: &mut H) {
@@ -58,6 +67,7 @@ pub(super) fn case_an_enum_changes_whatever_snapshot_a_target_starts_from<H: Har
         PlanOrScript::Planned(Planned(Plans(planned_snapshot::<H>("1"), || {
             create_jobs_and_drafts().sql("CREATE TABLE extras (id INTEGER)")
         }))),
+        in_sql(h),
     ];
     let mut entries = vec![
         step::<H>("1", create_jobs_and_drafts),
@@ -108,6 +118,34 @@ pub(super) fn case_an_enum_changes_whatever_snapshot_a_target_starts_from<H: Har
         h.reset();
         entries.remove(1);
     }
+}
+
+/// A target that starts from a snapshot in SQL takes a new label, and a
+/// renamed one in the rows of the snapshot's own tables, and nothing is
+/// warned of.
+pub(super) fn case_an_enum_changes_in_the_tables_of_a_snapshot_in_sql<H: Harness>(h: &mut H) {
+    let entries = [
+        step::<H>("1", create_jobs_and_drafts),
+        in_sql(h),
+        step::<H>("2", add_late),
+        step::<H>("3", rename_busy),
+    ];
+
+    h.reset();
+
+    let started = wait!(h, h.connect().apply(&catalog(&entries[..2]))).expect("the snapshot runs");
+
+    assert_eq!(started.snapshot, Some(version("1")));
+
+    write_busy(h);
+
+    let report = wait!(h, h.connect().apply(&catalog(&entries))).expect("the labels change");
+
+    assert_eq!(report.warnings, []);
+    assert_eq!(h.count(IN_PROGRESS), 1);
+    assert_eq!(h.count(DRAFTS_IN_PROGRESS), 1);
+
+    write_late(h);
 }
 
 /// Writes a row whose state [`add_late`] added and one whose state

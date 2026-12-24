@@ -6,10 +6,12 @@ use std::slice;
 use rupa_core::DialectId;
 use rupa_core::schema::{ColumnType, ConstraintKind};
 
+use super::bits::LabelBits;
 use super::graves::Graves;
 use super::index::IndexState;
+use super::label_bit::Kept;
 use super::names::{Name, Qualified, Space};
-use crate::{DatabaseColumn, DatabaseColumnType, DatabaseForeignKey, quote};
+use crate::{DatabaseColumn, DatabaseColumnType, DatabaseForeignKey, Engine, quote};
 
 /// Which migration made something, and in which epoch.
 #[derive(Debug, Clone)]
@@ -51,6 +53,9 @@ pub(super) struct ColumnState<M> {
     /// adds to them is worked out at the end.
     pub(super) column: DatabaseColumn,
     pub(super) uses: Option<TypeUse>,
+    /// The bits of the sets the column holds, if their enum has no name or the
+    /// column let go of it.
+    pub(super) bits: Option<LabelBits>,
     pub(super) value: Value,
     /// The sequences PostgreSQL made for a `serial` or identity column, which
     /// lie in the schema of its table and go where it goes. That of an
@@ -65,6 +70,9 @@ pub(super) enum Origin {
     Step,
     /// SQL, which on MySQL only lists the labels.
     Sql,
+    /// The migrations that the snapshot whose SQL made the column covers. A
+    /// step isn't refused for it.
+    Covered,
 }
 
 /// What SQL says of the value of a column that is left out.
@@ -104,6 +112,8 @@ pub(super) struct TypeUse {
     /// The labels the column takes, if the type is an enum. MySQL's column
     /// lists them itself, so they may differ from the type's.
     pub(super) labels: Vec<String>,
+    /// The bits stored sets have from the enums that had the name before.
+    pub(super) kept: Kept,
 }
 
 /// A column as a plan step writes it.
@@ -259,6 +269,25 @@ impl<M> ColumnState<M> {
                 DatabaseColumnType::Unknown
                     | DatabaseColumnType::Known(ColumnType::Text | ColumnType::VarChar(_))
             )
+    }
+
+    /// Whether SQL made the column as `engine` keeps one of the use `used`,
+    /// without saying of which enum it is.
+    pub(super) fn may_be_of(&self, engine: Engine, used: &TypeUse) -> bool {
+        let fits = match (&self.column.ty, used.form) {
+            (DatabaseColumnType::Enum(labels), Form::One)
+            | (DatabaseColumnType::Set(labels), Form::Set) => *labels == used.labels,
+            (DatabaseColumnType::Known(ColumnType::Int | ColumnType::BigInt), Form::Set) => {
+                engine == Engine::Sqlite
+            }
+            (DatabaseColumnType::Unknown, Form::Set) => {
+                engine == Engine::Postgres && self.column.declared == "bit(64)"
+            }
+            (_, Form::One) => engine == Engine::Sqlite && self.is_plain_text(),
+            _ => false,
+        };
+
+        fits && self.origin == Origin::Sql && self.uses.is_none()
     }
 
     pub(super) fn rename(&mut self, to: &str) {

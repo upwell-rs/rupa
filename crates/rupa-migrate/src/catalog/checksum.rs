@@ -120,7 +120,7 @@ pub(super) fn checksum(
     }
 
     Ok(Encoded {
-        checksum: Checksum(hash.finalize().into()),
+        checksum: Checksum::from_bytes(hash.finalize().into()),
         lowered,
     })
 }

@@ -48,7 +48,7 @@ fn enumeration(out: &mut String, item: &EnumItem<'_>, enums: &[EnumItem<'_>]) {
     );
     line(out, format_args!("pub enum {} {{", item.name));
 
-    for (position, (variant, label)) in item.variants.iter().zip(item.labels).enumerate() {
+    for ((variant, label), bit) in item.variants.iter().zip(item.labels).zip(&item.bits) {
         doc(out, "    ", &[type_docs::variant(label)]);
 
         if casing::label(item.casing, variant) != *label {
@@ -57,7 +57,7 @@ fn enumeration(out: &mut String, item: &EnumItem<'_>, enums: &[EnumItem<'_>]) {
 
         match item.storage {
             Storage::Label => line(out, format_args!("    {variant},")),
-            Storage::Bits => line(out, format_args!("    {variant} = {position},")),
+            Storage::Bits => line(out, format_args!("    {variant} = {bit},")),
         }
     }
 

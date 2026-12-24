@@ -1,12 +1,13 @@
 //! The columns of an enum that steps added to tables no step made, such as
 //! one a SQL step created. The check knows nothing else of those tables, but
-//! a change of the enum has to reach the columns on MySQL and SQLite.
+//! a change of the enum has to reach the columns on MySQL and SQLite, and
+//! generating a schema has to know the enum of every set column.
 
 use rupa_core::schema::ColumnDef;
 
 use super::names::{Name, Qualified, Space};
-use super::parts::{ColumnState, Origin};
-use super::{Context, FoldErrorKind};
+use super::parts::{ColumnState, Form, Origin};
+use super::{Context, FoldErrorKind, spell};
 use crate::{DatabaseColumnType, Engine};
 
 /// A table no step made, and the columns of an enum that steps added to it.
@@ -26,14 +27,19 @@ impl<M> Stray<M> {
 impl<M: Clone> Context<M> {
     /// Keeps the column `def` of `table`, which no step made, if it is of a
     /// type with a name, in place of what was known of it. PostgreSQL needs
-    /// none kept: its columns follow the type themselves.
+    /// only its set columns kept, which don't say of which enum they are: any
+    /// other follows its type itself.
     pub(super) fn stray_column(
         &mut self,
         by: &M,
         table: Name<'_>,
         def: &ColumnDef,
     ) -> Result<(), FoldErrorKind<M>> {
-        if self.engine == Engine::Postgres {
+        let set = matches!(spell::named(def.ty), Some((Form::Set, _)));
+
+        if self.engine == Engine::Postgres && !set {
+            self.hear_column(def);
+
             return Ok(());
         }
 

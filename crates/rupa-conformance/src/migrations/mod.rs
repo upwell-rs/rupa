@@ -154,6 +154,7 @@ macro_rules! all_cases {
             ],
             enum_reach: [
                 case_an_enum_changes_whatever_snapshot_a_target_starts_from,
+                case_an_enum_changes_in_the_tables_of_a_snapshot_in_sql,
                 case_a_label_renamed_to_itself_keeps_its_rows,
                 case_a_dropped_enum_lets_go_of_its_sets,
                 case_an_enum_by_two_names_changes_every_column,

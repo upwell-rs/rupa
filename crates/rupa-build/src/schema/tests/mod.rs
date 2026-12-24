@@ -6,14 +6,30 @@ use rupa_migrate::{
 };
 
 use super::*;
+use crate::{Error, Migrations};
 
+mod attributes;
+mod bits;
 mod casing;
+mod catalog;
 mod errors;
+mod history;
 mod markdown;
 mod names;
 mod output;
 mod type_errors;
 mod types;
+
+/// The source of the types for `schema`, of which the migrations declare
+/// nothing.
+fn generate(schema: &DatabaseSchema, options: &SchemaOptions) -> Result<String, SchemaError> {
+    source::generate(
+        schema,
+        options,
+        &declared::Declared::default(),
+        &mut Vec::new(),
+    )
+}
 
 /// A `NOT NULL` column of `ty`, declared `declared`.
 fn column(name: &str, declared: &str, ty: ColumnType) -> DatabaseColumn {

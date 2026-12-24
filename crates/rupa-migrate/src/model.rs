@@ -56,6 +56,20 @@ pub enum MigrationKind {
     Snapshot,
 }
 
+/// Whether generating a schema from the migrations reads one of them, as
+/// `schema` in its `rupa:` header says. It changes nothing a migration runs
+/// and is not part of its checksum.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum SchemaEffect {
+    /// Its plan or script is read.
+    #[default]
+    Analyzed,
+    /// It changes no table or type the generated code has, and is skipped.
+    None,
+}
+
 /// Immutable metadata shared by SQL and compiled Rust migrations.
 #[derive(Debug, Clone, Copy)]
 pub struct Metadata {
@@ -95,6 +109,16 @@ pub trait MigrationInfo {
     /// Whether the artifact has an authored down body, and what it runs.
     fn reversal(&self) -> Reversal {
         Reversal::Irreversible
+    }
+
+    /// Whether generating a schema reads the migration. Generated catalogs
+    /// set it from the `rupa:` header.
+    ///
+    /// A wrapper written by hand must forward this method to the migration
+    /// it wraps: the default says that the migration is read, whatever the
+    /// wrapped one says.
+    fn schema_effect(&self) -> SchemaEffect {
+        SchemaEffect::Analyzed
     }
 }
 
@@ -183,5 +207,9 @@ impl<T: PlannedMigration> MigrationInfo for Planned<T> {
         self.0
             .down()
             .map_or(Reversal::Irreversible, Reversal::Planned)
+    }
+
+    fn schema_effect(&self) -> SchemaEffect {
+        self.0.schema_effect()
     }
 }

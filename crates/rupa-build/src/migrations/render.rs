@@ -1,4 +1,4 @@
-use rupa_migrate::{Policy, VersionScheme};
+use rupa_migrate::{Policy, SchemaEffect, VersionScheme};
 
 use super::Error;
 use super::discover::{Artifact, Body};
@@ -99,7 +99,7 @@ fn artifact_module(out: &mut String, artifact: &Artifact) -> Result<(), Error> {
     let description = &artifact.description;
 
     match &artifact.body {
-        Body::Sql { up, down } => {
+        Body::Sql { up, down, .. } => {
             let runtime = format!("super::{RUNTIME}");
             let mut inputs = format!("{runtime}::ArtifactInput::new({:?}, SQL)", up.path);
 
@@ -234,6 +234,16 @@ fn info(
         emit!(out, "");
         emit!(out, "    fn reversal(&self) -> {runtime}::Reversal {{");
         emit!(out, "        {runtime}::Reversal::Imperative");
+        emit!(out, "    }}");
+    }
+
+    if artifact.schema == SchemaEffect::None {
+        emit!(out, "");
+        emit!(
+            out,
+            "    fn schema_effect(&self) -> {runtime}::SchemaEffect {{"
+        );
+        emit!(out, "        {runtime}::SchemaEffect::None");
         emit!(out, "    }}");
     }
 

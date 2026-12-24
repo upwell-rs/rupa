@@ -8,7 +8,7 @@ use rupa_core::schema::{SchemaOp, TypeChange, TypeRef};
 use super::labels::LabelChange;
 use super::members::field_def;
 use super::names::{Name, Qualified};
-use super::parts::{ColumnState, Form, TypeBody, TypeState, retype};
+use super::parts::{ColumnState, Form, Origin, TypeBody, TypeState, retype};
 use super::state::{Scope, Unknown};
 use super::{FoldErrorKind, Graves, Mode, SchemaObject};
 use crate::Engine;
@@ -67,15 +67,14 @@ impl<M: Clone> super::Context<M> {
                     .map(|field| self.column_state(by, &field_def(field.name, field.column_type)))
                     .collect::<Result<_, _>>()?,
             ),
-            _ => TypeBody::Enum(
-                ty.labels()
-                    .iter()
-                    .map(|label| self.label(by, label))
-                    .collect(),
-            ),
+            _ => self.enum_of(by, ty.labels()),
         };
+        let name = self.canonical(created.into());
 
-        self.make_type(by, self.canonical(created.into()), body, None)
+        self.make_type(by, name, body, None)?;
+        self.hear_bits(name, ty);
+
+        Ok(())
     }
 
     /// Makes the type `name` of `body`. PostgreSQL lets a base type that was
@@ -102,6 +101,7 @@ impl<M: Clone> super::Context<M> {
         }
 
         self.unbury(Scope::Database, name);
+        self.number_labels(name, &body);
         self.types.push(TypeState {
             made: self.made(by),
             ty: name.into(),
@@ -167,6 +167,7 @@ impl<M: Clone> super::Context<M> {
             }
         }
 
+        self.change_bits(name, change);
         self.relabel(&name.into(), change)
     }
 
@@ -189,19 +190,22 @@ impl<M: Clone> super::Context<M> {
         )?;
 
         self.reader.renamed(engine, self.mode, ty, renamed);
+        self.rename_bits(ty, renamed);
 
         for column in self.columns_mut() {
-            if let Some(used) = column
-                .uses
-                .as_mut()
-                .filter(|used| used.name().is(engine, ty))
-            {
+            if let Some(used) = column.uses.as_mut().filter(|used| used.is_of(engine, ty)) {
                 used.ty = renamed.into();
                 retype(&mut column.column.ty, &used.ty);
 
                 if engine == Engine::Postgres && used.form != Form::Set {
                     column.column.declared = used.spelling();
                 }
+            }
+        }
+
+        for used in &mut self.missed {
+            if used.name().is(engine, ty) {
+                used.ty = renamed.into();
             }
         }
 
@@ -265,6 +269,8 @@ impl<M: Clone> super::Context<M> {
         for ty in dropped {
             if typeless {
                 self.forget_users(ty);
+            } else {
+                self.drop_bits(ty.ty());
             }
 
             if let Some(at) = self.find_type(ty.ty()) {
@@ -310,7 +316,9 @@ impl<M: Clone> super::Context<M> {
     ) -> impl Iterator<Item = User> + 'a {
         let epoch = self.epoch;
         let uses = move |column: &&ColumnState<M>| {
-            (users == Users::Any || column.made.certain(epoch))
+            let certain = column.made.certain(epoch) && column.origin != Origin::Covered;
+
+            (users == Users::Any || certain)
                 && column
                     .uses
                     .as_ref()

@@ -1,6 +1,7 @@
 //! [`EnumValue`]: a Rust enum stored as an enum column.
 
-use super::ty::{same_labels, str_eq};
+use super::name::str_eq;
+use super::ty::same_labels;
 use super::{CustomType, EnumLabel};
 use crate::error::DecodeError;
 use crate::value::{SqlType, Value};

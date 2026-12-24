@@ -7,7 +7,7 @@ use super::names::{Name, Qualified};
 use super::refusal::Refusal;
 use super::types::Drops;
 use super::{Context, FoldError, FoldErrorKind, Mode};
-use crate::{CatalogEntry, Engine, Operation, Plan};
+use crate::{Engine, Operation, Plan};
 
 impl<M: Clone> Context<M> {
     /// Folds `plan`, the plan of migration `by`.
@@ -49,6 +49,7 @@ impl<M: Clone> Context<M> {
         }
 
         self.doubt_hidden();
+        self.forget_gone();
 
         true
     }
@@ -79,6 +80,8 @@ impl<M: Clone> Context<M> {
     /// read. Any other, and an imperative body, which has no plan, may have
     /// changed whatever is known.
     pub(crate) fn follow_body(&mut self, by: &M, plan: Option<&Plan>) {
+        self.followed = true;
+
         let Some(plan) = plan else {
             return self.uncertain();
         };
@@ -97,42 +100,11 @@ impl<M: Clone> Context<M> {
         self.end_migration();
     }
 
-    /// Takes what `snapshot` stands for and its own body may not tell: the
-    /// migrations it covers, out of `incrementals`. If all its steps can be
-    /// read, they tell it all, and nothing is taken.
-    pub(crate) fn follow_covered<'e>(
-        &mut self,
-        snapshot: &CatalogEntry,
-        incrementals: impl Iterator<Item = &'e CatalogEntry>,
-        by: impl Fn(&CatalogEntry) -> M,
-    ) {
-        let own = by(snapshot);
-
-        if snapshot
-            .plan
-            .as_ref()
-            .is_some_and(|plan| self.tells_all(&own, plan))
-        {
-            return;
-        }
-
-        for entry in incrementals.filter(|entry| entry.version <= snapshot.version) {
-            self.follow_body(&by(entry), entry.plan.as_ref());
-        }
-
-        self.uncertain();
-        self.unknown.clear();
-    }
-
     /// Whether a fold of `plan`, the plan of `by`, knows all it does.
-    fn tells_all(&self, by: &M, plan: &Plan) -> bool {
-        let schema = plan
-            .operations()
-            .iter()
-            .all(|operation| matches!(operation, Operation::Schema(_)));
+    pub(super) fn tells_all(&self, by: &M, plan: &Plan) -> bool {
         let mut alone = self.beside(Mode::Check);
 
-        schema || (alone.plan(by, plan).is_ok() && alone.epoch == 0)
+        only_steps(plan) || (alone.plan(by, plan).is_ok() && alone.epoch == 0)
     }
 
     /// Folds one schema step. Steps on composite types change nothing
@@ -147,6 +119,10 @@ impl<M: Clone> Context<M> {
 
         if self.step_aside(by, op)? {
             return Ok(());
+        }
+
+        if let SchemaOp::CommentColumn { table, column } = op {
+            self.hear_again(self.table_name(*table), column);
         }
 
         match op {
@@ -209,4 +185,12 @@ impl<M: Clone> Context<M> {
             | SchemaOp::DropType { .. } => Ok(()),
         }
     }
+}
+
+/// Whether `plan` runs nothing but schema steps, which say of each column
+/// which enum it is of.
+pub(super) fn only_steps(plan: &Plan) -> bool {
+    plan.operations()
+        .iter()
+        .all(|operation| matches!(operation, Operation::Schema(_)))
 }

@@ -210,7 +210,21 @@ impl<M: Clone> super::Context<M> {
         Name::member(space, name)
     }
 
-    pub(super) fn label(&self, by: &M, name: &str) -> LabelState<M> {
+    /// An enum of `labels`, which `by` makes.
+    pub(super) fn enum_of(
+        &self,
+        by: &M,
+        labels: impl IntoIterator<Item = impl AsRef<str>>,
+    ) -> TypeBody<M> {
+        TypeBody::Enum(
+            labels
+                .into_iter()
+                .map(|label| self.label(by, label.as_ref()))
+                .collect(),
+        )
+    }
+
+    fn label(&self, by: &M, name: &str) -> LabelState<M> {
         LabelState {
             made: self.made(by),
             name: name.to_owned(),

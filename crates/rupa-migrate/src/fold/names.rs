@@ -4,7 +4,11 @@
 use rupa_core::ir::TableRef;
 use rupa_core::schema::TypeRef;
 
+use super::sqlite::MAIN;
 use crate::Engine;
+
+/// The schema PostgreSQL creates unqualified names in unless told otherwise.
+const PUBLIC: &str = "public";
 
 /// The longest PostgreSQL name, in bytes.
 const POSTGRES_NAME_BYTES: usize = 63;
@@ -37,11 +41,37 @@ pub(super) struct Name<'n> {
 }
 
 impl<'n> Name<'n> {
+    /// The name as a connection of `engine` finds it by default, without
+    /// PostgreSQL's `public` or SQLite's `main`.
+    pub(super) fn at_home(self, engine: Engine) -> Self {
+        let home = match engine {
+            Engine::Postgres => self.schema == Some(PUBLIC),
+            Engine::MySql => false,
+            Engine::Sqlite => self
+                .schema
+                .is_some_and(|schema| schema.eq_ignore_ascii_case(MAIN)),
+        };
+
+        Self {
+            schema: self.schema.filter(|_| !home),
+            ..self
+        }
+    }
+
     /// A name of something within a table or type.
     pub(super) const fn member(space: Space, name: &'n str) -> Self {
         Self {
             space,
             schema: None,
+            name,
+        }
+    }
+
+    /// The name of a table.
+    pub(super) const fn table(schema: Option<&'n str>, name: &'n str) -> Self {
+        Self {
+            space: Space::Table,
+            schema,
             name,
         }
     }

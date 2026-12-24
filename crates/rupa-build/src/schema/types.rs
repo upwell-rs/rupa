@@ -12,11 +12,13 @@ use rupa_migrate::{
     DatabaseColumn, DatabaseColumnType, DatabaseSchema, DatabaseType, DatabaseTypeKind,
 };
 
+use super::declared::Declared;
 use super::kept::Kept;
 use super::model::{CompositeItem, EnumItem, EnumKind, Item};
 use super::overrides::{Override, Overrides};
 use super::resolve::{qualified, type_key};
 use super::text::Site;
+use super::warning::Warning;
 use super::{Named, SchemaError, SchemaOptions, composites, enums, rust_type, text};
 
 /// What a column's type is made for.
@@ -40,10 +42,12 @@ pub(super) fn build<'a>(
     schema: &'a DatabaseSchema,
     options: &'a SchemaOptions,
     kept: &Kept<'a>,
+    declared: &'a Declared,
+    warnings: &mut Vec<Warning>,
 ) -> Result<Types<'a>, SchemaError> {
     let overrides = Overrides::new(options)?;
     let mut types = Types {
-        enums: enums::resolve(schema, options, kept, &overrides)?,
+        enums: enums::resolve(schema, options, kept, &overrides, declared, warnings)?,
         composites: composites::named(schema, options)?,
         schema,
         overrides,
@@ -275,7 +279,7 @@ impl<'a> Types<'a> {
         }
     }
 
-    /// Lists, on each MySQL enum, the other enums with the same labels, by
+    /// Lists, on each enum without a PostgreSQL type, the other enums with the same labels, by
     /// their place in [`Types::enums`].
     fn find_alike(&mut self) {
         let alike: Vec<Vec<usize>> = self

@@ -273,6 +273,7 @@ macro_rules! bodies {
             $($async)* fn up(&self, context: &mut Context<'_, S>) -> Result<(), Self::Error> {
                 match self {
                     Self::Planned(planned) => planned.up(context) $($await)*,
+                    Self::Sql(planned) => planned.up(context) $($await)*,
                     Self::Script(body) => body.up(context) $($await)*,
                 }
             }

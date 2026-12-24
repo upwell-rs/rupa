@@ -306,6 +306,7 @@ fn succeed<M>(own: &mut ColumnState<M>, new: ColumnState<M>) {
     own.column = DatabaseColumn { docs, ..new.column };
     own.value = new.value;
     own.sequences = Vec::new();
+    own.bits = None;
 }
 
 /// The names `changes` gives columns, each with the one before it. A column

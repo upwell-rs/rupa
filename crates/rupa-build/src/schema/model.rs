@@ -80,12 +80,17 @@ pub(super) struct EnumItem<'a> {
     pub(super) kind: EnumKind,
     /// The PostgreSQL type, if the enum is one.
     pub(super) ty: Option<&'a DatabaseType>,
-    /// The MySQL columns given the enum, written `table.column`.
+    /// The name of the enum the migrations declare for it, if they do.
+    pub(super) declared: Option<&'a str>,
+    /// The columns given the enum, written `table.column`, if it is no
+    /// PostgreSQL type's columns that name the type.
     pub(super) columns: Vec<String>,
     /// The labels, in the order of the type or the first column.
     pub(super) labels: &'a [String],
     /// The variant of each label.
     pub(super) variants: Vec<String>,
+    /// The bit of each label in a set of the enum.
+    pub(super) bits: Vec<u32>,
     pub(super) casing: Option<Casing>,
     pub(super) storage: Storage,
     pub(super) derives: Vec<String>,
@@ -93,18 +98,22 @@ pub(super) struct EnumItem<'a> {
     /// The columns and attributes whose type it is, written `table.column`
     /// or `type.attribute`.
     pub(super) users: Vec<String>,
-    /// MySQL: the other enums with the same labels, by their place among
+    /// MySQL and SQLite: the other enums with the same labels, by their place among
     /// the schema's enums.
     pub(super) alike: Vec<usize>,
 }
 
 impl EnumItem<'_> {
-    /// How the options name what the enum is for: its PostgreSQL type, or
-    /// its first MySQL column.
+    /// How the options name what the enum is for: its PostgreSQL type, its
+    /// first column, or the enum the migrations declare.
     pub(super) fn key(&self) -> Cow<'_, str> {
         match self.ty {
             Some(ty) => type_key(ty),
-            None => Cow::Borrowed(self.columns.first().map_or("", String::as_str)),
+            None => {
+                let column = self.columns.first().map(String::as_str);
+
+                Cow::Borrowed(column.or(self.declared).unwrap_or_default())
+            }
         }
     }
 }
