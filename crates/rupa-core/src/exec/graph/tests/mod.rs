@@ -8,12 +8,11 @@ mod writes;
 
 use std::task::{Context, Poll, Waker};
 
-use super::keys::StoredKey;
 use super::state::tests::fixtures::{Line, row};
 use super::{Graph, Write};
 use crate::asynchronous::{self, BoxExecutor, TxConnection as _};
 use crate::dialect::{DialectId, DynDialect};
-use crate::entity::Relation;
+use crate::entity::{IdValues, Relation};
 use crate::error::{ResultError, TxError, WriteError};
 use crate::exec::tests::Fake;
 use crate::exec::{Awaited, Engine, Execute, Immediate, Outcome, now};

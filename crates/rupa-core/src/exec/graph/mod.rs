@@ -39,6 +39,6 @@ mod sync;
 pub(crate) mod tests;
 mod write;
 
-pub use keys::{Input, Link, NodeId, StoredColumn, StoredKey};
+pub use keys::{Input, Link, NodeId, StoredColumn};
 pub use state::Graph;
 pub use write::Write;

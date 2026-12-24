@@ -9,6 +9,7 @@ use crate::error::{ResultError, WriteError};
 use crate::exec::graph::tests::{Conn, Order, Orders, order};
 use crate::exec::{ExecError, Execute, Write};
 use crate::key::{KeyError, KeyWriter};
+use crate::model::InsertModel;
 use crate::row::Row;
 use crate::value::{Value, ValueRef};
 
@@ -76,6 +77,20 @@ fn an_inserted_model_gives_the_id_of_its_row() {
 
     assert_eq!(id.expect("inserts"), 7);
     assert_eq!(conn.sent(), ["INSERT orders"]);
+}
+
+/// Inserts a model of any entity, naming no bound on its id.
+fn save<E: Entity + CanInsert, M: InsertModel<E>>(model: &M) -> Write<E::Id> {
+    insert::<E>().model(model)
+}
+
+#[test]
+fn code_generic_over_the_entity_inserts_a_model() {
+    let conn = sqlite();
+
+    let id = save::<Orders, _>(&model(None)).execute(&conn);
+
+    assert_eq!(id.expect("inserts"), 7);
 }
 
 #[test]

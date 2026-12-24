@@ -3,8 +3,9 @@
 //! `update::<E>().model(&m)` write it.
 //!
 //! A model adds the row it holds, and the rows nested in it, to a
-//! [`Graph`](crate::exec::graph::Graph), which knows no model type and runs
-//! them all or none.
+//! [`Graph`](crate::exec::graph::Graph), which knows no model type. A
+//! [`Write`](crate::exec::Write) runs it: several statements in one
+//! transaction, one statement without a transaction of its own.
 
 mod traits;
 

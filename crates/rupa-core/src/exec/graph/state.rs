@@ -282,7 +282,7 @@ impl Graph {
     }
 
     /// What the finished graph yields: the id column values of an inserted
-    /// model ([`StoredKey`](super::StoredKey) reads them), nothing for an
+    /// model ([`IdValues::from_key`](crate::entity::IdValues::from_key) reads them), nothing for an
     /// updated one.
     ///
     /// # Errors
