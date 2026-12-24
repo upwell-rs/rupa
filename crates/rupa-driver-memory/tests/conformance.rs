@@ -1,15 +1,19 @@
+mod common;
+
 use rupa_conformance::{
-    Blob, Blocking, Cart, CartCode, CartLine, CartMark, CartOption, CartSlot, Consignment,
-    ConsignmentItem, Document, DomainOrder, Entry, File, Grant, Harness, Item, Label, Note, Order,
-    Price, Review, Setting, Stack, StatusNote, SyncHarness, Tagged, Token,
+    Blob, Blocking, Consignment, ConsignmentItem, Document, DomainOrder, Entry, File, Grant,
+    Harness, Item, Label, Note, Order, Price, Review, Setting, Stack, StatusNote, SyncHarness,
+    Tagged, Token,
 };
 use rupa_driver_memory::{AsyncMemoryDb, MemoryDb};
+
+use common::register_cart;
 
 /// Registers the tables of the conformance suite on a memory database of
 /// either mode.
 macro_rules! register {
     ($database:expr) => {
-        $database
+        register_cart!($database)
             .register::<Item>()
             .register::<Note>()
             .register::<Review>()
@@ -29,12 +33,6 @@ macro_rules! register {
             .register::<Consignment>()
             .register::<ConsignmentItem>()
             .register::<Label>()
-            .register::<Cart>()
-            .register::<CartLine>()
-            .register::<CartMark>()
-            .register::<CartSlot>()
-            .register::<CartOption>()
-            .register::<CartCode>()
             .foreign_keys::<Label>()
     };
 }
