@@ -1,7 +1,7 @@
 //! Tests that run a graph by hand: the statements it asks for on each
 //! dialect, and the outcomes it refuses.
 
-mod fixtures;
+pub(in crate::exec::graph) mod fixtures;
 mod inserts;
 mod runs;
 mod updates;

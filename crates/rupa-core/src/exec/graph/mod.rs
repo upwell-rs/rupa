@@ -4,7 +4,8 @@
 //! A model adds its rows to a [`Graph`]. A value only the database knows yet,
 //! such as a generated key, is an [`Input`] that refers to the row it comes
 //! from, which must be added before. Whoever runs the graph asks it for the
-//! next statement and feeds it the outcome, on one connection:
+//! next statement and feeds it the outcome, on one connection. A [`Write`]
+//! does so with `execute`, in either mode:
 //!
 //! ```ignore
 //! graph.ensure_runnable(dialect)?;
@@ -26,10 +27,18 @@
 //! ([`Graph::column`]) and its row does not supply it: with `RETURNING`
 //! where the dialect has it, otherwise with a `SELECT` after the write.
 
+#[cfg(feature = "async")]
+mod asynchronous;
 mod keys;
 mod op;
 mod row;
 mod state;
+#[cfg(feature = "sync")]
+mod sync;
+#[cfg(all(test, feature = "sync", feature = "async"))]
+mod tests;
+mod write;
 
 pub use keys::{Input, Link, NodeId, StoredColumn, StoredKey};
 pub use state::Graph;
+pub use write::Write;

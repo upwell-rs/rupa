@@ -217,7 +217,7 @@ pub use error::{
 };
 #[cfg(feature = "async")]
 pub use exec::Awaited;
-pub use exec::{Buffered, Engine, ExecError, Execute, Outcome, Pending, Step, Streamed};
+pub use exec::{Buffered, Engine, ExecError, Execute, Outcome, Pending, Step, Streamed, Write};
 #[cfg(feature = "sync")]
 pub use exec::{Immediate, now};
 pub use expr::collection::{ArrayColumn, Collection, CollectionOps};

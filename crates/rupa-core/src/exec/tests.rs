@@ -28,7 +28,7 @@ use crate::value::Value;
 
 /// The fake's error.
 #[derive(Debug, thiserror::Error)]
-enum Fake {
+pub(super) enum Fake {
     #[error(transparent)]
     Tx(#[from] TxError),
     #[error(transparent)]
@@ -141,7 +141,7 @@ impl sync::Transactional for Conn {
 }
 
 /// The rows a cursor of [`Conn`] reads: none.
-struct Rows(ValueRows);
+pub(super) struct Rows(ValueRows);
 
 impl RowCursor for Rows {
     type Error = Fake;
