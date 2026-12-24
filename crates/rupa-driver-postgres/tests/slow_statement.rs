@@ -1,5 +1,6 @@
 //! The slow-statement threshold reaches every connection, however it is
-//! opened. What is reported is the conformance suite's to check.
+//! opened: each reports the statement it runs as slow, and one without a
+//! threshold does not.
 
 mod common;
 
@@ -8,47 +9,49 @@ use std::time::Duration;
 use common::Server;
 use rupa::sync::{Connect, Pool};
 use rupa::{DbConfig, PoolConfig};
+use rupa_conformance::POSTGRES_DDL;
 use rupa_driver_postgres::{PgExecutor, PgManager, PgPool};
 
-const UNSET: &str = "slow_statement: Slow(None)";
-const SET: &str = "slow_statement: Slow(Some(250ms))";
+/// A threshold every statement reaches.
+const REACHED: Duration = Duration::from_nanos(1);
 
-fn assert_shows(conn: &PgExecutor, expected: &str) {
-    let shown = format!("{conn:?}");
+/// Runs the shared observation cases, which check that `conn` reports a
+/// statement as slow and that a connection without a threshold reports none.
+fn assert_reports_slow(server: &Server, conn: &PgExecutor) {
+    let mut client = server.client();
 
-    assert!(shown.contains(expected), "{shown}");
+    client.batch_execute(POSTGRES_DDL).expect("reset schema");
+    rupa_conformance::run_observed_sync(&PgExecutor::new(client), conn);
 }
 
 #[test]
 fn threshold_reaches_every_connection() {
     let server = Server::start();
-    let threshold = Duration::from_millis(250);
+    let manager = || PgManager::new(server.url.parse().expect("url"));
     let mut config = DbConfig::new(server.url.as_str()).max_connections(1);
 
-    assert_shows(&PgExecutor::new(server.client()), UNSET);
-    assert_shows(
-        &PgExecutor::new(server.client()).with_slow_statement(threshold),
-        SET,
-    );
+    config.pool.slow_statement = Some(REACHED);
 
-    config.pool.slow_statement = Some(threshold);
+    let wrapped = PgExecutor::new(server.client()).with_slow_statement(REACHED);
+    let single = PgPool::connect_one(&config).expect("connect");
+    let pools = [
+        PgPool::connect(&config).expect("pool"),
+        PgPool::new(
+            manager(),
+            &PoolConfig::default().slow_statement(Some(REACHED)),
+        )
+        .expect("pool"),
+        PgPool::new(
+            manager().slow_statement(Some(REACHED)),
+            &PoolConfig::default(),
+        )
+        .expect("pool"),
+    ];
 
-    let pool = PgPool::connect(&config).expect("pool");
+    assert_reports_slow(&server, &wrapped);
+    assert_reports_slow(&server, &single);
 
-    assert_shows(&pool.get().expect("checkout"), SET);
-    assert_shows(&PgPool::connect_one(&config).expect("connect"), SET);
-
-    let manager = PgManager::new(server.url.parse().expect("url"));
-    let pool = PgPool::new(
-        manager,
-        &PoolConfig::default().slow_statement(Some(threshold)),
-    )
-    .expect("pool");
-
-    assert_shows(&pool.get().expect("checkout"), SET);
-
-    let manager = PgManager::new(server.url.parse().expect("url")).slow_statement(Some(threshold));
-    let pool = PgPool::new(manager, &PoolConfig::default()).expect("pool");
-
-    assert_shows(&pool.get().expect("checkout"), SET);
+    for pool in &pools {
+        assert_reports_slow(&server, &pool.get().expect("checkout"));
+    }
 }
