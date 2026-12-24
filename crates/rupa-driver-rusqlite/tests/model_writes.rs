@@ -1,101 +1,16 @@
 //! Models with `insert` and `update` writing their own table on SQLite in
 //! memory, through every builder and repository method that takes a write
-//! shape.
+//! shape. `nested_writes` covers models with nested rows.
 
+mod models;
+
+use models::{
+    Entry, EntryEdit, Order, OrderEdit, database, entry, main_entry, order, orders, store, stored,
+};
 use rupa::core::{KeyError, ResultError};
 use rupa::prelude::*;
-use rupa::{DatabaseError, ExecError, Json};
+use rupa::{DatabaseError, ExecError};
 use rupa_driver_rusqlite::SqliteExecutor;
-
-const SCHEMA: &str = "
-    CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
-    CREATE TABLE orders (
-        id INTEGER PRIMARY KEY,
-        reference TEXT NOT NULL UNIQUE,
-        customer_note TEXT,
-        tags TEXT,
-        customer_id INTEGER REFERENCES customers (id),
-        revision INTEGER NOT NULL DEFAULT 7
-    );
-    CREATE TABLE entries (
-        stack TEXT NOT NULL,
-        key TEXT NOT NULL,
-        value TEXT NOT NULL,
-        hits INTEGER,
-        PRIMARY KEY (stack, key)
-    );
-    INSERT INTO customers VALUES (1, 'Ada');
-";
-
-/// The customer an order may refer to.
-#[derive(Debug, Clone, PartialEq, Entity)]
-#[entity(table = "customers")]
-struct Customer {
-    #[id(generated)]
-    id: i64,
-    name: String,
-}
-
-/// A row with a generated key, a renamed column, nullable ones and one the
-/// database fills in.
-#[derive(Debug, Clone, PartialEq, Entity)]
-#[entity(table = "orders", get, insert, update_columns)]
-struct Order {
-    #[id(generated)]
-    id: i64,
-    reference: String,
-    #[column(name = "customer_note")]
-    note: Option<String>,
-    tags: Option<Json<Vec<String>>>,
-    #[column(references = Customer)]
-    customer_id: Option<i64>,
-    #[column(generated)]
-    revision: i32,
-}
-
-/// An order as it is edited: fields of other names than their columns, the
-/// key unset until it is stored, and a joined row that is only read.
-#[derive(Debug, Clone, PartialEq, Model)]
-#[model(entity = Order, insert, update)]
-struct OrderEdit {
-    #[id]
-    #[from(id)]
-    key: Option<i64>,
-    reference: String,
-    #[from(note)]
-    remark: Option<String>,
-    tags: Option<Json<Vec<String>>>,
-    #[from(Order::customer_id)]
-    buyer: Option<i64>,
-    revision: i32,
-    #[left_join]
-    customer: Option<Customer>,
-}
-
-/// A row keyed by two fields the application supplies.
-#[derive(Debug, Clone, PartialEq, Entity)]
-#[entity(table = "entries", get, insert, update_columns)]
-struct Entry {
-    #[id]
-    stack: String,
-    #[id]
-    key: String,
-    value: String,
-    hits: Option<i64>,
-}
-
-/// An entry whose value is any type its column can be read into and written
-/// from, and whose key may be unset for an update.
-#[derive(Debug, Clone, PartialEq, Model)]
-#[model(entity = Entry, insert, update)]
-struct EntryEdit<K, V> {
-    #[id]
-    stack: String,
-    #[id]
-    key: K,
-    value: V,
-    hits: Option<i64>,
-}
 
 /// Orders written through a model as the shape.
 #[repository]
@@ -105,14 +20,6 @@ trait Orders {
 
     #[query(update)]
     fn save(&self, order: &OrderEdit) -> Result<u64, DatabaseError>;
-}
-
-fn database() -> SqliteExecutor {
-    let mut exec = SqliteExecutor::open_in_memory().expect("open");
-
-    exec.connection().execute_batch(SCHEMA).expect("schema");
-
-    exec
 }
 
 /// A database that holds the entry `main`, `a`.
@@ -128,63 +35,6 @@ fn database_with_entry() -> SqliteExecutor {
     exec
 }
 
-/// Inserts `orders`.
-fn store(exec: &SqliteExecutor, orders: &[OrderEdit]) {
-    insert::<Order>()
-        .values(orders)
-        .affected()
-        .execute(exec)
-        .expect("inserts");
-}
-
-fn order(reference: &str) -> OrderEdit {
-    OrderEdit {
-        key: None,
-        reference: reference.into(),
-        remark: Some("call first".into()),
-        tags: Some(Json(vec!["new".into()])),
-        buyer: Some(1),
-        revision: 99,
-        customer: None,
-    }
-}
-
-/// `order` as it reads back once stored under `id`.
-fn stored(order: &OrderEdit, id: i64) -> OrderEdit {
-    let ada = Customer {
-        id: 1,
-        name: "Ada".into(),
-    };
-
-    OrderEdit {
-        key: Some(id),
-        revision: 7,
-        customer: order.buyer.map(|_| ada),
-        ..order.clone()
-    }
-}
-
-fn orders(exec: &SqliteExecutor) -> Vec<OrderEdit> {
-    select::<OrderEdit>()
-        .order_by(|order| order.key.asc())
-        .all()
-        .execute(exec)
-        .expect("reads")
-}
-
-fn entry(value: &str, hits: Option<i64>) -> EntryEdit<String, String> {
-    EntryEdit {
-        stack: "main".into(),
-        key: "a".into(),
-        value: value.into(),
-        hits,
-    }
-}
-
-fn main_entry(exec: &SqliteExecutor) -> Option<Entry> {
-    get::<Entry>(&("main", "a")).execute(exec).expect("reads")
-}
-
 #[test]
 fn an_insert_leaves_generated_columns_to_the_database() {
     let exec = database();
@@ -198,6 +48,26 @@ fn an_insert_leaves_generated_columns_to_the_database() {
 
     assert_eq!((row.id, row.revision), (1, 7));
     assert_eq!(orders(&exec), [stored(&new, 1)]);
+}
+
+#[test]
+fn an_insert_gives_back_a_generated_or_a_supplied_id() {
+    let exec = database();
+
+    let generated = insert::<Order>()
+        .value(&order("A-1"))
+        .returning_id()
+        .execute(&exec)
+        .expect("inserts");
+    let supplied = insert::<Entry>()
+        .value(&entry("new", None))
+        .returning_id()
+        .execute(&exec)
+        .expect("inserts");
+
+    assert_eq!(generated, 1);
+    assert_eq!(supplied, ("main".to_owned(), "a".to_owned()));
+    assert_eq!(main_entry(&exec).expect("stored").value, "new");
 }
 
 #[test]

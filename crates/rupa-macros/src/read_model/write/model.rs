@@ -7,6 +7,7 @@ use crate::read_model::parse::{ReadModel, WriteOption};
 
 use super::checks::written_once;
 use super::field::BaseField;
+use super::flat::InsertAs;
 
 impl ReadModel {
     /// What the write options and `#[id]` add to the model's code: nothing
@@ -34,12 +35,13 @@ impl ReadModel {
             code.extend(match option {
                 WriteOption::Insert { parent } => {
                     let check = self.required_check(&fields, parent, span);
-                    let shape = match parent.is_empty() {
-                        true => self.insertable(&fields, span),
-                        false => self.insert_keys_check(&fields),
+                    let inserted = match parent.is_empty() {
+                        true => InsertAs::Own,
+                        false => InsertAs::Nested,
                     };
+                    let impls = self.inserts(&fields, inserted, span);
 
-                    quote!(#check #shape)
+                    quote!(#check #impls)
                 }
                 WriteOption::Update if fields.iter().all(|f| f.field.id.is_none()) => {
                     return Err(syn::Error::new(

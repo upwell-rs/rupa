@@ -14,7 +14,7 @@ use crate::custom::str_eq;
 use crate::key::{IdArg, KeyError, KeyWriter};
 
 pub use super::model_write::{
-    InsertsKey, KeyField, WriteKind, assert_insert_key, count_written, insert_key, is_generated,
+    InsertsKey, KeyField, WriteKind, count_written, insert_key, is_generated, with_values,
     write_key_field, written_columns, written_fields, written_values,
 };
 

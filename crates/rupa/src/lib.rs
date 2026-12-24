@@ -219,7 +219,7 @@ pub use rupa_core::error;
 pub use rupa_core::error::{
     Clause, ConflictError, ConflictKind, ConnectError, ConnectionKind, ConstraintKind,
     DatabaseError, DecodeError, DecodeReason, DslError, ErrorKind, ResultError, RowError,
-    RowSource, SourceError, TimeoutKind, TxError,
+    RowSource, SourceError, TimeoutKind, TxError, WriteError,
 };
 pub use rupa_core::exec::{ExecError, Outcome, Pending, Step};
 pub use rupa_core::fetch::{self, Batch};
@@ -237,11 +237,12 @@ pub use rupa_core::tx::{IsolationLevel, TxAccess, TxOptions};
 pub use rupa_core::{
     BytesTooLong, CanDelete, CanGet, CanInsert, CanUpdateColumns, CastTarget, Column, Composite,
     Connection, Cursor, CursorError, CursorPage, DynRepository, Dynamic, Entity, EnumValue,
-    Execute, Expr, ExprOps, FieldMismatch, Filter, FromRow, IdArg, Insertable, JoinFilter, Json,
-    JsonKind, KeyError, KeyReference, Keyed, LoadError, Model, ModelAggregate, ModelColumn,
-    ModelSelect, NoKey, Order, Page, Paged, PagedError, Query, Reference, Relation, Scalar,
-    SqlType, Text, TooLong, UniqueKey, UnknownLabel, Updatable, Upserted, Value, VarBinary,
-    VarChar, bind, delete, excluded, get, insert, json, raw, select, update,
+    Execute, Expr, ExprOps, FieldMismatch, Filter, FromRow, IdArg, InsertOf, InsertValue,
+    Insertable, JoinFilter, Json, JsonKind, KeyError, KeyReference, Keyed, LoadError, Model,
+    ModelAggregate, ModelColumn, ModelSelect, NoKey, Order, Page, Paged, PagedError, Query,
+    Reference, Relation, Scalar, SqlType, Text, TooLong, UniqueKey, UnknownLabel, Updatable,
+    UpdateOf, UpdateValue, Upserted, Value, VarBinary, VarChar, Write, bind, delete, excluded, get,
+    insert, json, raw, select, update,
 };
 #[cfg(feature = "decimal")]
 pub use rupa_core::{Decimal, DecimalError};

@@ -24,7 +24,7 @@ slow-timeout = { period = "60s" }
 # One container per test. Add new Docker-backed test binaries here, and only
 # here.
 filter = """
-binary_id(/^rupa-driver-mysql::(conformance|migrations|rows|run_time_text)$/)
+binary_id(/^rupa-driver-mysql::(conformance|migrations|nested_writes|rows|run_time_text)$/)
 | binary_id(/^rupa-driver-(tokio-)?postgres::(conformance|migrations|repository|rls|rows|run_time_text)$/)
 | binary_id(/^rupa-driver-sqlx::(mysql|postgres|migrations|rows|run_time_text)$/)
 | binary_id(/^rupa-schema-tests::(mysql|postgres)$/)

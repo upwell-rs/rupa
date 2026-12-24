@@ -1,48 +1,16 @@
-//! What a model with `insert` and `update` writes: the columns it names and
-//! the values it lends. `rupa-driver-rusqlite`'s `model_writes` test runs
-//! such models on SQLite.
+//! What a model with `insert` and `update` writes as a shape: the columns it
+//! names and the values it lends. `model_writes_graph` covers the same models
+//! as rows of the write graph, and `rupa-driver-rusqlite`'s `model_writes`
+//! test runs such models on SQLite.
+
+#[path = "support/write_models.rs"]
+mod write_models;
 
 use rupa::KeyError;
 use rupa::core::capability::shape_key;
 use rupa::core::{SqlType, Value, ValueRef};
 use rupa::prelude::*;
-
-/// A line of an order: a generated key, a renamed column and a column the
-/// database fills in.
-#[derive(Debug, Clone, PartialEq, Entity)]
-#[entity(table = "lines", insert)]
-struct Line {
-    #[id(generated)]
-    id: i64,
-    order_id: i64,
-    #[column(name = "stock_unit")]
-    sku: String,
-    r#type: Option<String>,
-    #[column(generated)]
-    added: i64,
-}
-
-/// Every column of a line, generated ones in the middle and at the end.
-#[derive(Model)]
-#[model(entity = Line, insert, update)]
-struct LineEdit {
-    order_id: i64,
-    #[id]
-    id: Option<i64>,
-    sku: String,
-    r#type: Option<String>,
-    added: i64,
-}
-
-/// A line that is only written under its order: an update shape and no
-/// insert shape.
-#[derive(Model)]
-#[model(entity = Line, insert(parent = order_id), update)]
-struct ChildLine {
-    #[id]
-    id: Option<i64>,
-    sku: String,
-}
+use write_models::{ChildLine, Country, CountryEdit, Line, LineEdit, Otherwise, line, text};
 
 /// The `type` column of a line under another name.
 #[derive(Model)]
@@ -99,24 +67,6 @@ struct ReadLine {
     sku: String,
 }
 
-/// A country, keyed by a code the application supplies.
-#[derive(Debug, Clone, PartialEq, Entity)]
-#[entity(table = "countries", insert)]
-struct Country {
-    #[id]
-    code: String,
-    name: String,
-}
-
-/// A country of either write, its code a type of the caller's choice.
-#[derive(Model)]
-#[model(entity = Country, insert, update)]
-struct CountryEdit<C> {
-    #[id]
-    code: C,
-    name: String,
-}
-
 /// A country that is only updated, so it may lack its code.
 #[derive(Model)]
 #[model(entity = Country, update)]
@@ -154,32 +104,13 @@ struct JoinedLine<S> {
 }
 
 /// Whether `T` is an insert shape of `E`: the inherent constant when it is,
-/// and otherwise that of [`NoShape`].
+/// and otherwise that of [`Otherwise`].
 struct Inserts<T, E>(std::marker::PhantomData<(T, E)>);
 
-/// The answer of [`Inserts`] for a type that is no insert shape.
-trait NoShape {
-    const ANSWER: bool = false;
-}
-
-impl<T, E> NoShape for Inserts<T, E> {}
+impl<T, E> Otherwise for Inserts<T, E> {}
 
 impl<E: Relation, T: Insertable<E>> Inserts<T, E> {
     const ANSWER: bool = true;
-}
-
-fn line() -> LineEdit {
-    LineEdit {
-        order_id: 3,
-        id: Some(5),
-        sku: "bolt".into(),
-        r#type: None,
-        added: 9,
-    }
-}
-
-fn text(value: &str) -> Value {
-    Value::Text(value.into())
 }
 
 #[test]

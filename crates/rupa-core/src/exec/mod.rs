@@ -31,6 +31,8 @@ pub(crate) mod asynchronous;
 pub(crate) mod blocking;
 mod engine;
 mod forward;
+#[doc(hidden)]
+pub mod graph;
 mod step;
 #[cfg(feature = "sync")]
 pub(crate) mod sync;
@@ -47,6 +49,7 @@ use crate::row::RowCursor;
 #[cfg(feature = "async")]
 pub use asynchronous::{Awaited, BoxFuture};
 pub use engine::{Buffered, Engine, Execute, Streamed, Streams, sealed};
+pub use graph::{InsertOf, UpdateOf, Write};
 pub use step::{Pending, Step};
 #[cfg(feature = "sync")]
 pub use sync::{Immediate, now};

@@ -17,6 +17,7 @@ mod row;
 mod shared;
 #[cfg(test)]
 mod tests;
+mod write;
 
 pub use boxed::DatabaseError;
 pub use decode::{DecodeError, DecodeReason};
@@ -24,6 +25,7 @@ pub use dsl::DslError;
 pub use kind::{ConflictKind, ConnectionKind, ConstraintKind, ErrorKind, TimeoutKind};
 pub use row::{RowError, RowSource};
 pub use shared::Shared;
+pub use write::WriteError;
 
 /// Rows or an affected-row count could not be shaped into the query's result
 /// type, or the query was refused before it ran ([`ResultError::Key`]).
@@ -32,6 +34,7 @@ pub use shared::Shared;
 /// library's error. Match on the variant instead.
 #[derive(Debug, Clone, thiserror::Error)]
 #[non_exhaustive]
+#[must_use]
 pub enum ResultError {
     /// `T` expected exactly one row; none matched.
     #[error("expected exactly one row, found none")]
@@ -66,14 +69,20 @@ pub enum ResultError {
     /// A prepared statement was run with fewer values than it has slots.
     #[error(transparent)]
     Unbound(#[from] UnboundSlot),
+    /// A model could not be written with the rows nested in it.
+    #[error(transparent)]
+    Write(#[from] WriteError),
 }
 
 impl ResultError {
     /// [`ErrorKind::NotFound`] or [`ErrorKind::TooManyRows`] for those
-    /// variants, [`ErrorKind::Other`] for the rest.
+    /// variants, [`ErrorKind::NotFound`] for a [`WriteError::NotFound`] too,
+    /// and [`ErrorKind::Other`] for the rest.
     pub fn kind(&self) -> ErrorKind {
         match self {
-            ResultError::NotFound => ErrorKind::NotFound,
+            ResultError::NotFound | ResultError::Write(WriteError::NotFound { .. }) => {
+                ErrorKind::NotFound
+            }
             ResultError::TooManyRows => ErrorKind::TooManyRows,
             _ => ErrorKind::Other,
         }

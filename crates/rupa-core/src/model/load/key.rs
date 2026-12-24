@@ -19,7 +19,7 @@ impl Key {
 
 impl PartialEq for Key {
     fn eq(&self, other: &Self) -> bool {
-        self.0.len() == other.0.len() && self.0.iter().zip(&other.0).all(|(a, b)| same(a, b))
+        self.0.len() == other.0.len() && self.0.iter().zip(&other.0).all(|(a, b)| same_key(a, b))
     }
 }
 
@@ -44,14 +44,14 @@ fn integer(value: &Value) -> Option<i64> {
 }
 
 /// Whether `a` and `b` are the same key value.
-fn same(a: &Value, b: &Value) -> bool {
+pub(crate) fn same_key(a: &Value, b: &Value) -> bool {
     match (integer(a), integer(b)) {
         (Some(a), Some(b)) => a == b,
         _ => a == b,
     }
 }
 
-/// Hashes `value` consistently with [`same`].
+/// Hashes `value` consistently with [`same_key`].
 fn hash_value<H: Hasher>(value: &Value, state: &mut H) {
     if let Some(n) = integer(value) {
         0u8.hash(state);

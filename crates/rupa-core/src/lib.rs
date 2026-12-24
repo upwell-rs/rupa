@@ -88,6 +88,9 @@ pub mod __macro_support {
     pub use crate::aggregate::{avg, count, count_all, count_distinct, max, min, sum};
     #[cfg(feature = "async")]
     pub use crate::builder::upsert_entity;
+    pub use crate::builder::{
+        InsertValue, UpdateBuilder, UpdateValue, insert_all_nested, insert_nested, update_nested,
+    };
     pub use crate::builder::{delete, get, get_slots, insert, raw, select, update};
     pub use crate::capability::{
         CanDelete, CanGet, CanInsert, CanUpdateColumns, Insertable, Keyed, NoKey, Updatable,
@@ -127,6 +130,7 @@ pub mod __macro_support {
     #[cfg(feature = "async")]
     pub use crate::exec::Awaited;
     pub use crate::exec::ExecError;
+    pub use crate::exec::graph::{Graph, Link, NodeId};
     #[cfg(feature = "sync")]
     pub use crate::exec::{Immediate, now};
     pub use crate::expr::{Expr, IntoExpr, IntoOperand};
@@ -149,6 +153,7 @@ pub mod __macro_support {
         aggregate_field, from_source, join_on, link, link_via, one_child, onto, onto_via,
         presence_check, present,
     };
+    pub use crate::model::{NestedInsert, NestedUpdate};
     pub use crate::prepared::RowRefs;
     pub use crate::prepared::{Bind, Placeholder, StaticQuery, StaticStatement};
     pub use crate::query::Query;
@@ -183,7 +188,9 @@ pub use aggregate::{
     min, sum,
 };
 pub use binary::{BytesTooLong, VarBinary};
-pub use builder::{ExcludedJson, delete, excluded, get, insert, raw, select, update};
+pub use builder::{
+    ExcludedJson, InsertValue, UpdateValue, delete, excluded, get, insert, raw, select, update,
+};
 pub use capability::{
     CanDelete, CanGet, CanInsert, CanUpdateColumns, Insertable, Keyed, NoKey, RowKey, Updatable,
 };
@@ -211,11 +218,14 @@ pub use entity::{Entity, FromRow, IdValues, KeyReference, Relation, UniqueKey};
 pub use error::{
     Clause, ConflictError, ConflictKind, ConnectError, ConnectionKind, ConstraintKind,
     DatabaseError, DecodeError, DecodeReason, DslError, ErrorKind, ResultError, RowError,
-    RowSource, SourceError, TimeoutKind, TxError,
+    RowSource, SourceError, TimeoutKind, TxError, WriteError,
 };
 #[cfg(feature = "async")]
 pub use exec::Awaited;
-pub use exec::{Buffered, Engine, ExecError, Execute, Outcome, Pending, Step, Streamed};
+pub use exec::{
+    Buffered, Engine, ExecError, Execute, InsertOf, Outcome, Pending, Step, Streamed, UpdateOf,
+    Write,
+};
 #[cfg(feature = "sync")]
 pub use exec::{Immediate, now};
 pub use expr::collection::{ArrayColumn, Collection, CollectionOps};

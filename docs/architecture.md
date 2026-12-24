@@ -831,6 +831,31 @@ statement, and the one-connection snapshot a pool needs waits on
 `Executor::run` (#166). Streaming and `Query::decode`, which run no other
 statement, refuse a query with a hook (`LoadError`).
 
+### Writing nested rows
+
+`insert::<E>().value(..)` and `.values(..)` take an `InsertValue<E>`, and
+`update::<E>().one(..)` an `UpdateValue<E>` (`builder/value.rs`). The value's
+type decides what they give. Every `Insertable` and keyed `Updatable` shape
+is one through a blanket impl and gives the statement to go on building. A
+model with nested rows is no shape, since one statement would leave its
+nested rows out, and gives a `Write<R, W>` (`exec/graph`) instead.
+
+A `Write` holds a `Graph`: the operations of the write, each referring to
+the keys of the rows before it, which it learns from `RETURNING` or, on
+MySQL, from a `SELECT` by key. Executing runs them in one transaction, or
+without one when there is a single statement. `W` is `InsertOf<E, M>` or
+`UpdateOf<E, M>` until a finisher settles the result: `.returning_id()`,
+`.returning_one()`, `.returning_all()`, `.returning::<R>()` and `.affected()`
+on an insert, all about the models' own rows. Only the finisher, or
+executing without one, decides which columns are read back.
+`InsertRows::returning_id` gives a `Write` too, so the id of a flat insert
+comes back on every dialect.
+
+A zero or `NULL` supplied for an identity column is read back as if it were
+left out (`exec/graph/identity.rs`), because MySQL generates an id for it. On
+MySQL the zero is inserted as `LAST_INSERT_ID(0)`, so that `LAST_INSERT_ID()`
+finds the row also where `NO_AUTO_VALUE_ON_ZERO` has it stored as it is.
+
 ## Pages
 
 `Page` (`page.rs`) is a limit and an offset. `.after(cursor)` and

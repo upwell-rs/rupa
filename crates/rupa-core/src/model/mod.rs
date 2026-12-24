@@ -37,6 +37,7 @@ mod select;
 #[cfg(test)]
 mod tests;
 mod traits;
+mod write;
 
 pub use aggregate::ModelAggregate;
 #[doc(hidden)]
@@ -47,7 +48,7 @@ pub use load::LoadError;
 pub(crate) use load::read_link;
 #[doc(hidden)]
 pub use load::{BatchLoads, Keys, Level, LoadField, Loaded, link, link_via, one_child};
-pub(crate) use load::{Chain, Hook, StreamLoads};
+pub(crate) use load::{Chain, Hook, StreamLoads, same_key};
 #[doc(hidden)]
 pub use plan::{Plan, from_source, join_on, onto, onto_via, presence_check, present};
 #[doc(hidden)]
@@ -56,3 +57,5 @@ pub use select::ModelSelect;
 pub use traits::Model;
 #[doc(hidden)]
 pub use traits::{Aliased, Handles, Part};
+#[doc(hidden)]
+pub use write::{NestedInsert, NestedUpdate};
