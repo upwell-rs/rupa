@@ -59,6 +59,6 @@ pub use traits::Model;
 pub use traits::{Aliased, Handles, Part};
 #[doc(hidden)]
 pub use write::{
-    KeyedModel, NestedInsert, NestedUpdate, delete_children, insert_children, insert_new_children,
-    save_children, update_children,
+    KeyedModel, Listed, NestedInsert, NestedUpdate, delete_children, insert_children,
+    insert_new_children, listed_beside, save_children, update_children,
 };

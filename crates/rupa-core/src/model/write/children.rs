@@ -11,7 +11,8 @@
 //! The fields of a model are written in this order, so that a freed unique
 //! value can be used again, whichever list it is freed from:
 //!
-//! 1. [`delete_children`], for every field with `delete`;
+//! 1. [`delete_children`], for every field with `delete`. It leaves the rows
+//!    alone that another written list of the model holds;
 //! 2. for every field, [`update_children`] with `update`,
 //!    [`insert_new_children`] with `insert`, or [`save_children`] with both.
 //!
@@ -20,11 +21,10 @@
 use crate::capability::{CanDelete, CanInsert};
 use crate::entity::Relation;
 use crate::error::ResultError;
-use crate::exec::graph::{Graph, Link, NodeId};
-use crate::key::KeyWriter;
+use crate::exec::graph::{Graph, Kept, Link, NodeId};
 use crate::model::LoadField;
 
-use super::keys::{Pairs, by_key, key_of, keys_mark_new};
+use super::keys::{Listed, Pairs, by_key, keys_mark_new};
 use super::{KeyedModel, NestedInsert, NestedUpdate};
 
 /// Inserts every one of `children` under the new row `parent`.
@@ -127,8 +127,10 @@ where
     })
 }
 
-/// Deletes the rows under `parent` that `field` loads and that are not among
-/// `children`: all of them when there are none.
+/// Deletes the rows under `parent` that `field` loads and that are neither
+/// among `children` nor in a list of `beside`, the other written lists of
+/// the model ([`listed_beside`](super::listed_beside)): such a row moved from
+/// one list to another.
 ///
 /// # Errors
 ///
@@ -140,22 +142,29 @@ pub fn delete_children<E, P, C>(
     parent: NodeId,
     field: &dyn LoadField<P>,
     children: &[C],
+    beside: impl IntoIterator<Item = Listed>,
 ) -> Result<(), ResultError>
 where
     E: Relation + CanDelete,
     C: KeyedModel<E>,
 {
     let pairs = field.link();
-    let kept = children
-        .iter()
-        .filter_map(|child| {
-            key_of(&pairs, child)
-                .map(|key| key.map(KeyWriter::into_values))
-                .transpose()
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut own = Listed::new(&pairs, children)?;
+    let mut kept = Vec::new();
+
+    for other in beside.into_iter().filter(|other| !other.keys.is_empty()) {
+        if other.is_keyed_as(&own) {
+            own.keys.extend(other.keys);
+        } else {
+            let links = links(graph, parent, &other.linked);
+
+            kept.push(Kept::linked(other.id_columns, links, other.keys));
+        }
+    }
+
     let links = links(graph, parent, &pairs);
 
+    kept.push(Kept::among(own.id_columns, &links, own.keys));
     graph.delete_except::<E>(field.children(), links, kept);
 
     Ok(())

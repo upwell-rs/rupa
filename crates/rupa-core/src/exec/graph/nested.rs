@@ -4,11 +4,11 @@
 use crate::entity::Relation;
 use crate::error::ResultError;
 use crate::ir::Select;
-use crate::value::Value;
 
 use super::Graph;
 use super::batch::Batch;
 use super::delete::Delete;
+use super::kept::Kept;
 use super::keys::{Link, NodeId};
 use super::op::{Fate, Op, Step, When};
 
@@ -75,13 +75,12 @@ impl Graph {
     }
 
     /// Adds the deletion of the rows of `E` that `loaded` selects and that
-    /// have the values of `links`, except those with a key among `kept`,
-    /// each in `Relation::ID_COLUMNS` order.
+    /// have the values of `links`, except those of `kept`.
     pub(crate) fn delete_except<E: Relation>(
         &mut self,
         loaded: Select,
         links: Vec<Link>,
-        kept: Vec<Vec<Value>>,
+        kept: Vec<Kept>,
     ) {
         let delete = Delete::new::<E>(loaded, links, kept);
 

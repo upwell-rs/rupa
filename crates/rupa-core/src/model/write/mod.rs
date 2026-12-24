@@ -14,4 +14,5 @@ mod traits;
 pub use children::{
     delete_children, insert_children, insert_new_children, save_children, update_children,
 };
+pub use keys::{Listed, listed_beside};
 pub use traits::{KeyedModel, NestedInsert, NestedUpdate};
