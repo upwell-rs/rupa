@@ -3,9 +3,9 @@
 use std::marker::PhantomData;
 
 use crate::capability::{CanInsert, Insertable};
-use crate::entity::{Entity, Relation};
+use crate::entity::{Entity, IdValues, Relation};
 use crate::exec::Write;
-use crate::exec::graph::{Graph, StoredKey};
+use crate::exec::graph::Graph;
 use crate::ir::{ColumnRef, ExprNode, Insert, Statement};
 use crate::model::InsertModel;
 use crate::query::{AffectedResult, Expect, Query, RowsResult};
@@ -80,7 +80,6 @@ impl<E: Relation> InsertBuilder<E> {
     pub fn model<M>(self, model: &M) -> Write<E::Id>
     where
         E: Entity,
-        E::Id: StoredKey,
         M: InsertModel<E> + ?Sized,
     {
         Write::new(Graph::inserting::<E, _>(model), E::Id::from_key)
