@@ -141,32 +141,16 @@ impl fmt::Display for MigrationVersion {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SchemaChange {
     dialect: DialectId,
-    kind: &'static str,
+    kind: SchemaChangeKind,
 }
 
 impl SchemaChange {
     /// Describes `op`, run on `dialect`.
     pub const fn of(dialect: DialectId, op: &SchemaOp) -> Self {
-        let kind = match op {
-            SchemaOp::CreateTable { .. } => "create_table",
-            SchemaOp::DropTable { .. } => "drop_table",
-            SchemaOp::RenameTable { .. } => "rename_table",
-            SchemaOp::AddColumn { .. } => "add_column",
-            SchemaOp::DropColumn { .. } => "drop_column",
-            SchemaOp::RenameColumn { .. } => "rename_column",
-            SchemaOp::CreateIndex { .. } => "create_index",
-            SchemaOp::DropIndex { .. } => "drop_index",
-            SchemaOp::AddConstraint { .. } => "add_constraint",
-            SchemaOp::DropConstraint { .. } => "drop_constraint",
-            SchemaOp::CommentTable { .. } => "comment_table",
-            SchemaOp::CommentColumn { .. } => "comment_column",
-            SchemaOp::CreateType { .. } => "create_type",
-            SchemaOp::AlterType { .. } => "alter_type",
-            SchemaOp::RenameType { .. } => "rename_type",
-            SchemaOp::DropType { .. } => "drop_type",
-        };
-
-        Self { dialect, kind }
+        Self {
+            dialect,
+            kind: SchemaChangeKind::of(op),
+        }
     }
 
     /// The database's dialect.
@@ -174,8 +158,92 @@ impl SchemaChange {
         self.dialect
     }
 
-    /// The kind of the change, such as `create_table`.
-    pub const fn kind(self) -> &'static str {
+    /// The kind of the change.
+    pub const fn kind(self) -> SchemaChangeKind {
         self.kind
+    }
+}
+
+/// What a schema change does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SchemaChangeKind {
+    /// Creates a table.
+    CreateTable,
+    /// Drops a table.
+    DropTable,
+    /// Renames a table.
+    RenameTable,
+    /// Adds a column.
+    AddColumn,
+    /// Drops a column.
+    DropColumn,
+    /// Renames a column.
+    RenameColumn,
+    /// Creates an index.
+    CreateIndex,
+    /// Drops an index.
+    DropIndex,
+    /// Adds a constraint.
+    AddConstraint,
+    /// Drops a constraint.
+    DropConstraint,
+    /// Comments on a table.
+    CommentTable,
+    /// Comments on a column.
+    CommentColumn,
+    /// Creates a type.
+    CreateType,
+    /// Alters a type.
+    AlterType,
+    /// Renames a type.
+    RenameType,
+    /// Drops a type.
+    DropType,
+}
+
+impl SchemaChangeKind {
+    /// What `op` does.
+    pub const fn of(op: &SchemaOp) -> Self {
+        match op {
+            SchemaOp::CreateTable { .. } => Self::CreateTable,
+            SchemaOp::DropTable { .. } => Self::DropTable,
+            SchemaOp::RenameTable { .. } => Self::RenameTable,
+            SchemaOp::AddColumn { .. } => Self::AddColumn,
+            SchemaOp::DropColumn { .. } => Self::DropColumn,
+            SchemaOp::RenameColumn { .. } => Self::RenameColumn,
+            SchemaOp::CreateIndex { .. } => Self::CreateIndex,
+            SchemaOp::DropIndex { .. } => Self::DropIndex,
+            SchemaOp::AddConstraint { .. } => Self::AddConstraint,
+            SchemaOp::DropConstraint { .. } => Self::DropConstraint,
+            SchemaOp::CommentTable { .. } => Self::CommentTable,
+            SchemaOp::CommentColumn { .. } => Self::CommentColumn,
+            SchemaOp::CreateType { .. } => Self::CreateType,
+            SchemaOp::AlterType { .. } => Self::AlterType,
+            SchemaOp::RenameType { .. } => Self::RenameType,
+            SchemaOp::DropType { .. } => Self::DropType,
+        }
+    }
+
+    /// The kind as events spell it.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::CreateTable => "create_table",
+            Self::DropTable => "drop_table",
+            Self::RenameTable => "rename_table",
+            Self::AddColumn => "add_column",
+            Self::DropColumn => "drop_column",
+            Self::RenameColumn => "rename_column",
+            Self::CreateIndex => "create_index",
+            Self::DropIndex => "drop_index",
+            Self::AddConstraint => "add_constraint",
+            Self::DropConstraint => "drop_constraint",
+            Self::CommentTable => "comment_table",
+            Self::CommentColumn => "comment_column",
+            Self::CreateType => "create_type",
+            Self::AlterType => "alter_type",
+            Self::RenameType => "rename_type",
+            Self::DropType => "drop_type",
+        }
     }
 }

@@ -152,7 +152,7 @@ impl PgExecutor {
         let refs: Vec<&(dyn ToSql + Sync)> =
             params.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
 
-        now(info(release, &rendered), self.slow, || {
+        now(info(release, rendered.reported()), self.slow, || {
             client.query(&*rendered.sql, &refs)?;
 
             Ok(())

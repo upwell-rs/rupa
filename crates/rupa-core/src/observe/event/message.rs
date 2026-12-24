@@ -22,6 +22,7 @@ impl fmt::Display for Event<'_> {
                 }
 
                 write!(f, "{operation} on {dialect} {}", Ended(end, elapsed))?;
+
                 text(f, info.sql)
             }
             Self::FetchFailed { info, kind } => {
@@ -31,6 +32,7 @@ impl fmt::Display for Event<'_> {
                     f,
                     "reading more rows of {operation} on {dialect} failed ({kind:?})"
                 )?;
+
                 text(f, info.sql)
             }
             Self::Transaction {
@@ -80,7 +82,7 @@ impl fmt::Display for Event<'_> {
             } => write!(
                 f,
                 "{} on {} {}",
-                change.kind(),
+                change.kind().as_str(),
                 change.dialect().as_str(),
                 Ended(end, elapsed)
             ),

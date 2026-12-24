@@ -33,6 +33,12 @@ impl Fetches {
         }))
     }
 
+    /// What to call with the error a stream of them ends with, if it does: it
+    /// reports it as [`failed`](Self::failed) does.
+    pub fn on_failure<E: Failure>(mut self) -> impl FnMut(&E) {
+        move |error| self.failed(error)
+    }
+
     /// Reports that reading them failed with `error`, once: a stream ends
     /// with its first failure.
     pub fn failed<E: Failure>(&mut self, error: &E) {

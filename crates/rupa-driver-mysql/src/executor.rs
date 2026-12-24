@@ -103,12 +103,7 @@ impl MySqlExecutor {
     /// before a closing quote, since the session's `NO_BACKSLASH_ESCAPES`
     /// decides where that string ends (double the quote instead).
     pub fn script(&self, sql: &str) -> Result<(), MySqlError> {
-        let work = Work::Statement {
-            info: StatementInfo::script(DialectId::MySql),
-            slow: self.slow,
-        };
-
-        work.now(|| script(&mut *self.lock()?, sql))
+        Work::script(DialectId::MySql, self.slow).now(|| script(&mut *self.lock()?, sql))
     }
 
     /// The busy gate statements and streams share. Not part of the stable

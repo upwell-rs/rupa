@@ -14,7 +14,7 @@ pub(super) use awaited::Observed;
 pub use describe::Work;
 pub use migration::{
     MigrationCommand, MigrationDirection, MigrationInfo, MigrationRun, MigrationVersion,
-    SchemaChange,
+    SchemaChange, SchemaChangeKind,
 };
 #[cfg(all(test, feature = "sync", feature = "async"))]
 pub(super) use now::run_now;

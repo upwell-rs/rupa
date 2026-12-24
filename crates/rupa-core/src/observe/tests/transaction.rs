@@ -59,10 +59,6 @@ fn a_failed_step_is_a_warning_with_its_kind_and_not_reported_as_dropped() {
         });
     }
 
-    let texts: Vec<_> = Recorder::written()
-        .into_iter()
-        .map(|event| (event.level, event.text))
-        .collect();
     let failed = |step| {
         let text =
             format!("transaction on sqlite failed to {step} after <time> (Constraint(Unique))");
@@ -71,7 +67,7 @@ fn a_failed_step_is_a_warning_with_its_kind_and_not_reported_as_dropped() {
     };
 
     assert_eq!(
-        texts,
+        Recorder::texts(),
         [failed("begin"), failed("commit"), failed("rollback")]
     );
 }

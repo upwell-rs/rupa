@@ -31,6 +31,14 @@ pub enum Work<'a> {
 }
 
 impl<'a> Work<'a> {
+    /// It sends a script of hand-written SQL, whose text is not reported.
+    pub const fn script(dialect: DialectId, slow: Slow) -> Self {
+        Self::Statement {
+            info: StatementInfo::script(dialect),
+            slow,
+        }
+    }
+
     /// What is reported once the work ended as `end`, after `elapsed`.
     pub(in crate::observe) fn ended(self, end: End, elapsed: Duration) -> Event<'a> {
         match self {

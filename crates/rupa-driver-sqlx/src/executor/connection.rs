@@ -118,12 +118,9 @@ impl<DB: Backend> SqlxExecutor<DB> {
     /// what cannot be split exactly fails with [`SqlxError::Script`] before
     /// anything is sent.
     pub async fn script(&self, sql: &str) -> Result<(), SqlxError> {
-        let work = Work::Statement {
-            info: StatementInfo::script(self.dialect.id()),
-            slow: self.slow,
-        };
-
-        work.awaited(self.run_script(sql)).await
+        Work::script(self.dialect.id(), self.slow)
+            .awaited(self.run_script(sql))
+            .await
     }
 
     /// Runs a script as [`script`](Self::script) does, without reporting it.

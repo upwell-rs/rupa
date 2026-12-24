@@ -53,6 +53,14 @@ impl Recorder {
         RECORDED.with_borrow(|recorded| recorded.ended.clone())
     }
 
+    /// The level and text of each event written so far.
+    pub(super) fn texts() -> Vec<(Level, String)> {
+        Self::written()
+            .into_iter()
+            .map(|event| (event.level, event.text))
+            .collect()
+    }
+
     /// The events written so far.
     pub(super) fn written() -> Vec<Written> {
         RECORDED.with_borrow(|recorded| recorded.written.clone())
@@ -73,7 +81,7 @@ impl Signals for Recorder {
             Work::Connection(_) => "connect".to_owned(),
             Work::MigrationRun(run) => format!("run {}", run.command.as_str()),
             Work::Migration(info) => format!("migration {}", info.version),
-            Work::SchemaChange(change) => change.kind().to_owned(),
+            Work::SchemaChange(change) => change.kind().as_str().to_owned(),
         }
     }
 

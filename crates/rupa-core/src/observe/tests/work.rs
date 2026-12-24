@@ -116,10 +116,7 @@ fn a_migration_cancelled_in_flight_ends_with_its_run_and_warns() {
         assert!(Recorder::written().is_empty());
     }
 
-    let ended: Vec<_> = Recorder::written()
-        .into_iter()
-        .map(|event| (event.level, event.text))
-        .collect();
+    let ended = Recorder::texts();
 
     assert_eq!(Recorder::ended().len(), 3);
     assert!(ended.contains(&(

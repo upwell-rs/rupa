@@ -15,6 +15,21 @@ use super::signals::Signals;
 use super::{SqlText, Work};
 use crate::dialect::DialectId;
 
+/// Writes `$event` at `$level`, a constant of the call site in `tracing`,
+/// with the given fields.
+macro_rules! write_event {
+    ($level:ident, $event:ident, $target:ident, { $($fields:tt)* }) => {
+        match $level {
+            Level::Debug => {
+                tracing::debug!(target: $target, { $($fields)* }, "{}", $event)
+            }
+            Level::Warn => {
+                tracing::warn!(target: $target, { $($fields)* }, "{}", $event)
+            }
+        }
+    };
+}
+
 /// Reports to `tracing`.
 pub(super) struct Spans;
 
@@ -71,7 +86,7 @@ impl Signals for Spans {
                 target: MIGRATION_TARGET,
                 "schema_change",
                 db.system.name = change.dialect().as_str(),
-                kind = change.kind(),
+                kind = change.kind().as_str(),
                 outcome = Empty,
                 error.type = Empty,
             ),
@@ -123,28 +138,13 @@ impl Signals for Spans {
     }
 
     fn write(level: Level, _target: &'static str, event: &Event<'_>) {
-        /// Writes `event` at `level`, a constant of the call site in
-        /// `tracing`, with the given fields.
-        macro_rules! write {
-            ($target:ident, { $($fields:tt)* }) => {
-                match level {
-                    Level::Debug => {
-                        tracing::debug!(target: $target, { $($fields)* }, "{event}")
-                    }
-                    Level::Warn => {
-                        tracing::warn!(target: $target, { $($fields)* }, "{event}")
-                    }
-                }
-            };
-        }
-
         match event {
             Event::Statement {
                 info,
                 end,
                 elapsed,
                 slow,
-            } => write!(STATEMENT_TARGET, {
+            } => write_event!(level, event, STATEMENT_TARGET, {
                 db.system.name = info.dialect.as_str(),
                 db.operation.name = info.operation.as_str(),
                 db.query.text = fixed(info.sql),
@@ -153,7 +153,7 @@ impl Signals for Spans {
                 elapsed_seconds = elapsed.as_secs_f64(),
                 slow = *slow,
             }),
-            Event::FetchFailed { info, kind } => write!(FETCH_TARGET, {
+            Event::FetchFailed { info, kind } => write_event!(level, event, FETCH_TARGET, {
                 db.system.name = info.dialect.as_str(),
                 db.operation.name = info.operation.as_str(),
                 db.query.text = fixed(info.sql),
@@ -165,7 +165,7 @@ impl Signals for Spans {
                 depth,
                 end,
                 elapsed,
-            } => write!(TRANSACTION_TARGET, {
+            } => write_event!(level, event, TRANSACTION_TARGET, {
                 db.system.name = dialect.as_str(),
                 depth = *depth,
                 outcome = end.as_str(),
@@ -177,36 +177,40 @@ impl Signals for Spans {
                 dialect,
                 end,
                 elapsed,
-            } => write!(CONNECTION_TARGET, {
+            } => write_event!(level, event, CONNECTION_TARGET, {
                 db.system.name = dialect.as_str(),
                 outcome = end.as_str(),
                 error.type = end.error_type().map(debug),
                 elapsed_seconds = elapsed.as_secs_f64(),
             }),
-            Event::MigrationRun { run, end, elapsed } => write!(MIGRATION_TARGET, {
-                db.system.name = run.dialect.as_str(),
-                stream = run.stream,
-                command = run.command.as_str(),
-                outcome = end.as_str(),
-                error.type = end.error_type().map(debug),
-                elapsed_seconds = elapsed.as_secs_f64(),
-            }),
-            Event::Migration { info, end, elapsed } => write!(MIGRATION_TARGET, {
-                db.system.name = info.dialect.as_str(),
-                stream = info.stream,
-                version = %info.version,
-                direction = info.direction.as_str(),
-                outcome = end.as_str(),
-                error.type = end.error_type().map(debug),
-                elapsed_seconds = elapsed.as_secs_f64(),
-            }),
+            Event::MigrationRun { run, end, elapsed } => {
+                write_event!(level, event, MIGRATION_TARGET, {
+                    db.system.name = run.dialect.as_str(),
+                    stream = run.stream,
+                    command = run.command.as_str(),
+                    outcome = end.as_str(),
+                    error.type = end.error_type().map(debug),
+                    elapsed_seconds = elapsed.as_secs_f64(),
+                })
+            }
+            Event::Migration { info, end, elapsed } => {
+                write_event!(level, event, MIGRATION_TARGET, {
+                    db.system.name = info.dialect.as_str(),
+                    stream = info.stream,
+                    version = %info.version,
+                    direction = info.direction.as_str(),
+                    outcome = end.as_str(),
+                    error.type = end.error_type().map(debug),
+                    elapsed_seconds = elapsed.as_secs_f64(),
+                })
+            }
             Event::SchemaChange {
                 change,
                 end,
                 elapsed,
-            } => write!(MIGRATION_TARGET, {
+            } => write_event!(level, event, MIGRATION_TARGET, {
                 db.system.name = change.dialect().as_str(),
-                kind = change.kind(),
+                kind = change.kind().as_str(),
                 outcome = end.as_str(),
                 error.type = end.error_type().map(debug),
                 elapsed_seconds = elapsed.as_secs_f64(),

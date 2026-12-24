@@ -46,5 +46,5 @@ pub use statement::{Fetches, Operation, Report, Slow, SqlText, StatementInfo};
 pub use transaction::TransactionGuard;
 pub use work::{
     MigrationCommand, MigrationDirection, MigrationInfo, MigrationRun, MigrationVersion,
-    SchemaChange, Work,
+    SchemaChange, SchemaChangeKind, Work,
 };

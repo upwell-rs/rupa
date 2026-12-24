@@ -254,8 +254,7 @@ impl PgExecutor {
             .await
             .inspect_err(|_| self.statements.evict(&rendered.sql))?;
 
-        let mut fetches = Fetches::of(info, &rendered.sql);
-        let rows = rows.inspect_err(move |e| fetches.failed(e));
+        let rows = rows.inspect_err(Fetches::of(info, &rendered.sql).on_failure());
 
         Ok(stream::iter(first.map(Ok)).chain(rows))
     }
@@ -309,9 +308,9 @@ impl PgExecutor {
             .await
             .inspect_err(|_| self.statements.evict(&rendered.sql))?;
 
-        let mut fetches = Fetches::of(info, &rendered.sql);
+        let fetches = Fetches::of(info, &rendered.sql);
 
-        Ok(stream::try_unfold(batches, Batches::step).inspect_err(move |e| fetches.failed(e)))
+        Ok(stream::try_unfold(batches, Batches::step).inspect_err(fetches.on_failure()))
     }
 
     /// The next batch of a declared cursor. A failure aborted the

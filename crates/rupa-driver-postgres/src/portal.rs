@@ -299,7 +299,7 @@ impl Portal for PgExecutor {
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
         let params = &rendered.params;
         let size = server_batch(DialectId::Postgres, &statement, batch, self.slot.is_open());
-        let info = info(&statement, &rendered);
+        let info = info(&statement, rendered.reported());
         let rows = now(info, self.slow, || {
             let prepared = self.prepare(&mut client, &rendered.sql, rendered.keep)?;
             let rows = match size {
