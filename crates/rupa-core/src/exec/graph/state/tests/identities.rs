@@ -245,3 +245,25 @@ fn an_update_finds_the_row_with_a_zero_key() {
         )]
     );
 }
+
+#[test]
+fn a_child_whose_zero_key_is_read_back_is_not_batched() {
+    let mut graph = Graph::default();
+
+    for key in [Value::I64(0), Value::Null(SqlType::I64)] {
+        graph
+            .insert_child(|graph| {
+                let parcel = graph.insert::<nested::Parcels>([("id", key.as_value_ref())], &[]);
+
+                graph.column(parcel, "id");
+
+                Ok(parcel)
+            })
+            .expect("it is added");
+    }
+
+    let outcomes = vec![row(vec![Value::I64(4)]), row(vec![Value::I64(5)])];
+    let ran = run(&mut graph, DialectId::Postgres, outcomes).expect("it runs");
+
+    assert_eq!(ran.len(), 2);
+}

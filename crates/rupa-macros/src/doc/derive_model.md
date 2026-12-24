@@ -96,7 +96,8 @@ let rows = select::<OrderSummary>()
   Child::relation` when `M` refers to the base more than one way,
   `filter = <condition>` over `M`'s fields (no `$param`), `order_by =
   key [asc|desc]` (repeatable) and `limit = n`, at most `n` rows per
-  parent, kept as the rows are read. The rows come in order of the
+  parent, kept as the rows are read; and `insert`, `update` and
+  `delete` to write the rows (see [Writing](#writing)). The rows come in order of the
   relation's key, then `order_by`, then their own key; a row without
   any gets an empty `Vec`. Paging applies to the base rows. A model with
   `#[loaded]` fields streams: `streamed()` loads each batch of 256 rows
@@ -176,8 +177,9 @@ fn save(&self, order: &OrderEdit) -> Result<u64, DatabaseError>;
   a key the entity marks generated may be one. The application supplies
   any other key, and `None` would be stored as NULL.
 - An update sets every column the model has, a `None` to NULL.
-- Joined, aggregate and `#[loaded]` fields are not written. A model
-  with `#[group_by]` or aggregate fields can't have `insert` or `update`.
+- Joined and aggregate fields are not written, and a `#[loaded]` field
+  only with its own options, below. A model with `#[group_by]` or
+  aggregate fields can't have `insert` or `update`.
 - `insert(parent = column)` and `insert(parent = (a, b))` declare the
   columns that a parent supplies, so the row is inserted under that
   parent. Such a model is not `Insertable` on its own.
@@ -186,6 +188,104 @@ fn save(&self, order: &OrderEdit) -> Result<u64, DatabaseError>;
   to write; two fields holding one column, on a model that writes; and
   a `#[from(Path::column)]` that names the model's own table by another
   path than `entity`'s. Write `#[from(column)]` for that one.
+
+### Writing the rows of a list
+
+`#[loaded(insert, update, delete)]`, any of them beside the other
+arguments, writes the rows of a `#[loaded]` field with the row that
+holds it, through `insert::<E>().value(&m)` or `.values(&models)` and
+`update::<E>().one(&m)`, all or nothing. The rows are models of their
+own, to any depth, not entities:
+
+```ignore
+#[derive(Model)]
+#[model(entity = Order, insert, update)]
+struct OrderEdit {
+    #[id] id: Option<i64>,
+    note: String,
+    #[loaded(insert, update, delete)] lines: Vec<LineEdit>,
+}
+
+#[derive(Model)]
+#[model(entity = Line, insert(parent = order_id), update)]
+struct LineEdit { #[id] id: Option<i64>, sku: String }
+
+let id = insert::<Order>().value(&order).execute(&db)?;   // the order, then its lines
+update::<Order>().one(&order).execute(&db)?;
+```
+
+| Option | on insert | on update | the listed rows need |
+|---|---|---|---|
+| `insert` | every row | the rows the parent does not have yet | `insert`, `#[id]` fields on update |
+| `update` | nothing | the rows with a key | `update` |
+| `delete` | nothing | deletes the stored rows that no written list holds | `#[id]` fields |
+
+- A field's `insert` needs `insert` on the model, and its `update` and
+  `delete` need `update` on the model. The table of the rows needs the
+  `insert` capability for `insert` and `delete` for `delete`.
+- The columns that link a row to its parent always take the parent's
+  values; a row's own field of such a column is ignored. An update or a
+  delete only touches rows of that parent.
+- A save can't move a row to another parent. To move one, update the
+  column that links it first, in the same transaction, then load again.
+- Moving it in the model instead fails, unless the application supplies
+  a key that holds the linking column: with `insert` and a key the
+  application supplies, as a unique violation, since the parent has no
+  such row and the insert hits the primary key; otherwise, under `insert`
+  or `update`, as `WriteError::NotFound`. With `delete` alone the save
+  succeeds and deletes the row.
+- With a key the application supplies that doesn't hold the linking
+  column, and `delete`, the row may instead be deleted under the old
+  parent before the new one looks for it: when the old parent comes
+  earlier in its list, or is removed from it. With `insert` the save then
+  succeeds and inserts it anew, which loses the columns the model lacks
+  and whatever the database deletes with the row.
+- A supplied key that holds the linking column, as `(cart_id, code)`
+  does, takes the new parent's value there, so it names a row of that
+  parent. With `insert` the row is added anew, whichever parent comes
+  first, and the save returns `Ok`. The old row stays, so there are two,
+  unless `delete` under the old parent removes it, with the columns the
+  model lacks and whatever the database deletes with it. With `update`
+  and without `insert` the save is `WriteError::NotFound`. If the new
+  parent has a row of that key already, none is added: `update` writes to
+  that one, and `insert` alone leaves it as it is.
+- Stored rows that the list lacks are kept, unless the field says
+  `delete`.
+- With `insert` on a model that updates, a key the database generates
+  must be an `Option`. A row whose key is `None` is new; one with a key is
+  a stored row, also when that key is 0. A key the application supplies
+  says nothing about that, so the row is looked for, and inserted when the
+  parent has none of that key.
+- What happens to a listed row that is stored already is up to `update`.
+  With `insert` alone it stays as it is, and so do the rows below it.
+- The `delete` of every list of the model runs before its other lists are
+  written, so that a unique value it frees can be used again. It respects
+  `filter`: rows the filter hides stay. It can't go with `limit`. A list
+  that was never loaded is empty, and deletes every row the filter
+  matches.
+- A model may have several lists of one table, by `filter` or by
+  relation. A row that any written one holds is not deleted through
+  another, so it can move between lists that differ by `filter`. It can't
+  move between lists of different relations, which changes the column that
+  links it: the list it moves to takes it for a row of another parent,
+  and with `delete` alone the row stays as it was. Not so when a supplied
+  key holds that column, as `(from_id, to_id)` does: the list it moves to
+  treats it as above, and `delete` on the list it left removes the old
+  row, also with `delete` alone. A list without write options keeps no
+  row: it only shows what was read.
+- A row that several lists with `update` hold is written once for each,
+  in the order of the fields, so the last one wins: an untouched copy in
+  a later list undoes an edit in an earlier one, and the save returns
+  `Ok`. Such lists should not overlap, or only one of them should have
+  `update`, whose edits are then the ones saved.
+- A model with a written list is no `Insertable` or `Updatable`, since a
+  statement of its own row would drop the list. So `.value(&m)` and
+  `.one(&m)` give a `Write` of all its rows instead of a statement to
+  build on: there is no `.on_conflict(..)`, `.apply(&m)` or `.filter(..)`,
+  and `#[query(insert)]` and `#[query(update)]` don't take it.
+- An insert gives back the id of the model's own row, `.values(..)` those
+  of every model. `.returning_one()`, `.returning_all()` and `.affected()`
+  ask for the rows of the models themselves or their number instead.
 
 A complete example, run on the in-memory backend:
 

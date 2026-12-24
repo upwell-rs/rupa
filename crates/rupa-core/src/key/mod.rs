@@ -86,6 +86,16 @@ impl<'k> KeyWriter<'k> {
         }
     }
 
+    /// How many columns are written.
+    pub(crate) fn len(&self) -> usize {
+        self.values.len()
+    }
+
+    /// The values written, owned.
+    pub(crate) fn into_values(self) -> Vec<Value> {
+        self.values.into_owned()
+    }
+
     /// The next column's value: a scalar of the id's own type.
     pub fn scalar<T: ScalarColumn>(&mut self, value: &'k T) {
         self.values.push(value.to_value_ref());

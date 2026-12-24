@@ -129,8 +129,8 @@ pub mod __macro_support {
     pub use crate::error::{DatabaseError, DecodeError, DslError};
     #[cfg(feature = "async")]
     pub use crate::exec::Awaited;
-    pub use crate::exec::ExecError;
     pub use crate::exec::graph::{Graph, Link, NodeId};
+    pub use crate::exec::{ExecError, InsertOf, UpdateOf, Write};
     #[cfg(feature = "sync")]
     pub use crate::exec::{Immediate, now};
     pub use crate::expr::{Expr, IntoExpr, IntoOperand};
@@ -153,7 +153,11 @@ pub mod __macro_support {
         aggregate_field, from_source, join_on, link, link_via, one_child, onto, onto_via,
         presence_check, present,
     };
-    pub use crate::model::{NestedInsert, NestedUpdate};
+    pub use crate::model::{KeyedModel, NestedInsert, NestedUpdate};
+    pub use crate::model::{
+        delete_children, insert_children, insert_new_children, listed_beside, save_children,
+        update_children,
+    };
     pub use crate::prepared::RowRefs;
     pub use crate::prepared::{Bind, Placeholder, StaticQuery, StaticStatement};
     pub use crate::query::Query;

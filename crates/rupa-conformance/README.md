@@ -17,6 +17,8 @@ then run the same cases on the async contracts with
 Streamed results (the `rows` cases) are the exception to running sync drivers through
 `Blocking`, which does not stream: a driver calls `run_rows` on its async
 `Harness` and `run_rows_sync` on a `SyncHarness` over its sync executor.
+A sync driver also calls `loaded_writes_sync` on its executor, since writes with
+nested rows have a sync runner of their own.
 
 ## Internal role
 

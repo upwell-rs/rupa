@@ -2,20 +2,17 @@
 
 use std::mem;
 
-use crate::builder::columns_equal;
-use crate::column::{ColumnMeta, Generated};
+use crate::column::{ColumnMeta, Generated, column_named};
 use crate::entity::Relation;
 use crate::error::{ResultError, RowError, WriteError};
-use crate::ir::{ColumnRef, ExprNode, FromClause, Insert, Select, Statement, TableRef, Update};
+use crate::ir::{ColumnRef, ExprNode, Insert, Statement, TableRef, Update};
 use crate::row::RowCursor;
 use crate::value::{Value, ValueRef};
 
+use super::columns::{Columns, all_equal, is_linked, linked, resolve_all, select_from, unlinked};
 use super::identity;
 use super::keys::{Input, Link, NodeId, StoredColumn};
-use super::op::{Answer, Op, ReadBack, Running, resolve};
-
-/// Columns with the value each is set or compared to.
-type Columns = Vec<(&'static str, Input)>;
+use super::op::{Answer, Fate, ReadBack, Running, Step};
 
 /// A row to write, and what is read back from it.
 #[derive(Debug)]
@@ -26,6 +23,8 @@ pub(super) struct Row {
     write: RowWrite,
     wanted: Vec<&'static ColumnMeta>,
     found: Vec<Value>,
+    may_miss: bool,
+    fate: Option<Fate>,
 }
 
 /// How a [`Row`] is written.
@@ -94,6 +93,29 @@ impl Row {
             write,
             wanted: Vec::new(),
             found: Vec::new(),
+            may_miss: false,
+            fate: None,
+        }
+    }
+
+    /// Lets an update find no row, which is no error then.
+    pub(super) fn allow_missing(&mut self) {
+        self.may_miss = true;
+    }
+
+    /// What became of the row; `None` before it is written.
+    pub(super) fn fate(&self) -> Option<Fate> {
+        self.fate
+    }
+
+    /// Takes the table and the values of a new row that nothing is read back
+    /// from; `None` for any other row.
+    pub(super) fn take_unread_insert(&mut self) -> Option<(TableRef, Columns)> {
+        match &mut self.write {
+            RowWrite::Insert(values) if self.wanted.is_empty() => {
+                Some((self.table, mem::take(values)))
+            }
+            _ => None,
         }
     }
 
@@ -113,10 +135,7 @@ impl Row {
     pub(super) fn stored(&mut self, node: NodeId, column: &str) -> Input {
         let known = self.wanted.iter().position(|wanted| wanted.name == column);
         let at = known.unwrap_or_else(|| {
-            let meta = self
-                .columns
-                .iter()
-                .find(|meta| meta.name == column)
+            let meta = column_named(self.columns, column)
                 .expect("a graph reads the columns of its rows' tables");
 
             self.wanted.push(meta);
@@ -170,9 +189,8 @@ impl Row {
 
     /// Whether `column` is an identity column.
     fn is_identity(&self, column: &str) -> bool {
-        self.columns
-            .iter()
-            .any(|meta| meta.name == column && meta.generated == Some(Generated::Identity))
+        column_named(self.columns, column)
+            .is_some_and(|meta| meta.generated == Some(Generated::Identity))
     }
 
     /// Whether writing the row takes a single statement.
@@ -185,7 +203,7 @@ impl Row {
 
     /// The row's first statement, with its values moved in. An update that
     /// sets nothing reads the row instead, so that a missing one is noticed.
-    pub(super) fn start(&mut self, earlier: &[Op], back: ReadBack) -> Running {
+    pub(super) fn start(&mut self, earlier: &[Step], back: ReadBack) -> Running {
         let wants = !self.wanted.is_empty();
 
         match &mut self.write {
@@ -266,16 +284,11 @@ impl Row {
 
     /// Reads the row with the values of `filter`.
     fn select(&self, filter: Vec<(&'static str, ExprNode)>) -> Statement {
-        Statement::Select(Select {
-            from: FromClause::Table(self.table),
-            projection: self.projection().map(ExprNode::Column).collect(),
-            filter: Some(all_equal(filter)),
-            group_by: Vec::new(),
-            having: None,
-            order_by: Vec::new(),
-            limit: None,
-            offset: None,
-        })
+        Statement::Select(select_from(
+            self.table,
+            self.projection().map(ExprNode::Column).collect(),
+            Some(all_equal(filter)),
+        ))
     }
 
     /// The wanted columns, or the key where a statement only looks for the
@@ -298,13 +311,29 @@ impl Row {
         self.table == table && matches!(self.write, RowWrite::Update { .. })
     }
 
-    /// Checks that a statement wrote one row.
-    pub(super) fn count(&self, written: u64) -> Result<(), ResultError> {
+    /// Checks that a statement wrote one row, or none where that is allowed.
+    pub(super) fn count(&mut self, written: u64) -> Result<(), ResultError> {
         match written {
-            0 => Err(WriteError::NotFound { table: self.table }.into()),
-            1 => Ok(()),
+            0 => self.miss(),
+            1 => {
+                self.fate = Some(Fate::Written);
+
+                Ok(())
+            }
             _ => Err(ResultError::TooManyRows),
         }
+    }
+
+    /// Notes that an update found no row, which is an error unless
+    /// [allowed](Self::allow_missing).
+    fn miss(&mut self) -> Result<(), ResultError> {
+        if !self.may_miss {
+            return Err(WriteError::NotFound { table: self.table }.into());
+        }
+
+        self.fate = Some(Fate::Missing);
+
+        Ok(())
     }
 
     /// Keeps the wanted columns of the one row `cursor` has.
@@ -315,10 +344,10 @@ impl Row {
         let table = self.table;
         let not_returned = || ResultError::from(WriteError::KeyNotReturned { table });
         let Some(row) = cursor.next_row() else {
-            return Err(match self.write {
-                RowWrite::Insert(_) => not_returned(),
-                RowWrite::Update { .. } => WriteError::NotFound { table }.into(),
-            });
+            return match self.write {
+                RowWrite::Insert(_) => Err(not_returned()),
+                RowWrite::Update { .. } => self.miss(),
+            };
         };
         let row = row?;
 
@@ -332,46 +361,11 @@ impl Row {
             self.found.push(value);
         }
 
+        self.fate = Some(Fate::Written);
+
         match cursor.next_row() {
             None => Ok(()),
             Some(_) => Err(ResultError::TooManyRows),
         }
     }
-}
-
-/// `columns` with their values, for a statement.
-fn resolve_all(columns: Columns, earlier: &[Op]) -> Vec<(&'static str, ExprNode)> {
-    columns
-        .into_iter()
-        .map(|(column, value)| (column, ExprNode::Value(resolve(value, earlier))))
-        .collect()
-}
-
-/// Each column of `filter` equal to its value.
-fn all_equal(filter: Vec<(&'static str, ExprNode)>) -> ExprNode {
-    let (columns, values): (Vec<_>, Vec<_>) = filter.into_iter().unzip();
-
-    columns_equal(&columns, &[], values.into_iter())
-}
-
-/// `values` without the columns `links` supplies.
-fn unlinked<'v>(
-    values: impl IntoIterator<Item = (&'static str, ValueRef<'v>)>,
-    links: &[Link],
-) -> Columns {
-    values
-        .into_iter()
-        .filter(|(column, _)| !is_linked(links, column))
-        .map(|(column, value)| (column, Input::Value(value.into_value())))
-        .collect()
-}
-
-/// The columns `links` supplies.
-fn linked(links: &[Link]) -> impl Iterator<Item = (&'static str, Input)> {
-    links.iter().map(|link| (link.column, link.value.clone()))
-}
-
-/// Whether `links` supplies `column`.
-fn is_linked(links: &[Link], column: &str) -> bool {
-    links.iter().any(|link| link.column == column)
 }

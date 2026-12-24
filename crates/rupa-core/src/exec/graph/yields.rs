@@ -2,7 +2,7 @@
 
 use super::NodeId;
 use super::keys::Input;
-use super::op::Op;
+use super::op::{Op, Step};
 use super::row::Row;
 use super::state::Graph;
 use crate::entity::Relation;
@@ -31,17 +31,21 @@ impl Graph {
 
     /// Yields every column of the roots, rows of `E`, one row after the
     /// other, as the database stored them. The insert of a root gives them
-    /// back, so nothing may update a root after it.
+    /// back, so nothing may change or delete a root after it.
     ///
     /// # Panics
     ///
-    /// If the graph updates rows of `E`.
+    /// If the graph updates or deletes rows of `E`.
     pub(super) fn yield_rows<E: Relation>(&mut self) {
-        let updates = |op: &Op| matches!(op, Op::Row(row) if row.updates(E::TABLE));
+        let changes = |step: &Step| match &step.op {
+            Op::Row(row) => row.updates(E::TABLE),
+            Op::Delete(delete) => delete.deletes(E::TABLE),
+            Op::Batch(_) | Op::Linked(_) => false,
+        };
 
         assert!(
-            !self.ops.iter().any(updates),
-            "expected an insert that updates no row of the table it gives back"
+            !self.steps.iter().any(changes),
+            "expected an insert that changes no stored row of the table it gives back"
         );
 
         self.yield_roots(E::COLUMNS.iter().map(|column| column.name), Row::stored);
@@ -62,7 +66,7 @@ impl Graph {
         self.yields = Vec::new();
 
         for &node in &self.roots {
-            let Some(Op::Row(row)) = self.ops.get_mut(node.0) else {
+            let Some(Op::Row(row)) = self.steps.get_mut(node.0).map(|step| &mut step.op) else {
                 panic!("expected the root of a graph to be one of its rows");
             };
 

@@ -17,7 +17,7 @@ impl ReadModel {
     /// a `Part`. The table such a part reads is the struct's to declare
     /// (`where A: Part<Base = Author>`): a generic `#[loaded]` child's
     /// `filter` and `order_by` read that table's columns.
-    pub(super) fn bounded(&self) -> syn::Generics {
+    pub(in crate::read_model) fn bounded(&self) -> syn::Generics {
         let ms = &self.ms;
         let mut generics = self.generics.clone();
         let mut bounds: Vec<syn::WherePredicate> = self

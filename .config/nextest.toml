@@ -25,7 +25,7 @@ slow-timeout = { period = "60s" }
 # here.
 filter = """
 binary_id(/^rupa-driver-mysql::(conformance|migrations|nested_writes|rows|run_time_text)$/)
-| binary_id(/^rupa-driver-(tokio-)?postgres::(conformance|migrations|repository|rls|rows|run_time_text)$/)
+| binary_id(/^rupa-driver-(tokio-)?postgres::(conformance|migrations|nested_writes|repository|rls|rows|run_time_text)$/)
 | binary_id(/^rupa-driver-sqlx::(mysql|postgres|migrations|rows|run_time_text)$/)
 | binary_id(/^rupa-schema-tests::(mysql|postgres)$/)
 | binary_id(rupa-bench::ready)

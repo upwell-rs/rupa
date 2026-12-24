@@ -851,6 +851,18 @@ executing without one, decides which columns are read back.
 `InsertRows::returning_id` gives a `Write` too, so the id of a flat insert
 comes back on every dialect.
 
+`#[derive(Model)]` implements both traits for a model with written
+`#[loaded]` fields (`read_model/write/`), and adds their rows to the graph
+through `model/write/children.rs`. New rows that nothing refers to share
+multi-row inserts, split at the dialect's parameter limit
+(`exec/graph/batch.rs`), and `delete` is one `DELETE .. NOT IN` where that
+fits (`exec/graph/delete.rs`). A row whose key the application supplies is
+updated, or only looked for without `update`, then inserted if there was
+none. A model deletes from all of its lists before it writes to any, and
+leaves the rows alone that another written list of the same table holds
+(`exec/graph/kept.rs`). Lists that take the same key columns from the parent
+compare their own part of the key; others the whole key, in the database.
+
 A zero or `NULL` supplied for an identity column is read back as if it were
 left out (`exec/graph/identity.rs`), because MySQL generates an id for it. On
 MySQL the zero is inserted as `LAST_INSERT_ID(0)`, so that `LAST_INSERT_ID()`

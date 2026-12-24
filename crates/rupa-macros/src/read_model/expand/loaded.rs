@@ -34,6 +34,7 @@ impl ReadModel {
             limit,
             child,
             one,
+            ..
         } = spec;
         let link = match via {
             Some(rel) => quote_spanned! {rel.span()=>
