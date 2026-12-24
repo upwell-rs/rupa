@@ -5,13 +5,14 @@ use super::{
     InsertRows, InsertValue, UpdateBuilder, UpdateValue, insert, insert_all_nested, insert_nested,
     update, update_nested,
 };
-use crate::capability::{CanInsert, Insertable, Keyed, Updatable};
+use crate::capability::{CanInsert, Insertable, Keyed, Updatable, insert_row, update_row};
 use crate::dialect::DialectId;
 use crate::entity::{Entity, FromRow, Relation};
 use crate::error::{ResultError, WriteError};
 use crate::exec::graph::tests::{Conn, Held, Order, Orders, lines, order};
 use crate::exec::{ExecError, Execute, InsertOf, UpdateOf, Write, now};
 use crate::key::{KeyError, KeyWriter};
+use crate::prepared::RowRefs;
 use crate::row::Row;
 use crate::value::{Value, ValueRef};
 
@@ -53,8 +54,8 @@ impl Updatable<Orders> for Refused {
     }
 }
 
-/// An update shape of a note that gives this many values for it. Only one
-/// keeps the contract of [`Updatable`].
+/// An insert and update shape of a note that gives this many values for it.
+/// Only one keeps the contract of [`Insertable`] and [`Updatable`].
 struct Notes(usize);
 
 impl Updatable<Orders> for Notes {
@@ -70,6 +71,14 @@ impl Updatable<Orders> for Notes {
 
     fn update_values(&self) -> impl Iterator<Item = Option<ValueRef<'_>>> {
         std::iter::repeat_n(Some(ValueRef::Text("gift")), self.0)
+    }
+}
+
+impl Insertable<Orders> for Notes {
+    const INSERT_COLUMNS: &'static [&'static str] = &["note"];
+
+    fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>> {
+        std::iter::repeat_n(ValueRef::Text("gift"), self.0)
     }
 }
 
@@ -295,6 +304,38 @@ fn an_update_shape_with_fewer_values_than_columns_is_a_bug() {
 #[should_panic(expected = "expected no more values to write than columns")]
 fn an_update_shape_with_more_values_than_columns_is_a_bug() {
     let _ = update::<Orders>().apply(&Notes(2));
+}
+
+#[test]
+#[should_panic(expected = "one value per column of `INSERT_COLUMNS`")]
+fn a_row_bound_once_with_fewer_values_than_columns_is_a_bug() {
+    let _ = insert_row::<Orders, _>(&Notes(0));
+}
+
+#[test]
+#[should_panic(expected = "one value per column of `INSERT_COLUMNS`")]
+fn a_row_bound_once_with_more_values_than_columns_is_a_bug() {
+    let _ = insert_row::<Orders, _>(&Notes(2));
+}
+
+#[test]
+#[should_panic(expected = "one value per column of `SET_COLUMNS`")]
+fn an_update_bound_once_with_fewer_values_than_columns_is_a_bug() {
+    let _ = update_row::<Orders, _>(&Notes(0));
+}
+
+/// The slot after the assignments is the key's, which an extra value took.
+#[test]
+#[should_panic(expected = "one value per column of `SET_COLUMNS`")]
+fn an_update_bound_once_never_binds_an_extra_value_as_the_key() {
+    let row = update_row::<Orders, _>(&Notes(2)).expect("no column is left unchanged");
+    let bound = RowRefs::slice(&row).expect("a key");
+
+    assert_eq!(
+        bound.get(1),
+        Some(&ValueRef::I64(7)),
+        "an extra value is bound as the key"
+    );
 }
 
 #[test]

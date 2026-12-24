@@ -155,7 +155,8 @@ pub trait Insertable<E: Relation> {
     const INSERT_COLUMNS: &'static [&'static str];
 
     /// One value per column of [`INSERT_COLUMNS`](Self::INSERT_COLUMNS), in order,
-    /// borrowed from the shape where the column's encoding allows.
+    /// borrowed from the shape where the column's encoding allows. A write
+    /// of a shape that gives another number of values panics.
     fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>>;
 }
 
@@ -257,18 +258,33 @@ pub trait Updatable<E: Relation> {
 
     /// One entry per column of [`SET_COLUMNS`](Self::SET_COLUMNS), in order: the
     /// value to set, borrowed from the shape where the column's encoding
-    /// allows, or `None` to leave the column as it is.
+    /// allows, or `None` to leave the column as it is. A write of a shape
+    /// that gives another number of entries panics.
     fn update_values(&self) -> impl Iterator<Item = Option<ValueRef<'_>>>;
 }
 
 /// The values a call binds to an insert of `value` built once
 /// ([`InsertBuilder::value_slots`](crate::builder::InsertBuilder::value_slots)),
 /// borrowed from it. Never a key error. Not public API.
+///
+/// # Panics
+///
+/// If `value` does not give one value per column, as its [`Insertable`] impl
+/// must.
 #[doc(hidden)]
 pub fn insert_row<E: Relation, V: Insertable<E> + ?Sized>(
     value: &V,
 ) -> Result<RowRefs<'_>, KeyError> {
-    Ok(value.insert_values().collect())
+    let row: RowRefs<'_> = value.insert_values().collect();
+
+    assert_one_per_column(
+        row.len(),
+        V::INSERT_COLUMNS,
+        "Insertable::insert_values",
+        "INSERT_COLUMNS",
+    );
+
+    Ok(row)
 }
 
 /// The values a call binds to an update of the row `value` identifies,
@@ -276,6 +292,12 @@ pub fn insert_row<E: Relation, V: Insertable<E> + ?Sized>(
 /// its assignments, then its key. `None` when it leaves a column
 /// unchanged, which that statement can't express, so the call builds its
 /// own. Not public API.
+///
+/// # Panics
+///
+/// If `value` sets every column it gives an entry for, but does not give one
+/// entry per column, as its [`Updatable`] impl must. An extra value would be
+/// bound as the key.
 #[doc(hidden)]
 pub fn update_row<E: Relation, V: Updatable<E> + ?Sized>(
     value: &V,
@@ -286,11 +308,28 @@ where
     let row: Option<RowRefs<'_>> = value.update_values().collect();
 
     row.map(|mut row| {
+        assert_one_per_column(
+            row.len(),
+            V::SET_COLUMNS,
+            "Updatable::update_values",
+            "SET_COLUMNS",
+        );
+
         shape_key::<E, V>(value).map(|key| {
             row.extend(key.into_values());
             row
         })
     })
+}
+
+/// Panics unless a shape's `method` gave as many `values` as `columns`, its
+/// `constant`, names. Values are paired with columns by position alone.
+pub(crate) fn assert_one_per_column(values: usize, columns: &[&str], method: &str, constant: &str) {
+    assert_eq!(
+        values,
+        columns.len(),
+        "expected `{method}` to give one value per column of `{constant}`"
+    );
 }
 
 /// The id column values `value` writes for its row, borrowed from it, or why
