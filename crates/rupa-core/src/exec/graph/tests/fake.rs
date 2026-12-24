@@ -21,7 +21,7 @@ pub(super) enum Odd {
 /// table. A read gives the row `7`, a write affects one row. It owes the
 /// rollback it could not send, and refuses use once poisoned, as drivers do.
 #[derive(Debug)]
-pub(super) struct Conn {
+pub(crate) struct Conn {
     dialect: DynDialect,
     sent: Mutex<Vec<String>>,
     odd: Option<(&'static str, Odd)>,
@@ -31,7 +31,7 @@ pub(super) struct Conn {
 }
 
 impl Conn {
-    pub(super) fn new(dialect: DialectId) -> Self {
+    pub(crate) fn new(dialect: DialectId) -> Self {
         Self {
             dialect: DynDialect::new(dialect),
             sent: Mutex::default(),
@@ -49,7 +49,7 @@ impl Conn {
     }
 
     /// What it was sent so far.
-    pub(super) fn sent(&self) -> Vec<String> {
+    pub(crate) fn sent(&self) -> Vec<String> {
         self.sent.lock().expect("unpoisoned").clone()
     }
 

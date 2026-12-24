@@ -29,10 +29,6 @@ pub struct Write<R> {
 impl<R> Write<R> {
     /// A write that runs `graph` and makes its result of what the graph
     /// yields, with `read`.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the builders' `.model(..)` is its first caller")
-    )]
     pub(crate) fn new(graph: Graph, read: fn(Vec<Value>) -> Result<R, ResultError>) -> Self {
         Self { graph, read }
     }

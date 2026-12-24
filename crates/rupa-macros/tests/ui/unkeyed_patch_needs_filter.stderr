@@ -1,8 +1,8 @@
-error[E0277]: this update value does not identify a row (its key is `NoKey`)
+error[E0277]: this update value does not identify a row (its key is `rupa::NoKey`)
  --> tests/ui/unkeyed_patch_needs_filter.rs:9:34
   |
 9 |     let _ = update::<User>().one(&Rename { email: None });
-  |                              --- ^^^^^^^^^^^^^^^^^^^^^^^ the trait `RowKey` is not implemented for `NoKey`
+  |                              --- ^^^^^^^^^^^^^^^^^^^^^^^ the trait `RowKey` is not implemented for `rupa::NoKey`
   |                              |
   |                              required by a bound introduced by this call
   |

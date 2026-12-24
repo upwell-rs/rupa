@@ -15,6 +15,16 @@ pub enum WriteError {
         /// The table.
         table: TableRef,
     },
+    /// `update::<E>().model(..)` was asked of a builder that already had
+    /// assignments or a filter, which a model's update can't take. Raised
+    /// before anything is sent.
+    #[error(
+        "the update of `{table}` can't combine `.model(..)` with `set`, `apply`, `one` or `filter`"
+    )]
+    Combined {
+        /// The table.
+        table: TableRef,
+    },
     /// The statement writing a row wrote none: no row has the key, or the
     /// one that has it belongs to another parent.
     #[error("no row of `{table}` was written: it does not exist, or belongs to another parent")]
