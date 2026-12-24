@@ -39,11 +39,7 @@ impl ReadModel {
 
         Ok(match kind {
             FieldKind::Base { .. } | FieldKind::From { .. } => {
-                let admits = match field.optional() {
-                    true => quote!(#ms::Opt),
-                    false => quote!(#ms::Plain),
-                };
-                let (table, column, source) = self.column_of(kind, &admits);
+                let (table, column, source) = self.column_of(kind, &self.admits(field));
 
                 self.column(field, &table, column, &source, offset, out);
 
@@ -156,6 +152,17 @@ impl ReadModel {
         })
     }
 
+    /// What `field`, a column field, needs of a left join it reads from:
+    /// `Opt` for an `Option`, `Plain` otherwise.
+    pub(in crate::read_model) fn admits(&self, field: &ModelField) -> TokenStream {
+        let ms = &self.ms;
+
+        match field.optional() {
+            true => quote!(#ms::Opt),
+            false => quote!(#ms::Plain),
+        }
+    }
+
     /// The table, column and source of a `Base` or `From` kind; `admits`
     /// (`Plain` or `Opt`) is what reading it needs of a left join.
     fn column_of<'k>(
@@ -171,13 +178,10 @@ impl ReadModel {
                 column,
                 source,
             } => {
-                let (rows, base) = (self.rows(self.joins.len()), Locals::new().base);
-                let pin = match source {
-                    Some(n) => quote_spanned!(n.span()=> #ms::At<#n>),
-                    None => quote!(_),
-                };
+                let base = Locals::new().base;
+                let found = self.source_of(table, source.as_ref(), admits);
                 let source = quote_spanned! {table.span()=>
-                    #ms::SourceId(#base.0 + const { #ms::from_source::<#rows, #table, #pin, _, #admits>() })
+                    #ms::SourceId(#base.0 + const { #found })
                 };
 
                 (quote!(#table), column, source)
@@ -191,6 +195,25 @@ impl ReadModel {
                 unreachable!("only a column field names a column")
             }
         }
+    }
+
+    /// The constant expression of the source that `table` is, found by type
+    /// among the base (`0`) and the global joins; `source` pins it, and
+    /// `admits` is as for [`column_of`](Self::column_of).
+    pub(in crate::read_model) fn source_of(
+        &self,
+        table: &syn::Path,
+        source: Option<&syn::LitInt>,
+        admits: &TokenStream,
+    ) -> TokenStream {
+        let ms = &self.ms;
+        let rows = self.rows(self.joins.len());
+        let pin = match source {
+            Some(n) => quote_spanned!(n.span()=> #ms::At<#n>),
+            None => quote!(_),
+        };
+
+        quote_spanned!(table.span()=> #ms::from_source::<#rows, #table, #pin, _, #admits>())
     }
 
     /// The handle of `column` of `table`, for a field of type `ty` to be read
