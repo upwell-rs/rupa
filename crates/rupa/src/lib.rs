@@ -82,6 +82,13 @@
 
 #[doc(hidden)]
 pub mod __macro_support;
+/// The name `__rupa` that the code `include_schema!` includes calls this
+/// crate by. The macro imports it with a glob, which two expansions in one
+/// module may repeat, where a named import would clash. Not public API.
+#[doc(hidden)]
+pub mod __schema_alias {
+    pub use crate as __rupa;
+}
 #[cfg(feature = "dynamic")]
 mod registry;
 mod verify;
@@ -143,6 +150,42 @@ macro_rules! verify {
             );
         )+
     }};
+}
+
+/// Includes the types `rupa-build` generated for a schema in the build
+/// script (`Migrations::from_database(stream, schema).compile()`): one
+/// `#[derive(Entity)]` struct per table, or a `table!` marker for a table
+/// without a primary key of one to four columns.
+///
+/// It reads `OUT_DIR/rupa-schema/<stream>.rs`, so it is used in the crate
+/// whose build script generated it, inside the module that should hold the
+/// types. Rust-analyzer sees them like any other code. The generated code
+/// names `rupa` through this macro, so the application needs no `chrono`,
+/// `uuid`, `bytes` or `serde_json` of its own; a `Decimal<P, S>` column
+/// needs rupa's `decimal` feature.
+///
+/// Several streams can be included in one module, as long as their types'
+/// names differ.
+///
+/// ```ignore
+/// pub mod schema {
+///     rupa::include_schema!("primary");
+///     rupa::include_schema!("analytics");
+/// }
+/// ```
+#[macro_export]
+macro_rules! include_schema {
+    ($stream:literal) => {
+        #[allow(unused_imports)]
+        use $crate::__schema_alias::*;
+
+        ::std::include!(::std::concat!(
+            ::std::env!("OUT_DIR"),
+            "/rupa-schema/",
+            $stream,
+            ".rs"
+        ));
+    };
 }
 
 pub use rupa_core as core;

@@ -2788,6 +2788,7 @@ name = "rupa-build"
 version = "0.1.0-pre.4"
 dependencies = [
  "proc-macro2",
+ "rupa",
  "rupa-migrate",
  "serde",
  "serde-saphyr",
@@ -3029,6 +3030,30 @@ dependencies = [
  "serde_json",
  "sha2 0.11.0",
  "thiserror",
+]
+
+[[package]]
+name = "rupa-schema-tests"
+version = "0.0.0"
+dependencies = [
+ "mysql",
+ "postgres",
+ "rupa",
+ "rupa-build",
+ "rupa-conformance",
+ "rupa-migrate",
+ "rupa-schema-tests-migrations",
+ "syn 2.0.119",
+ "testcontainers-modules",
+ "trybuild",
+]
+
+[[package]]
+name = "rupa-schema-tests-migrations"
+version = "0.0.0"
+dependencies = [
+ "rupa",
+ "rupa-build",
 ]
 
 [[package]]

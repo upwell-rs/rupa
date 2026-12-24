@@ -1,0 +1,79 @@
+use rupa_migrate::schema::ColumnType;
+use rupa_migrate::{
+    DatabaseColumn, DatabaseColumnType, DatabaseForeignKey, DatabaseIndex, DatabaseIndexPart,
+    DatabaseReferentialAction, DatabaseSchema, DatabaseTable, DatabaseUnique, Engine, Supplied,
+};
+
+use super::*;
+
+mod errors;
+mod markdown;
+mod names;
+mod output;
+
+/// A `NOT NULL` column of `ty`, declared `declared`.
+fn column(name: &str, declared: &str, ty: ColumnType) -> DatabaseColumn {
+    let mut column = DatabaseColumn::new(name, declared, DatabaseColumnType::Known(ty));
+
+    column.nullable = false;
+
+    column
+}
+
+/// `column`, nullable.
+fn nullable(name: &str, declared: &str, ty: ColumnType) -> DatabaseColumn {
+    DatabaseColumn::new(name, declared, DatabaseColumnType::Known(ty))
+}
+
+/// `column`, supplied by the database as `supplied`.
+fn supplied(mut column: DatabaseColumn, supplied: Supplied) -> DatabaseColumn {
+    column.supplied = Some(supplied);
+
+    column
+}
+
+/// The `bigint` identity `id`.
+fn identity() -> DatabaseColumn {
+    supplied(
+        column("id", "bigint", ColumnType::BigInt),
+        Supplied::Identity,
+    )
+}
+
+/// The table `name` with `columns`, keyed by `primary_key`.
+fn table(name: &str, columns: Vec<DatabaseColumn>, primary_key: &[&str]) -> DatabaseTable {
+    let mut table = DatabaseTable::new(name);
+
+    table.columns = columns;
+    table.primary_key = strings(primary_key);
+
+    table
+}
+
+/// A foreign key from `columns` onto `references` of `target`.
+fn foreign_key(columns: &[&str], target: &str, references: &[&str]) -> DatabaseForeignKey {
+    DatabaseForeignKey::new(strings(columns), target, strings(references))
+}
+
+fn strings(names: &[&str]) -> Vec<String> {
+    names.iter().map(|name| (*name).to_owned()).collect()
+}
+
+/// A PostgreSQL schema of `tables`.
+fn postgres(tables: Vec<DatabaseTable>) -> DatabaseSchema {
+    let mut schema = DatabaseSchema::new(Engine::Postgres);
+
+    schema.tables = tables;
+
+    schema
+}
+
+/// The source generated for `schema` with `options`.
+fn source(schema: &DatabaseSchema, options: &SchemaOptions) -> String {
+    generate(schema, options).expect("the schema generates")
+}
+
+/// The error generating `schema` with `options` fails with.
+fn failure(schema: &DatabaseSchema, options: &SchemaOptions) -> SchemaError {
+    generate(schema, options).expect_err("the schema is refused")
+}

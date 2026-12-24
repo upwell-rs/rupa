@@ -13,8 +13,8 @@
 # (CHANGELOG.md at the root, including every other crate's commits), the `v<version>` tag and the
 # GitHub release; the other crates publish without their own.
 #
-# Not released: the bench, conformance and example crates. They are `publish = false` in their
-# manifests, which release-plz skips.
+# Not released: the bench, conformance, schema-test and example crates. They are `publish = false`
+# in their manifests, which release-plz skips; the schema-test crates are also listed below.
 [workspace]
 # The next version also follows the public API: cargo-semver-checks against the last published
 # version turns a breaking change into a major bump (a minor one while 0.x).
@@ -105,3 +105,12 @@ version_group = "rupa"
 [[package]]
 name = "rupa-driver-tokio-postgres"
 version_group = "rupa"
+
+# Entities generated from migrated databases, for tests only.
+[[package]]
+name = "rupa-schema-tests"
+release = false
+
+[[package]]
+name = "rupa-schema-tests-migrations"
+release = false

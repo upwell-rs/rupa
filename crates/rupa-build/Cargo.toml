@@ -10,6 +10,11 @@ keywords = ["database", "sql", "migrations", "build-script", "codegen"]
 categories = ["database", "development-tools::build-utils"]
 description = "Build-script helpers that generate RUPA code from project layouts"
 
+[features]
+# Rust types for a database schema (`Migrations::from_database`,
+# `SchemaOptions`), for `rupa::include_schema!`.
+schema = []
+
 [dependencies]
 rupa-migrate.workspace = true
 thiserror.workspace = true
@@ -17,3 +22,6 @@ serde.workspace = true
 serde-saphyr.workspace = true
 syn = { workspace = true, features = ["visit"] }
 proc-macro2.workspace = true
+
+[dev-dependencies]
+rupa = { path = "../rupa", features = ["decimal", "migrations"] }
