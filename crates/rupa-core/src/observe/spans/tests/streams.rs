@@ -192,6 +192,45 @@ fn snapshot(conn: &HeldConn) -> Snapshot<'_, HeldConn> {
 }
 
 #[test]
+fn what_runs_before_an_async_snapshot_began_is_outside_it() {
+    let capture = Capture::new(Level::DEBUG);
+    let conn = HeldConn::new();
+
+    capture.during(|| {
+        let mut snapshot = Snapshot::claim(&conn)
+            .expect("the slot is free")
+            .expect("no transaction is open");
+        let run = |snapshot: &Snapshot<'_, _>| {
+            asynchronous::within_snapshot(Some(snapshot), || {
+                now(conn.execute(&probe(), Expect::Affected))
+            })
+            .expect("ran");
+        };
+
+        snapshot.begin();
+        run(&snapshot);
+        snapshot.answered(&Ok(()));
+        run(&snapshot);
+    });
+
+    let log = capture.log();
+    let spans: Vec<_> = log
+        .spans
+        .iter()
+        .map(|span| (span.name, span.parent))
+        .collect();
+
+    assert_eq!(
+        spans,
+        [
+            ("transaction", None),
+            ("statement", None),
+            ("statement", Some(0)),
+        ]
+    );
+}
+
+#[test]
 fn an_async_snapshot_is_committed_once_its_commit_succeeded() {
     let capture = Capture::new(Level::DEBUG);
     let conn = HeldConn::new();

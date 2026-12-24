@@ -204,6 +204,16 @@ impl<'c, C: TxConnection + ?Sized> Snapshot<'c, C> {
         };
     }
 
+    /// The snapshot's transaction, for what is reported inside it; `None`
+    /// until its `BEGIN` succeeded. What a driver sends before that `BEGIN`,
+    /// such as a lock release the connection owes, is not part of it.
+    fn transaction(&self) -> Option<&TransactionGuard> {
+        match self.stage {
+            Stage::Claimed | Stage::Beginning => None,
+            Stage::Open | Stage::Committing | Stage::Ended => Some(&self.guard),
+        }
+    }
+
     /// Whether the snapshot is open and must be committed.
     pub fn is_open(&self) -> bool {
         self.stage == Stage::Open
@@ -212,12 +222,13 @@ impl<'c, C: TxConnection + ?Sized> Snapshot<'c, C> {
 
 /// Runs `run`, whose statements belong to the cursor's `snapshot`, if it
 /// owns one: how a driver polls the cursor's rows and the statements beside
-/// them, so that they are reported inside the snapshot's transaction.
+/// them, so that they are reported inside the snapshot's transaction. Until
+/// its `BEGIN` succeeded nothing is: what `run` sends then comes before it.
 pub fn within_snapshot<C: TxConnection + ?Sized, T>(
     snapshot: Option<&Snapshot<'_, C>>,
     run: impl FnOnce() -> T,
 ) -> T {
-    TransactionGuard::within_any(snapshot.map(|snapshot| &snapshot.guard), run)
+    TransactionGuard::within_any(snapshot.and_then(Snapshot::transaction), run)
 }
 
 impl<C: TxConnection + ?Sized> Drop for Snapshot<'_, C> {

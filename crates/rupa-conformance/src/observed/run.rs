@@ -29,6 +29,7 @@ macro_rules! run_cases {
         run!($e: transactions::a_security_context);
         run!($e: locks::an_application_lock);
         run!($e: locks::an_owed_lock_release);
+        run!($e: locks::a_lock_release_owed_to_a_stream);
         run!($e: statements::a_unique_violation);
         run!($slow: statements::a_slow_statement);
         run!($slow: transactions::steps_that_fail);

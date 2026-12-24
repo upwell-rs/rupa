@@ -12,10 +12,11 @@ use tracing::Level;
 use super::capture::Capture;
 use super::reported::Reported;
 use super::{NOTHING, captured_async, captured_sync};
+use crate::rows::loaded::items_in_twos;
 
 const OBSERVED: LockNamespace = LockNamespace::new("conformance-observed");
 
-fn key(case: &str) -> LockKey {
+pub(super) fn key(case: &str) -> LockKey {
     OBSERVED.key(case)
 }
 
@@ -36,11 +37,12 @@ macro_rules! owe_release {
 }
 
 macro_rules! lock_cases {
-    ($mode:ident, $captured:ident, [$($async:tt)*], [$($await:tt)*]) => {
+    ($mode:ident, $read:ident, $captured:ident, [$($async:tt)*], [$($await:tt)*]) => {
         /// The cases of one mode.
         pub mod $mode {
             use super::*;
-            use rupa::$mode::{Transactional, TxConnection};
+            use crate::rows::$read::collect;
+            use rupa::$mode::{Portal, Transactional, TxConnection};
             use rupa::lock::$mode::{Locking as _, SessionLocking as _};
 
             /// A lock the application takes or releases itself is a `lock`
@@ -101,9 +103,37 @@ macro_rules! lock_cases {
                 assert!(!e.is_dirty(), "the release was sent");
                 assert_eq!(reported.operations(), ["lock", "raw"]);
             }
+
+            /// A release owed when a stream opens a snapshot is sent before
+            /// the snapshot's `BEGIN`, and so outside its transaction. Reads
+            /// the items `a_stream_that_opens_a_snapshot` made.
+            pub $($async)* fn a_lock_release_owed_to_a_stream<E>(e: &E)
+            where
+                E: Portal + Transactional + TxConnection,
+            {
+                if !e.dialect().supports(Capability::AdvisoryLocks) {
+                    return;
+                }
+
+                let capture = Capture::new(Level::TRACE);
+                let guard = e.lock_session(key("owed"))$($await)*.expect("locked");
+
+                let batches = $captured!(capture, {
+                    owe_release!($mode, e, guard);
+                    collect(items_in_twos().execute(&e))$($await)*
+                });
+                let reported = Reported::of(&capture).on(e.dialect().id()).succeeded();
+                let (release, reads) = reported.statements.split_first().expect("a release");
+
+                assert!(batches.iter().all(Result::is_ok));
+                assert_eq!(release.operation.as_deref(), Some("lock"));
+                assert_eq!(release.within, None);
+                assert!(!reads.is_empty());
+                assert!(reads.iter().all(|read| read.within == Some("transaction")));
+            }
         }
     };
 }
 
-lock_cases!(sync, captured_sync, [], []);
-lock_cases!(asynchronous, captured_async, [async], [.await]);
+lock_cases!(sync, iterate, captured_sync, [], []);
+lock_cases!(asynchronous, poll, captured_async, [async], [.await]);
