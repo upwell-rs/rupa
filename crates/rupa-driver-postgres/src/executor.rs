@@ -64,7 +64,8 @@ impl PgExecutor {
     }
 
     /// Reports statements that run for `threshold` or longer as warnings. It
-    /// has effect only with a feature that reports statements (`tracing`).
+    /// has effect only with a feature that reports statements (`tracing` or
+    /// `log`).
     pub fn with_slow_statement(mut self, threshold: Duration) -> Self {
         self.slow = Slow::from(Some(threshold));
         self
