@@ -237,10 +237,12 @@ impl Row {
         }
     }
 
-    /// The key of the row inserted with `values`, where the connection's
-    /// last generated value stands for an identity key that is not supplied:
-    /// [`ensure_readable`](Self::ensure_readable) leaves no other. See
-    /// [`identity`] for what it changes in `values`.
+    /// The key of the row inserted with `values`: what each key column is
+    /// supplied with, except that in an identity column the connection's last
+    /// generated value stands for one that is not supplied or may be
+    /// replaced. [`ensure_readable`](Self::ensure_readable) leaves no other
+    /// column without a value. See [`identity`] for what it changes in
+    /// `values`.
     fn stored_key(&self, values: &mut [(&'static str, ExprNode)]) -> Vec<(&'static str, ExprNode)> {
         self.key
             .iter()
@@ -250,7 +252,14 @@ impl Row {
                     .find(|(name, _)| name == column)
                     .map(|(_, value)| value);
 
-                (*column, identity::stored_id(supplied))
+                let id = match self.is_identity(column) {
+                    true => identity::stored_id(supplied),
+                    false => supplied
+                        .expect("a key column that is not an identity has a value")
+                        .clone(),
+                };
+
+                (*column, id)
             })
             .collect()
     }
