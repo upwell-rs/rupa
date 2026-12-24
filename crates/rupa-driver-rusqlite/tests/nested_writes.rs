@@ -1,30 +1,14 @@
 //! A model with nested rows written on a sync SQLite connection in memory;
 //! the conformance suite covers the same writes on async executors.
 
+#[path = "common/database.rs"]
+mod database;
+
+use database::database;
 use rupa::prelude::*;
 use rupa::{ConstraintKind, ErrorKind, ExecError};
 use rupa_conformance::nested_fixture::{Consignment, ConsignmentItem, PackedConsignment};
-use rupa_conformance::{SQLITE_ATTACH, SQLITE_DDL};
 use rupa_driver_rusqlite::SqliteExecutor;
-
-fn database() -> SqliteExecutor {
-    let mut exec = SqliteExecutor::open_in_memory().expect("open");
-
-    exec.connection()
-        .execute_batch(SQLITE_ATTACH)
-        .expect("attach");
-    exec.connection().execute_batch(SQLITE_DDL).expect("schema");
-
-    exec
-}
-
-fn packed(label: &'static str, items: &[&'static str]) -> PackedConsignment {
-    PackedConsignment {
-        id: None,
-        label,
-        items: items.to_vec(),
-    }
-}
 
 fn count<E: Entity>(exec: &SqliteExecutor) -> usize {
     select::<E>().all().execute(exec).expect("reads").len()
@@ -40,7 +24,7 @@ fn a_nested_insert_returns_its_row_with_generated_values() {
     };
 
     let row = insert::<Consignment>()
-        .value(&packed("a", &["pen", "ink"]))
+        .value(&PackedConsignment::new("a", &["pen", "ink"]))
         .returning_one()
         .execute(&exec)
         .expect("inserts");
@@ -58,11 +42,14 @@ fn nested_models_give_their_ids_and_an_update_writes_nested_rows() {
     let exec = database();
     let edited = PackedConsignment {
         id: Some(2),
-        ..packed("c", &["cup"])
+        ..PackedConsignment::new("c", &["cup"])
     };
 
     let ids = insert::<Consignment>()
-        .values(&[packed("a", &["pen"]), packed("b", &[])])
+        .values(&[
+            PackedConsignment::new("a", &["pen"]),
+            PackedConsignment::new("b", &[]),
+        ])
         .execute(&exec)
         .expect("inserts");
 
@@ -83,11 +70,11 @@ fn a_nested_row_that_fails_keeps_nothing() {
     let exec = database();
     let edited = PackedConsignment {
         id: Some(1),
-        ..packed("b", &["ink"])
+        ..PackedConsignment::new("b", &["ink"])
     };
 
     insert::<Consignment>()
-        .value(&packed("a", &["pen"]))
+        .value(&PackedConsignment::new("a", &["pen"]))
         .execute(&exec)
         .expect("inserts");
 

@@ -6,14 +6,6 @@ use rupa::WriteError;
 use super::*;
 use crate::nested_fixture::{Consignment, ConsignmentItem, NewConsignment, PackedConsignment};
 
-fn packed(label: &'static str, items: &[&'static str]) -> PackedConsignment {
-    PackedConsignment {
-        id: None,
-        label,
-        items: items.to_vec(),
-    }
-}
-
 /// The consignment `id` as the database stores it. The memory backend has no
 /// defaults: it counts a generated column up.
 fn stored<E: Executor>(e: &E, id: i64, label: &str) -> Consignment {
@@ -59,6 +51,12 @@ fn item(consignment: i64, number: i64, name: &str) -> (i64, i64, String) {
 }
 
 pub async fn nested_a_flat_insert_returns_its_id<E: Transactional>(e: &E) {
+    let supplied = ConsignmentItem {
+        consignment_id: 2,
+        number: 5,
+        name: "pen".into(),
+    };
+
     for expected in 1..=2 {
         let new = NewConsignment {
             label: "flat".into(),
@@ -74,12 +72,6 @@ pub async fn nested_a_flat_insert_returns_its_id<E: Transactional>(e: &E) {
         assert_eq!(id, expected);
     }
 
-    let supplied = ConsignmentItem {
-        consignment_id: 2,
-        number: 5,
-        name: "pen".into(),
-    };
-
     let id = insert::<ConsignmentItem>()
         .value(&supplied)
         .returning_id()
@@ -92,13 +84,13 @@ pub async fn nested_a_flat_insert_returns_its_id<E: Transactional>(e: &E) {
 
 pub async fn nested_an_insert_returns_its_id_and_writes_every_row<E: Transactional>(e: &E) {
     let id = insert::<Consignment>()
-        .value(&packed("a", &["pen", "ink"]))
+        .value(&PackedConsignment::new("a", &["pen", "ink"]))
         .execute(e)
         .await
         .expect("inserts");
 
     let named = insert::<Consignment>()
-        .value(&packed("b", &["cup"]))
+        .value(&PackedConsignment::new("b", &["cup"]))
         .returning_id()
         .execute(e)
         .await
@@ -117,7 +109,7 @@ pub async fn nested_an_insert_returns_its_id_and_writes_every_row<E: Transaction
 
 pub async fn nested_an_insert_returns_its_row_with_generated_values<E: Transactional>(e: &E) {
     let row = insert::<Consignment>()
-        .value(&packed("a", &["pen"]))
+        .value(&PackedConsignment::new("a", &["pen"]))
         .returning_one()
         .execute(e)
         .await
@@ -128,7 +120,10 @@ pub async fn nested_an_insert_returns_its_row_with_generated_values<E: Transacti
 }
 
 pub async fn nested_inserts_return_their_ids_rows_or_count<E: Transactional>(e: &E) {
-    let two = [packed("a", &["pen"]), packed("b", &["ink"])];
+    let two = [
+        PackedConsignment::new("a", &["pen"]),
+        PackedConsignment::new("b", &["ink"]),
+    ];
 
     let ids = insert::<Consignment>()
         .values(&two)
@@ -155,7 +150,10 @@ pub async fn nested_inserts_return_their_ids_rows_or_count<E: Transactional>(e: 
 }
 
 pub async fn nested_an_insert_of_several_rows_for_one_keeps_nothing<E: Transactional>(e: &E) {
-    let two = [packed("a", &["pen"]), packed("b", &["ink"])];
+    let two = [
+        PackedConsignment::new("a", &["pen"]),
+        PackedConsignment::new("b", &["ink"]),
+    ];
 
     let refused = insert::<Consignment>()
         .values(&two)
@@ -171,11 +169,11 @@ pub async fn nested_an_insert_of_several_rows_for_one_keeps_nothing<E: Transacti
 pub async fn nested_an_update_writes_every_row<E: Transactional>(e: &E) {
     let edited = PackedConsignment {
         id: Some(1),
-        ..packed("b", &["pen"])
+        ..PackedConsignment::new("b", &["pen"])
     };
 
     insert::<Consignment>()
-        .value(&packed("a", &[]))
+        .value(&PackedConsignment::new("a", &[]))
         .execute(e)
         .await
         .expect("inserts");
