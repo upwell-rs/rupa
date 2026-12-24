@@ -1,7 +1,7 @@
 //! The pieces of a write-shape impl: column names, values, checks, bounds
 //! and keys.
 
-use proc_macro2::TokenStream;
+use proc_macro2::{Span, TokenStream};
 use quote::{quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Generics, Path};
@@ -33,9 +33,19 @@ pub(super) fn checked_value(
     ty: &syn::Type,
     value: TokenStream,
 ) -> TokenStream {
-    let c = column_path(entity, &f.ident);
+    encoded(ms, &column_path(entity, &f.ident), f.span(), ty, value)
+}
 
-    quote_spanned!(f.span()=> #ms::write_ref::<#ty, _>(&#c, #value))
+/// `value`, of type `ty`, encoded as `column`'s entity field stores it and
+/// checked to have that field's type, which is reported at `span`.
+pub(crate) fn encoded(
+    ms: &TokenStream,
+    column: &TokenStream,
+    span: Span,
+    ty: &syn::Type,
+    value: TokenStream,
+) -> TokenStream {
+    quote_spanned!(span=> #ms::write_ref::<#ty, _>(&#column, #value))
 }
 
 /// Compile-time check that `f` (of type `ty`) is a field of `entity` with that type.
@@ -54,7 +64,7 @@ pub(super) fn field_check(
 /// bounded to match `entity`'s field of that name, through its
 /// `FieldColumn` projection: `FieldIs` for the value it writes, and
 /// `IdArg` for a key field.
-pub(super) fn bounded(
+pub(crate) fn bounded(
     ms: &TokenStream,
     generics: &Generics,
     entity: &Path,

@@ -1,0 +1,165 @@
+//! A model as the `Insertable` and `Updatable` shape of its base.
+//!
+//! Which columns are generated is the base's to say, so the column lists are
+//! constants computed from its `COLUMNS`. They depend on the base only and
+//! sit beside the impl, where a generic model's parameters are out of the
+//! way: array lengths can't use those.
+
+use proc_macro2::{Span, TokenStream};
+use quote::{quote, quote_spanned};
+use syn::spanned::Spanned;
+
+use crate::capability::{bounded, encoded};
+use crate::column::{bound_at, field_column};
+use crate::model::{Field, mentions_param};
+use crate::read_model::parse::ReadModel;
+
+use super::BaseField;
+
+/// The statement a shape is for: a variant of the runtime's `WriteKind`.
+#[derive(Clone, Copy)]
+enum WriteKind {
+    Insert,
+    Update,
+}
+
+impl ReadModel {
+    /// `Insertable<Base>`: every column of the base the model holds, but
+    /// the generated ones.
+    pub(super) fn insertable(&self, fields: &[BaseField<'_>]) -> TokenStream {
+        let (ms, base, ident) = (&self.ms, &self.base, &self.ident);
+        let columns = self.written_columns(fields, WriteKind::Insert);
+        let values = self.written_values(fields);
+        let generics = self.written_bounds(fields);
+        let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+
+        quote! {
+            const _: () = {
+                #columns
+
+                impl #impl_generics #ms::Insertable<#base> for #ident #ty_generics #where_clause {
+                    const INSERT_COLUMNS: &'static [&'static str] = &__RUPA_COLUMNS;
+
+                    fn insert_values(&self) -> impl ::core::iter::Iterator<Item = #ms::ValueRef<'_>> {
+                        #values
+                    }
+                }
+            };
+        }
+    }
+
+    /// `Updatable<Base>`, keyed by the `#[id]` fields: every column of the
+    /// base the model holds, but the key and the generated ones. Each is
+    /// set, a `None` to `NULL`. An unmet bound of the key is reported at
+    /// `span`, the `update` option.
+    pub(super) fn updatable(&self, fields: &[BaseField<'_>], span: Span) -> TokenStream {
+        let (ms, base, ident) = (&self.ms, &self.base, &self.ident);
+        let columns = self.written_columns(fields, WriteKind::Update);
+        let values = self.written_values(fields);
+        let generics = self.written_bounds(fields);
+        let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+        let key = quote_spanned!(span=> type Key = #ms::Keyed<<#base as #ms::Entity>::Id>;);
+        let parts = fields.iter().filter(|f| f.field.id.is_some()).map(|f| {
+            let (fi, ty) = (&f.field.ident, &f.field.ty);
+            let handle = self.typed_handle(&quote!(#base), f.column, ty);
+            let value = quote!(&self.#fi);
+
+            quote_spanned!(ty.span()=> #ms::write_key_field::<#ty, _, _, _>(&#handle, #value, key)?;)
+        });
+
+        quote! {
+            const _: () = {
+                #columns
+
+                impl #impl_generics #ms::Updatable<#base> for #ident #ty_generics #where_clause {
+                    const SET_COLUMNS: &'static [&'static str] = &__RUPA_COLUMNS;
+
+                    #key
+
+                    fn write_key<'k>(
+                        &'k self,
+                        key: &mut #ms::KeyWriter<'k>,
+                    ) -> #ms::Result<(), #ms::KeyError> {
+                        #(#parts)*
+
+                        #ms::Result::Ok(())
+                    }
+
+                    fn update_values(
+                        &self,
+                    ) -> impl ::core::iter::Iterator<Item = #ms::Option<#ms::ValueRef<'_>>> {
+                        ::core::iter::Iterator::map(#values, #ms::Option::Some)
+                    }
+                }
+            };
+        }
+    }
+
+    /// The constants of a shape for `kind`: `__RUPA_WRITTEN`, which of
+    /// `fields` it writes, and `__RUPA_COLUMNS`, the names of their columns.
+    fn written_columns(&self, fields: &[BaseField<'_>], kind: WriteKind) -> TokenStream {
+        let (ms, base) = (&self.ms, &self.base);
+        let count = fields.len();
+        let names = fields.iter().map(BaseField::name);
+        let kind = match kind {
+            WriteKind::Insert => quote!(#ms::WriteKind::Insert),
+            WriteKind::Update => quote!(#ms::WriteKind::Update),
+        };
+
+        quote! {
+            const __RUPA_FIELDS: [&'static str; #count] = [#(#names),*];
+            const __RUPA_WRITTEN: [bool; #count] =
+                #ms::written_fields(<#base as #ms::Relation>::COLUMNS, &__RUPA_FIELDS, #kind);
+            const __RUPA_COLUMNS: [&'static str; #ms::count_written(&__RUPA_WRITTEN)] =
+                #ms::written_columns(<#base as #ms::Relation>::COLUMNS, &__RUPA_FIELDS, &__RUPA_WRITTEN);
+        }
+    }
+
+    /// An iterator over the values of the written ones of `fields`, encoded
+    /// as the base stores them and borrowed from `self`.
+    fn written_values(&self, fields: &[BaseField<'_>]) -> TokenStream {
+        let (ms, base) = (&self.ms, &self.base);
+        let count = fields.len();
+        let values = fields.iter().enumerate().map(|(n, f)| {
+            let (fi, ty) = (&f.field.ident, &f.field.ty);
+            let handle = self.typed_handle(&quote!(#base), f.column, ty);
+            let value = quote!(&self.#fi);
+            let value = match f.field.id {
+                Some(_) => {
+                    quote_spanned!(ty.span()=> #ms::key_value::<#ty, _, _, _>(&#handle, #value))
+                }
+                None => encoded(ms, &handle, ty.span(), ty, value),
+            };
+
+            quote!(__RUPA_WRITTEN[#n].then(|| #value))
+        });
+
+        quote!(#ms::written_values::<#count, { __RUPA_COLUMNS.len() }>([#(#values),*]))
+    }
+
+    /// The struct's generics, each written field whose type mentions a type
+    /// parameter bounded to match its column: as a write shape's field is,
+    /// or, for an `#[id]` field, to be the key's type or an `Option` of it.
+    fn written_bounds(&self, fields: &[BaseField<'_>]) -> syn::Generics {
+        let (ms, base) = (&self.ms, &self.base);
+        let (keys, values): (Vec<_>, Vec<_>) = fields
+            .iter()
+            .filter(|f| mentions_param(&f.field.ty, &self.params))
+            .partition(|f| f.field.id.is_some());
+        let values: Vec<_> = values
+            .into_iter()
+            .map(|f| Field::new(f.column.clone(), f.field.ty.clone()))
+            .collect();
+        let mut generics = bounded(ms, &self.generics, base, &values, false);
+
+        for f in keys {
+            let ty = &f.field.ty;
+            let projection = field_column(ms, &quote!(#base), f.column);
+            let bound = bound_at(ty.span(), quote!(#ty: #ms::KeyField<#projection::Value>));
+
+            generics.make_where_clause().predicates.push(bound);
+        }
+
+        generics
+    }
+}

@@ -193,6 +193,23 @@ impl ReadModel {
         }
     }
 
+    /// The handle of `column` of `table`, for a field of type `ty` to be read
+    /// from or written to: the column constant when `ty` mentions a type
+    /// parameter, since the field's bound is on that constant's type.
+    pub(in crate::read_model) fn typed_handle(
+        &self,
+        table: &TokenStream,
+        column: &syn::Ident,
+        ty: &syn::Type,
+    ) -> TokenStream {
+        let ms = &self.ms;
+
+        match mentions_param(ty, &self.params) {
+            true => column_path(table, column),
+            false => quote_spanned!(column.span()=> <#table as #ms::Handles>::FIELDS.#column),
+        }
+    }
+
     /// A column field: `column` of `table`, source `source`.
     fn column(
         &self,
@@ -229,10 +246,7 @@ impl ReadModel {
         out.plans.push(quote! {
             #plan.column(#source, #handle.column_ref());
         });
-        let read = match mentions_param(ty, &self.params) {
-            true => column_path(table, column),
-            false => handle,
-        };
+        let read = self.typed_handle(table, column, ty);
 
         out.reads.push(quote_spanned! {ty.span()=>
             #ident: #ms::ReadAs::<#ty>::read_as(&#read, #row, #at + #offset)?

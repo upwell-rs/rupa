@@ -22,7 +22,7 @@ pub(in crate::read_model) enum WriteOption {
 
 impl WriteOption {
     /// The keyword that gives the option.
-    fn keyword(&self) -> &'static str {
+    pub(in crate::read_model) fn keyword(&self) -> &'static str {
         match self {
             Self::Insert { .. } => "insert",
             Self::Update => "update",
@@ -35,6 +35,11 @@ impl WriteOption {
 pub(in crate::read_model) struct WriteOptions(Vec<(WriteOption, Span)>);
 
 impl WriteOptions {
+    /// The options, in the order given, each with its keyword's span.
+    pub(in crate::read_model) fn iter(&self) -> impl Iterator<Item = (&WriteOption, Span)> {
+        self.0.iter().map(|(option, span)| (option, *span))
+    }
+
     /// Records the option `key` starts, reading the rest of it from
     /// `input`; `false` if `key` is no write option, which leaves it to the
     /// caller. An option is given at most once.

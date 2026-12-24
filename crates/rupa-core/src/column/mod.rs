@@ -346,6 +346,7 @@ mod set_expr;
 
 #[doc(hidden)]
 pub mod __private;
+mod model_write;
 
 pub use dynamic::Dynamic;
 pub use handle::{Column, ReadAs};

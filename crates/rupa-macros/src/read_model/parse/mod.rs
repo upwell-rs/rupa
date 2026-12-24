@@ -21,6 +21,8 @@ use self::field::field_kind;
 use self::join::aliased;
 use self::write::{WriteOptions, id_attr};
 
+pub(super) use self::write::WriteOption;
+
 /// A parsed `#[derive(Model)]` struct.
 pub(super) struct ReadModel {
     pub(super) ident: Ident,
@@ -43,7 +45,6 @@ pub(super) struct ReadModel {
     /// `#[loaded]` fields runs in one snapshot.
     pub(super) snapshot: Option<LitBool>,
     /// `insert` and `update`: how the model writes its base.
-    #[cfg_attr(not(test), expect(dead_code, reason = "for the write shapes"))]
     pub(super) writes: WriteOptions,
     pub(super) fields: Vec<ModelField>,
 }
@@ -58,7 +59,6 @@ pub(super) struct ModelField {
     pub(super) group: bool,
     /// `#[id]`: a column field that is part of the key, with the span of
     /// the attribute.
-    #[cfg_attr(not(test), expect(dead_code, reason = "for the write shapes"))]
     pub(super) id: Option<Span>,
 }
 
