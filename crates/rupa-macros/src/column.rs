@@ -63,9 +63,7 @@ pub fn check_handles(owner: &Ident, fields: &[model::Field], what: &str) -> syn:
 /// The FNV-1a hash of `field`'s name, without `r#`: the `H` of the
 /// `FieldColumn<H>` projection of the entity field of that name.
 pub fn field_hash(field: &Ident) -> u64 {
-    let name = field.to_string();
-
-    name.trim_start_matches("r#")
+    model::field_name(field)
         .bytes()
         .fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
             (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)

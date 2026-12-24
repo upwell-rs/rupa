@@ -121,6 +121,10 @@ pub enum KeyError {
         /// The key's length.
         len: usize,
     },
+    /// A `#[id]` field of a model is `None`: the row is not stored yet, so
+    /// it has no key.
+    #[error("the value has no key: its `#[id]` field is `None`, so it is not stored yet")]
+    Missing,
     /// A hand-written [`IdArg`] wrote another number of values than the
     /// relation has id columns.
     #[error("the key has {found} values for {expected} id columns")]

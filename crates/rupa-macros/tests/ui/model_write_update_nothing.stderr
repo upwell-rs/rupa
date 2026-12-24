@@ -1,0 +1,11 @@
+error[E0080]: evaluation panicked: `update` has no column to set: the model holds only its key and columns the database generates
+  --> tests/ui/model_write_update_nothing.rs:11:24
+   |
+11 | #[model(entity = Line, update)]
+   |                        ^^^^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: `update` has no column to set: the model holds only its key and columns the database generates
+  --> tests/ui/model_write_update_nothing.rs:16:24
+   |
+16 | #[model(entity = Line, update)]
+   |                        ^^^^^^ evaluation of `_::_` failed here

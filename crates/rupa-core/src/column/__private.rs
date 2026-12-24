@@ -1,5 +1,5 @@
 //! What `#[derive(Entity)]` and `table!` write for a field's column, plus
-//! checks used by the write-shape derives.
+//! checks used by the write-shape derives and by the models that write.
 //!
 //! A field is stored as its type says ([`TypedField`]), unless it is marked
 //! `#[column(scalar)]` or `#[column(json)]`. [`JsonField`] gives the encoding
@@ -12,6 +12,11 @@ use std::borrow::Cow;
 use super::*;
 use crate::custom::str_eq;
 use crate::key::{IdArg, KeyError, KeyWriter};
+
+pub use super::model_write::{
+    InsertsKey, KeyField, WriteKind, assert_insert_key, count_written, insert_key, is_generated,
+    write_key_field, written_columns, written_fields, written_values,
+};
 
 /// How a field of type `Self` without an attribute is stored: as the type
 /// says.
