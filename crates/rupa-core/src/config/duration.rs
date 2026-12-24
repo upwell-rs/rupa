@@ -11,31 +11,25 @@ use serde::{Deserialize, Deserializer, Serializer};
 // ---------------------------------------------------------------------------
 
 /// Text [`parse_duration`] cannot read.
+///
+/// The text is left out of the error, because it may be a secret that ended up
+/// in the wrong place; the caller has it.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum DurationError {
     /// The text does not start with a number.
-    #[error("invalid duration `{text}`: {source}")]
+    #[error("invalid duration: expected a number with an optional unit")]
     Number {
-        /// The text, trimmed.
-        text: String,
         /// Why the number was refused.
         #[source]
         source: ParseFloatError,
     },
     /// The unit is not `ms`, `s`, `m`, `min` or `h`.
-    #[error("unknown duration unit `{unit}` in `{text}`")]
-    Unit {
-        /// The text, trimmed.
-        text: String,
-        /// The unit, as written.
-        unit: String,
-    },
-    /// The number is negative, or too large for a [`Duration`].
-    #[error("invalid duration `{text}`: {source}")]
+    #[error("unknown duration unit: expected `ms`, `s`, `m`, `min` or `h`")]
+    Unit,
+    /// The number is too large for a [`Duration`].
+    #[error("invalid duration: expected a value that a `Duration` can hold")]
     Range {
-        /// The text, trimmed.
-        text: String,
         /// Why the number does not fit.
         #[source]
         source: TryFromFloatSecsError,
@@ -50,27 +44,18 @@ pub fn parse_duration(s: &str) -> Result<Duration, DurationError> {
         .find(|c: char| !(c.is_ascii_digit() || c == '.'))
         .unwrap_or(s.len());
     let (number, unit) = s.split_at(split);
-    let number: f64 = number.parse().map_err(|source| DurationError::Number {
-        text: s.to_owned(),
-        source,
-    })?;
+    let number: f64 = number
+        .parse()
+        .map_err(|source| DurationError::Number { source })?;
     let seconds = match unit.trim() {
         "" | "ms" => number / 1000.0,
         "s" => number,
         "m" | "min" => number * 60.0,
         "h" => number * 3600.0,
-        other => {
-            return Err(DurationError::Unit {
-                text: s.to_owned(),
-                unit: other.to_owned(),
-            });
-        }
+        _ => return Err(DurationError::Unit),
     };
 
-    Duration::try_from_secs_f64(seconds).map_err(|source| DurationError::Range {
-        text: s.to_owned(),
-        source,
-    })
+    Duration::try_from_secs_f64(seconds).map_err(|source| DurationError::Range { source })
 }
 
 /// Formats a duration the way [`parse_duration`] reads it.
@@ -136,8 +121,8 @@ enum Repr {
 
 /// Reads the duration `option` from `"30s"`, milliseconds, `"off"` or null.
 ///
-/// The parser's error is left out: it quotes the text, which may be a secret
-/// that ended up in the wrong place.
+/// The error names the option and everything it takes, so it replaces the
+/// parser's error, which knows neither.
 fn read<'de, D: Deserializer<'de>>(d: D, option: &str) -> Result<Option<Duration>, D::Error> {
     let refused = || {
         de::Error::custom(format_args!(

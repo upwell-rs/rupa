@@ -1,3 +1,5 @@
+use std::error::Error as _;
+
 use super::*;
 use crate::config::{DriverConfig, DurationError};
 
@@ -61,7 +63,7 @@ fn a_refused_option_value_keeps_the_parsers_error() {
     assert_eq!(key, "busy_timeout");
     assert!(matches!(
         source.downcast_ref::<DurationError>(),
-        Some(DurationError::Unit { unit, .. }) if unit == "parsecs"
+        Some(DurationError::Unit)
     ));
     assert!(
         matches!(&strict, ConnectError::InvalidOption { key, .. } if key == "strict"),
@@ -69,4 +71,35 @@ fn a_refused_option_value_keeps_the_parsers_error() {
     );
     assert_eq!(options.bool("verbose").expect("a boolean"), Some(true));
     options.finish().expect("every option was taken");
+}
+
+#[test]
+fn a_refused_duration_or_boolean_is_reported_without_its_text() {
+    let secret = "postgres://app:s3cret@db/app";
+    let driver = DriverConfig::Other {
+        name: "third-party".into(),
+        options: [
+            ("busy_timeout".to_owned(), secret.to_owned()),
+            ("strict".to_owned(), secret.to_owned()),
+        ]
+        .into(),
+    };
+    let mut options = DriverOptions::new(&driver);
+
+    let timeout = options
+        .duration("busy_timeout")
+        .expect_err("a URL is no duration");
+    let strict = options.bool("strict").expect_err("a URL is no boolean");
+
+    for error in [timeout, strict] {
+        let debug = format!("{error:?}");
+
+        assert!(!debug.contains("s3cret"), "{debug}");
+        assert!(!error.to_string().contains("s3cret"), "{error}");
+
+        for source in std::iter::successors(error.source(), |&source| source.source()) {
+            assert!(!source.to_string().contains("s3cret"), "{source}");
+            assert!(!format!("{source:?}").contains("s3cret"), "{source:?}");
+        }
+    }
 }

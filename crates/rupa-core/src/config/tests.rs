@@ -72,13 +72,7 @@ fn durations() {
         assert_eq!(parse_duration(text), Ok(d), "{text}");
         assert_eq!(parse_duration(&format_duration(d)), Ok(d));
     }
-    assert_eq!(
-        parse_duration("5 parsecs"),
-        Err(DurationError::Unit {
-            text: "5 parsecs".into(),
-            unit: "parsecs".into(),
-        })
-    );
+    assert_eq!(parse_duration("5 parsecs"), Err(DurationError::Unit));
 }
 
 #[test]
@@ -207,17 +201,15 @@ fn refused_durations_carry_the_parsers_error() {
     let huge = parse_duration("1e400").expect_err("not a plain number");
     let overflow = parse_duration("99999999999999999999999h").expect_err("too long");
 
-    let DurationError::Number { text, source } = &empty else {
+    let DurationError::Number { source } = &empty else {
         panic!("expected a number error, got {empty:?}");
     };
-    assert_eq!(text, "");
     assert_eq!(Some(source), "".parse::<f64>().err().as_ref());
-    assert!(matches!(huge, DurationError::Unit { ref unit, .. } if unit == "e400"));
-
-    let DurationError::Range { text, .. } = &overflow else {
-        panic!("expected a range error, got {overflow:?}");
-    };
-    assert_eq!(text, "99999999999999999999999h");
+    assert_eq!(huge, DurationError::Unit);
+    assert!(
+        matches!(overflow, DurationError::Range { .. }),
+        "{overflow:?}"
+    );
     assert!(
         std::error::Error::source(&overflow)
             .is_some_and(|source| source.is::<std::time::TryFromFloatSecsError>()),
