@@ -78,7 +78,7 @@ pub(crate) fn slots(first: usize, count: usize) -> impl Iterator<Item = ExprNode
 
 /// Each of `columns` equal to its node, ANDed. A column found in `metas`
 /// compares as its type.
-fn columns_equal(
+pub(crate) fn columns_equal(
     columns: &[&'static str],
     metas: &[ColumnMeta],
     nodes: impl Iterator<Item = ExprNode>,
