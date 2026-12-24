@@ -109,10 +109,22 @@ impl SqliteManager {
         self
     }
 
-    /// Passes the pool config's `slow_statement` to every connection.
-    fn slow_statement(mut self, threshold: Option<Duration>) -> Self {
+    /// Reports statements that run for `threshold` or longer on the
+    /// connections it opens as slow; `None` reports none as slow. A pool
+    /// whose [`PoolConfig::slow_statement`] is set uses that instead. It has
+    /// effect only with a feature that reports statements (`tracing`).
+    pub fn slow_statement(mut self, threshold: Option<Duration>) -> Self {
         self.slow = Slow::from(threshold);
+
         self
+    }
+
+    /// Takes `config`'s slow-statement threshold, if it sets one.
+    fn configured(self, config: &PoolConfig) -> Self {
+        match config.slow_statement {
+            Some(threshold) => self.slow_statement(Some(threshold)),
+            None => self,
+        }
     }
 
     /// The database it connects to.
@@ -209,7 +221,7 @@ impl SqlitePool {
     /// [`SqliteTarget::Memory`] the pool keeps exactly one connection open
     /// and never recycles it, whatever `config` says.
     pub fn new(manager: SqliteManager, config: &PoolConfig) -> Result<Self, SqliteError> {
-        let manager = manager.slow_statement(config.slow_statement);
+        let manager = manager.configured(config);
         let builder = glue::builder(config);
         let builder = match manager.target {
             SqliteTarget::Memory => builder
@@ -238,9 +250,7 @@ impl Connect for SqlitePool {
     }
 
     fn connect_one(config: &DbConfig) -> Result<SqliteExecutor, ConnectError> {
-        let manager = manager(config)?.slow_statement(config.pool.slow_statement);
-
-        r2d2::ManageConnection::connect(&manager)
+        r2d2::ManageConnection::connect(&manager(config)?)
             .map_err(|e| ConnectError::Connect(DatabaseError::new(e)))
     }
 }
@@ -249,7 +259,7 @@ impl Connect for SqlitePool {
 fn manager(config: &DbConfig) -> Result<SqliteManager, ConnectError> {
     let target = SqliteTarget::parse(&config.url).map_err(ConnectError::invalid_url)?;
 
-    Ok(SqliteManager::with_options(target, config.driver.sqlite()?))
+    Ok(SqliteManager::with_options(target, config.driver.sqlite()?).configured(&config.pool))
 }
 
 /// Whether a migration run left state on `conn`, so the pool must discard it
