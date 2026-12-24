@@ -3,6 +3,8 @@
 
 mod common;
 
+use std::time::Duration;
+
 use common::Server;
 use rupa::asynchronous::Blocking;
 use rupa::sync::TxConnection;
@@ -67,6 +69,8 @@ fn conformance() {
         |e| matches!(e, MySqlError::Db(mysql::Error::MySqlError(e)) if e.code == ER_LOCK_DEADLOCK),
     );
 
+    observed(&server, &mut h);
+
     let config = DbConfig::new(url).max_connections(3).driver(
         MySqlOptions::default()
             .statement_cache_size(Some(64))
@@ -74,6 +78,24 @@ fn conformance() {
     );
     let db = pollster::block_on(Registry::new().with(MySqlDriver).connect(&config)).expect("pool");
     pollster::block_on(rupa_conformance::run_database(&db, MYSQL_DDL));
+}
+
+/// What the executor reports, and nothing of a migration run on a database of
+/// its own.
+fn observed(server: &Server, h: &mut My) {
+    pollster::block_on(h.reset());
+    let slow = server
+        .connect()
+        .with_slow_statement(Duration::from_nanos(1));
+    rupa_conformance::run_observed_sync(&h.0.0, &slow);
+
+    h.0.0
+        .script("CREATE DATABASE observed_migration")
+        .expect("create a database");
+    let url = server.url.replace("/test", "/observed_migration");
+    let mut session =
+        MySqlExecutor::connect(mysql::Opts::from_url(&url).expect("url")).expect("connect");
+    rupa_conformance::run_observed_migration_sync(&mut session);
 }
 
 /// Quoted and commented semicolons and `DELIMITER` routine bodies run as

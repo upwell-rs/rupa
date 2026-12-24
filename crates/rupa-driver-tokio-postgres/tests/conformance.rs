@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::time::Duration;
+
 use common::Server;
 use rupa::Execute as _;
 use rupa::TxError;
@@ -70,6 +72,8 @@ async fn conformance() {
     h.reset().await;
     a_field_mismatch_is_a_variant_of_its_own(&h.0).await;
 
+    observed(&server, &mut h).await;
+
     let pool = PgPool::connect(&DbConfig::new(url).max_connections(1))
         .await
         .expect("pool");
@@ -88,6 +92,28 @@ async fn conformance() {
         .expect("pool");
     rupa_conformance::run_database(&db, POSTGRES_DDL).await;
     dirty_connections_are_cleaned_on_return(url).await;
+}
+
+/// What the executor reports, and nothing of a migration run on a database of
+/// its own.
+async fn observed(server: &Server, h: &mut Pg) {
+    h.reset().await;
+    let slow = PgExecutor::new(server.client().await).with_slow_statement(Duration::from_nanos(1));
+    rupa_conformance::run_observed(&h.0, &slow).await;
+
+    h.0.client()
+        .batch_execute("CREATE DATABASE observed_migration")
+        .await
+        .expect("create a database");
+    let (server_url, _) = server.url.rsplit_once('/').expect("a database name");
+    let (client, connection) = tokio_postgres::connect(
+        &format!("{server_url}/observed_migration"),
+        tokio_postgres::NoTls,
+    )
+    .await
+    .expect("connect");
+    tokio::spawn(connection);
+    rupa_conformance::run_observed_migration(&mut PgExecutor::new(client)).await;
 }
 
 /// A pooled connection whose transaction was dropped goes back dirty; the

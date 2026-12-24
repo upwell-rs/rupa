@@ -1,6 +1,8 @@
 //! The conformance suite on SQLite in memory (no Docker): on one executor,
 //! then through a pooled, type-erased `Database`.
 
+use std::time::Duration;
+
 use rupa::Execute as _;
 use rupa::asynchronous::{Transactional, TxConnection};
 use rupa::{DbConfig, DriverConfig, PoolConfig, Registry, SqliteOptions};
@@ -29,6 +31,7 @@ async fn conformance() {
     rupa_conformance::run(&mut h).await;
     rupa_conformance::run_transactions(&mut h).await;
     rupa_conformance::run_locks(&h.0, &h.0).await;
+    observed(&mut h).await;
 
     // Through a pool behind `Database`; the in-memory database gets one
     // connection, which attaches the conformance schema when opened.
@@ -44,6 +47,22 @@ async fn conformance() {
         "one in-memory database"
     );
     rupa_conformance::run_database(&rupa::Database::new(pool), SQLITE_DDL).await;
+}
+
+/// What the executor reports, and nothing of a migration run on a database of
+/// its own.
+async fn observed(h: &mut Sqlite) {
+    h.reset().await;
+    let slow = SqliteExecutor::connect("sqlite::memory:")
+        .await
+        .expect("connect")
+        .with_slow_statement(Duration::from_nanos(1));
+    rupa_conformance::run_observed(&h.0, &slow).await;
+
+    let mut session = SqliteExecutor::connect("sqlite::memory:")
+        .await
+        .expect("connect");
+    rupa_conformance::run_observed_migration(&mut session).await;
 }
 
 /// On a file, a pooled transaction cancelled while it holds the write lock

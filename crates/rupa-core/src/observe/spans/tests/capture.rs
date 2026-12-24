@@ -73,8 +73,8 @@ impl Capture {
         self.log.lock().expect("no test panics while it records")
     }
 
-    /// Runs `run` with this as the thread's subscriber.
-    pub(super) fn during<T>(&self, run: impl FnOnce() -> T) -> T {
+    /// This as a dispatcher, to make the default of a thread or a future.
+    pub(super) fn dispatch(&self) -> Dispatch {
         /// While a second dispatcher lives, `tracing` asks all of them about a
         /// callsite, not only the one of the thread that reaches it first.
         static OTHER: LazyLock<Dispatch> =
@@ -82,7 +82,12 @@ impl Capture {
 
         LazyLock::force(&OTHER);
 
-        dispatcher::with_default(&Dispatch::new(self.clone()), run)
+        Dispatch::new(self.clone())
+    }
+
+    /// Runs `run` with this as the thread's subscriber.
+    pub(super) fn during<T>(&self, run: impl FnOnce() -> T) -> T {
+        dispatcher::with_default(&self.dispatch(), run)
     }
 }
 

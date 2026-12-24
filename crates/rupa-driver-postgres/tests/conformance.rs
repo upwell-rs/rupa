@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::time::Duration;
+
 use common::Server;
 use rupa::sync::TxConnection;
 use rupa::{DbConfig, DriverConfig, PostgresOptions, Registry};
@@ -51,10 +53,29 @@ fn conformance() {
     let writers: Vec<_> = (0..4).map(|_| PgExecutor::new(server.client())).collect();
     rupa_conformance::run_concurrent_upserts(&writers, 50, |_| false);
 
+    observed(&server, &mut h);
+
     // Again through the registry: an r2d2 pool behind a type-erased `Database`.
     let config = DbConfig::new(url)
         .driver(DriverConfig::PostgresSync(PostgresOptions::default()))
         .max_connections(3);
     let db = pollster::block_on(Registry::new().with(PgDriver).connect(&config)).expect("pool");
     pollster::block_on(rupa_conformance::run_database(&db, POSTGRES_DDL));
+}
+
+/// What the executor reports, and nothing of a migration run on a database of
+/// its own.
+fn observed(server: &Server, h: &mut Pg) {
+    pollster::block_on(h.reset());
+    let slow = PgExecutor::new(server.client()).with_slow_statement(Duration::from_nanos(1));
+    rupa_conformance::run_observed_sync(&h.0.0, &slow);
+
+    h.0.0
+        .client()
+        .batch_execute("CREATE DATABASE observed_migration")
+        .expect("create a database");
+    let (server_url, _) = server.url.rsplit_once('/').expect("a database name");
+    let url = format!("{server_url}/observed_migration");
+    let client = postgres::Client::connect(&url, postgres::NoTls).expect("connect");
+    rupa_conformance::run_observed_migration_sync(&mut PgExecutor::new(client));
 }

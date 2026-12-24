@@ -1,0 +1,53 @@
+//! What a SQL driver reports through `tracing`: one observation for each
+//! statement it sends for the application and none for anything else, with no
+//! value, run-time text or database message in it. The memory backend sends no
+//! SQL, so it does not run these.
+//!
+//! The cases are written once and emitted for both modes. Each observes only
+//! the calls it captures, on the thread or future that makes them.
+
+#[cfg(feature = "migrations")]
+mod migration;
+mod reported;
+mod run;
+mod statements;
+mod streams;
+
+/// The subscriber of `rupa-core`'s own tests of its spans.
+#[path = "../../../rupa-core/src/observe/spans/tests/capture.rs"]
+mod capture;
+
+use crate::fixture::NewNote;
+
+#[cfg(feature = "migrations")]
+pub use migration::{run_observed_migration, run_observed_migration_sync};
+pub use run::{run_observed, run_observed_sync};
+
+/// Fixed text that reads no table and no row, on every database.
+const NOTHING: &str = "SELECT 1 FROM (SELECT 1) AS empty_of_rows WHERE 1 = 0";
+
+/// A note titled `title`.
+fn note(title: &str) -> NewNote {
+    NewNote {
+        title: title.to_owned(),
+        pinned: false,
+    }
+}
+
+/// Runs a block with `$capture` as the thread's subscriber.
+macro_rules! captured_sync {
+    ($capture:ident, $body:block) => {
+        $capture.during(|| $body)
+    };
+}
+
+/// Runs a block of a future with `$capture` as its subscriber, on whichever
+/// thread polls it.
+macro_rules! captured_async {
+    ($capture:ident, $body:block) => {
+        tracing::instrument::WithSubscriber::with_subscriber(async { $body }, $capture.dispatch())
+            .await
+    };
+}
+
+use {captured_async, captured_sync};

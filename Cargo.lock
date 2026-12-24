@@ -2849,6 +2849,7 @@ dependencies = [
  "rupa-migrate",
  "serde",
  "serde_json",
+ "tracing",
 ]
 
 [[package]]

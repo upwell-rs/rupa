@@ -22,10 +22,10 @@ use rupa::prelude::*;
 use crate::fixture::Note;
 
 mod cases;
-mod iterate;
+pub(crate) mod iterate;
 pub mod loaded;
 pub mod opened;
-mod poll;
+pub(crate) mod poll;
 pub mod run_time_text;
 mod shared;
 pub mod single;

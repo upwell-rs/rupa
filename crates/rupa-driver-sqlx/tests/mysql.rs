@@ -3,6 +3,8 @@
 
 mod common;
 
+use std::time::Duration;
+
 use common::MySqlServer;
 use rupa::asynchronous::{Transactional, TxConnection};
 use rupa::prelude::*;
@@ -64,6 +66,7 @@ async fn conformance() {
     rupa_conformance::cancelled_tx_control(async || server.connect().await).await;
     h.reset().await;
     rupa_conformance::concurrent_owed_rollback(&h.0).await;
+    observed(&server, &mut h).await;
     scripts_split_like_the_mysql_client(&h.0).await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
     unchanged_rows_count_as_found(&h.0).await;
@@ -111,6 +114,26 @@ async fn scripts_split_like_the_mysql_client(exec: &MySqlExecutor) {
     }
 
     check_script(exec).await;
+}
+
+/// What the executor reports, and nothing of a migration run on a database of
+/// its own.
+async fn observed(server: &MySqlServer, h: &mut My) {
+    h.reset().await;
+    let slow = server
+        .connect()
+        .await
+        .with_slow_statement(Duration::from_nanos(1));
+    rupa_conformance::run_observed(&h.0, &slow).await;
+
+    h.0.script("CREATE DATABASE observed_migration")
+        .await
+        .expect("create a database");
+    let (server_url, _) = server.url.rsplit_once('/').expect("a database name");
+    let mut session = MySqlExecutor::connect(&format!("{server_url}/observed_migration"))
+        .await
+        .expect("connect");
+    rupa_conformance::run_observed_migration(&mut session).await;
 }
 
 async fn dropped_tx_marks_the_connection_dirty(exec: &mut MySqlExecutor) {
