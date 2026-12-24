@@ -85,3 +85,70 @@ pub async fn case_write_composite_keys<E: Transactional>(e: &E) {
     assert_eq!(load(e, 1).await, first);
     assert_eq!(load(e, 2).await, second);
 }
+
+/// A line whose save adds and deletes its marks.
+#[derive(Debug, Clone, PartialEq, rupa::Model)]
+#[model(entity = CartLine, insert(parent = cart_id), update)]
+pub struct RemarkedLine {
+    #[id]
+    id: Option<i64>,
+    sku: String,
+    qty: i32,
+    #[loaded(insert, delete, order_by = id asc)]
+    marks: Vec<MarkEdit>,
+}
+
+/// A cart whose save changes its lines, and adds and deletes their marks.
+#[derive(Debug, Clone, PartialEq, rupa::Model)]
+#[model(entity = Cart, insert, update)]
+pub struct RemarkedCart {
+    #[id]
+    id: Option<i64>,
+    note: String,
+    #[loaded(update, order_by = id asc)]
+    lines: Vec<RemarkedLine>,
+}
+
+/// A cart whose save adds and deletes its lines.
+#[derive(Debug, Clone, PartialEq, rupa::Model)]
+#[model(entity = Cart, insert, update)]
+pub struct AdoptingCart {
+    #[id]
+    id: Option<i64>,
+    note: String,
+    #[loaded(insert, delete, order_by = id asc)]
+    lines: Vec<LineEdit>,
+}
+
+/// With `insert` and without `update`, a listed row whose key the database
+/// generated must be its parent's. One moved from another parent is
+/// `NotFound`, and nothing is deleted, not even under the parent it left.
+pub async fn case_write_a_moved_row_is_refused<E: Transactional>(e: &E) {
+    let first = stored(e, new_cart("welcome")).await;
+    let second = stored(e, new_cart("other")).await;
+    let before = tables(e).await;
+    let mut remarked = select::<RemarkedCart>()
+        .filter(|_| Cart::ID.eq(1))
+        .one()
+        .execute(e)
+        .await
+        .expect("the cart");
+    let mark = remarked.lines[0].marks.remove(0);
+
+    remarked.lines[1].marks.push(mark);
+
+    let written = update::<Cart>().one(&remarked).execute(e).await;
+
+    assert_not_found(written);
+    assert_eq!(tables(e).await, before);
+
+    let adopting = AdoptingCart {
+        id: second.id,
+        note: "changed".into(),
+        lines: vec![second.lines[1].clone(), first.lines[0].clone()],
+    };
+    let written = update::<Cart>().one(&adopting).execute(e).await;
+
+    assert_not_found(written);
+    assert_eq!(tables(e).await, before);
+}
