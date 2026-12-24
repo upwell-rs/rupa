@@ -10,7 +10,8 @@ mod flat;
 
 use proc_macro2::{Span, TokenStream};
 use quote::{ToTokens, quote, quote_spanned};
-use syn::{Ident, LitInt, Path};
+use syn::spanned::Spanned;
+use syn::{Ident, LitInt};
 
 use super::parse::{FieldKind, ModelField, ReadModel, WriteOption};
 
@@ -43,6 +44,10 @@ impl ReadModel {
             .collect();
         let mut code = self.id_check(&fields);
 
+        if self.writes.iter().next().is_some() {
+            code.extend(self.foreign_check());
+        }
+
         for (option, span) in self.writes.iter() {
             self.writes_rows(option, span)?;
             written_once(&fields)?;
@@ -69,26 +74,50 @@ impl ReadModel {
     }
 
     /// The column of the base that `kind` reads. `#[from(Base::column)]`
-    /// names one too: the base is source `0`, and without a `source` the
-    /// path matches one table only.
+    /// names one too, with the base spelled as in `entity = Base`; another
+    /// spelling is left to [`foreign_check`](Self::foreign_check).
     fn base_column<'k>(&self, kind: &'k FieldKind) -> Option<&'k Ident> {
-        let is_base = |table: &Path, source: &Option<LitInt>| {
-            let first = source
-                .as_ref()
-                .is_none_or(|n| n.base10_parse::<u16>().is_ok_and(|n| n == 0));
-
-            first && table.to_token_stream().to_string() == self.base.to_token_stream().to_string()
-        };
-
         match kind {
             FieldKind::Base { column } => Some(column),
             FieldKind::From {
                 table,
                 column,
                 source,
-            } => is_base(table, source).then_some(column),
+            } => (may_be_base(source.as_ref())
+                && table.to_token_stream().to_string() == self.base.to_token_stream().to_string())
+            .then_some(column),
             FieldKind::Join { .. } | FieldKind::Aggregate { .. } | FieldKind::Loaded(_) => None,
         }
+    }
+
+    /// The const checks, each reported at the table's path, that the
+    /// `#[from(Table::column)]` fields a write leaves out belong to joined
+    /// tables. Only the compiler can tell that an alias or a longer path is
+    /// the base, whose columns are all written.
+    fn foreign_check(&self) -> TokenStream {
+        self.fields
+            .iter()
+            .filter(|field| self.base_column(&field.kind).is_none())
+            .filter_map(|field| match &field.kind {
+                FieldKind::From {
+                    table,
+                    column,
+                    source,
+                } if may_be_base(source.as_ref()) => Some((field, table, column, source)),
+                _ => None,
+            })
+            .map(|(field, table, column, source)| {
+                let found = self.source_of(table, source.as_ref(), &self.admits(field));
+                let message = format!(
+                    "`{column}` is a column of the model's own table, named through another path \
+                     than `entity`'s: write `#[from({column})]`, so that it is written too"
+                );
+
+                quote_spanned! {table.span()=>
+                    const _: () = ::core::assert!(#found != 0, #message);
+                }
+            })
+            .collect()
     }
 
     /// Refuses `option` on a model whose rows are groups of the base's.
@@ -168,6 +197,12 @@ impl ReadModel {
             };
         }
     }
+}
+
+/// Whether a `#[from(Table::column)]` with this `source = N` can read the
+/// base, source `0`. Without one the table is a source only once.
+fn may_be_base(source: Option<&LitInt>) -> bool {
+    source.is_none_or(|n| n.base10_parse::<u16>().is_ok_and(|n| n == 0))
 }
 
 /// Refuses two fields of one column: a statement names a column once, and

@@ -72,6 +72,33 @@ struct NewCountry {
     name: String,
 }
 
+/// `Country`, under another name.
+type Land = Country;
+
+/// A line read with the line its order id names, a self join, and with a
+/// country found through an alias of its type: columns that are only read.
+#[derive(Model)]
+#[model(
+    entity = Line,
+    left_join = Line as twin on twin::id == order_id,
+    inner_join = Country on Country::code == sku,
+    insert,
+    update
+)]
+struct JoinedLine<S> {
+    #[id]
+    id: Option<i64>,
+    #[from(Line::order_id, source = 0)]
+    order: i64,
+    sku: S,
+    #[from(Line::sku, source = 1)]
+    _twin_sku: Option<String>,
+    #[from(twin::order_id)]
+    _twin_order: Option<i64>,
+    #[from(Land::name)]
+    _land: String,
+}
+
 /// Whether `T` is an insert shape of `E`: the inherent constant when it is,
 /// and otherwise that of [`NoShape`].
 struct Inserts<T, E>(std::marker::PhantomData<(T, E)>);
@@ -186,4 +213,24 @@ fn a_model_written_under_a_parent_is_no_insert_shape() {
     const { assert!(Inserts::<LineEdit, Line>::ANSWER) };
     const { assert!(!Inserts::<ChildLine, Line>::ANSWER) };
     const { assert!(!Inserts::<ReadLine, Line>::ANSWER) };
+}
+
+#[test]
+fn columns_of_joined_tables_are_only_read() {
+    let line = JoinedLine {
+        id: None,
+        order: 3,
+        sku: String::from("bolt"),
+        _twin_sku: Some("nut".into()),
+        _twin_order: Some(4),
+        _land: "Sweden".into(),
+    };
+
+    let values = Insertable::<Line>::insert_values(&line).map(ValueRef::into_value);
+
+    let inserted = <JoinedLine<String> as Insertable<Line>>::INSERT_COLUMNS;
+    let set = <JoinedLine<String> as Updatable<Line>>::SET_COLUMNS;
+    assert_eq!(inserted, ["order_id", "stock_unit"]);
+    assert_eq!(set, ["order_id", "stock_unit"]);
+    assert_eq!(values.collect::<Vec<_>>(), [Value::I64(3), text("bolt")]);
 }
