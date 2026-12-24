@@ -29,14 +29,17 @@ pub(super) const fn default(ty: ColumnType, dialect: DialectId) -> Option<&'stat
     })
 }
 
-/// Whether `sql` is the raw current time of a `ty` column, which SQLite
-/// writes as `2026-12-24 10:33:45` or `10:33:45`: valid text that decodes, but
-/// that no bound value compares with. Case, spaces and parentheses around it
-/// make no difference.
+/// Whether `sql` is a current time keyword whose text doesn't fit a `ty`
+/// column on SQLite. It writes `CURRENT_TIMESTAMP` as `2026-12-24 10:33:45`,
+/// `CURRENT_TIME` as `10:33:45` and `CURRENT_DATE` as `2026-12-24`, none of
+/// which is how a timestamp or a time is bound; only the last is how a date
+/// is. Case, spaces and parentheses around the keyword make no difference.
 pub(super) fn is_raw(ty: ColumnType, sql: &str) -> bool {
-    let word = match ty {
-        ColumnType::TimestampTz | ColumnType::Timestamp => "CURRENT_TIMESTAMP",
-        ColumnType::Time => "CURRENT_TIME",
+    let misfits: &[&str] = match ty {
+        ColumnType::TimestampTz | ColumnType::Timestamp | ColumnType::Time => {
+            &["CURRENT_TIMESTAMP", "CURRENT_TIME", "CURRENT_DATE"]
+        }
+        ColumnType::Date => &["CURRENT_TIMESTAMP", "CURRENT_TIME"],
         _ => return false,
     };
     let mut sql = sql.trim();
@@ -45,5 +48,5 @@ pub(super) fn is_raw(ty: ColumnType, sql: &str) -> bool {
         sql = inner.trim();
     }
 
-    sql.eq_ignore_ascii_case(word)
+    misfits.iter().any(|word| sql.eq_ignore_ascii_case(word))
 }

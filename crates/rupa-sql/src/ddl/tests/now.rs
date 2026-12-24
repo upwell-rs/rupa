@@ -96,17 +96,7 @@ fn sqlite_cannot_add_a_column_that_defaults_to_now() {
     }
 }
 
-/// The raw current time of each type SQLite refuses it on.
-const RAW: [(ColumnType, &[&str]); 3] = [
-    (ColumnType::TimestampTz, &RAW_TIMESTAMP),
-    (ColumnType::Timestamp, &RAW_TIMESTAMP),
-    (
-        ColumnType::Time,
-        &["CURRENT_TIME", "current_time", " ( Current_Time ) "],
-    ),
-];
-
-const RAW_TIMESTAMP: [&str; 5] = [
+const CURRENT_TIMESTAMP: [&str; 5] = [
     "CURRENT_TIMESTAMP",
     "current_timestamp",
     "(CURRENT_TIMESTAMP)",
@@ -114,27 +104,67 @@ const RAW_TIMESTAMP: [&str; 5] = [
     "( (\tcurrent_TIMESTAMP ) )",
 ];
 
+const CURRENT_TIME: [&str; 3] = ["CURRENT_TIME", "current_time", " ( Current_Time ) "];
+
+const CURRENT_DATE: [&str; 3] = ["CURRENT_DATE", "current_date", " ( Current_Date ) "];
+
+/// The keywords of the current time whose text doesn't fit a type on SQLite.
+/// Only `CURRENT_DATE` on a date fits.
+const RAW: [(ColumnType, &[&[&str]]); 4] = [
+    (
+        ColumnType::TimestampTz,
+        &[&CURRENT_TIMESTAMP, &CURRENT_TIME, &CURRENT_DATE],
+    ),
+    (
+        ColumnType::Timestamp,
+        &[&CURRENT_TIMESTAMP, &CURRENT_TIME, &CURRENT_DATE],
+    ),
+    (ColumnType::Date, &[&CURRENT_TIMESTAMP, &CURRENT_TIME]),
+    (
+        ColumnType::Time,
+        &[&CURRENT_TIMESTAMP, &CURRENT_TIME, &CURRENT_DATE],
+    ),
+];
+
+/// Every spelling in [`RAW`] with its type.
+fn raw() -> impl Iterator<Item = (ColumnType, &'static str)> {
+    RAW.into_iter().flat_map(|(ty, keywords)| {
+        keywords
+            .iter()
+            .copied()
+            .flatten()
+            .map(move |sql| (ty, *sql))
+    })
+}
+
 #[test]
 fn sqlite_refuses_the_raw_current_time() {
-    for (ty, texts) in RAW {
-        for sql in texts {
-            let column = ColumnDef::new("c", ty).default(ColumnDefault::Sql(sql));
+    for (ty, sql) in raw() {
+        let column = ColumnDef::new("c", ty).default(ColumnDefault::Sql(sql));
 
-            for op in [created(column.clone()), added(column.nullable())] {
-                let [postgres, mysql, sqlite] = all(&op);
+        for op in [created(column.clone()), added(column.nullable())] {
+            let [postgres, mysql, sqlite] = all(&op);
 
-                assert!(postgres.is_ok() && mysql.is_ok(), "{ty:?}: {sql:?}");
-                assert_eq!(
-                    schema_error(sqlite),
-                    SchemaError::RawNowDefault {
-                        column: "c",
-                        sql,
-                        dialect: DialectId::Sqlite,
-                    },
-                    "{ty:?}"
-                );
-            }
+            assert!(postgres.is_ok() && mysql.is_ok(), "{ty:?}: {sql:?}");
+            assert_eq!(
+                schema_error(sqlite),
+                SchemaError::RawNowDefault {
+                    column: "c",
+                    sql,
+                    dialect: DialectId::Sqlite,
+                },
+                "{ty:?}"
+            );
         }
+    }
+}
+
+#[test]
+fn sqlite_takes_the_raw_current_date_on_a_date() {
+    for sql in CURRENT_DATE {
+        ok(&created(
+            ColumnDef::new("c", ColumnType::Date).default(ColumnDefault::Sql(sql)),
+        ));
     }
 }
 
@@ -154,7 +184,6 @@ fn the_refusal_names_the_column_and_both_ways_out() {
 fn sqlite_takes_other_sql_around_the_current_time() {
     let taken = [
         (ColumnType::Text, "CURRENT_TIMESTAMP"),
-        (ColumnType::Date, "CURRENT_DATE"),
         (ColumnType::TimestampTz, "CURRENT_TIMESTAMP || 'Z'"),
         (ColumnType::TimestampTz, "datetime(CURRENT_TIMESTAMP)"),
         (ColumnType::Timestamp, "'CURRENT_TIMESTAMP'"),
@@ -172,19 +201,17 @@ fn sqlite_takes_other_sql_around_the_current_time() {
 
 #[test]
 fn verbatim_is_the_same_sql_and_never_refused() {
-    for (ty, texts) in RAW {
-        for sql in texts {
-            let of = |default| created(ColumnDef::new("c", ty).default(default));
-            let verbatim = ok(&of(ColumnDefault::Verbatim(sql)));
-            let [postgres, mysql, _] = all(&of(ColumnDefault::Sql(sql)));
+    for (ty, sql) in raw() {
+        let of = |default| created(ColumnDef::new("c", ty).default(default));
+        let verbatim = ok(&of(ColumnDefault::Verbatim(sql)));
+        let [postgres, mysql, _] = all(&of(ColumnDefault::Sql(sql)));
 
-            assert_eq!(verbatim[0], postgres.expect("PostgreSQL takes it"));
-            assert_eq!(verbatim[1], mysql.expect("MySQL takes it"));
-            assert!(
-                verbatim[2].ends_with(&format!(" TEXT NOT NULL DEFAULT ({sql}))")),
-                "{}",
-                verbatim[2]
-            );
-        }
+        assert_eq!(verbatim[0], postgres.expect("PostgreSQL takes it"));
+        assert_eq!(verbatim[1], mysql.expect("MySQL takes it"));
+        assert!(
+            verbatim[2].ends_with(&format!(" TEXT NOT NULL DEFAULT ({sql}))")),
+            "{}",
+            verbatim[2]
+        );
     }
 }

@@ -471,11 +471,17 @@ Two servers limit how you add columns:
 
 ### The raw current time on SQLite
 
-SQLite refuses `ColumnDefault::Sql("CURRENT_TIMESTAMP")` on a `DateTime<Utc>`
-or `NaiveDateTime` column, and `"CURRENT_TIME"` on a `NaiveTime`
-(`SchemaError::RawNowDefault`), before anything is sent. `CURRENT_DATE` is
-fine, and so is every other expression. PostgreSQL and MySQL take both. SQL
-that you write yourself (`.sql(..)`, `sql ".."`, `.sql` files) isn't checked.
+SQLite refuses a `ColumnDefault::Sql` of `"CURRENT_TIMESTAMP"`,
+`"CURRENT_TIME"` or `"CURRENT_DATE"` on a `DateTime<Utc>`, `NaiveDateTime` or
+`NaiveTime` column, and of the first two on a `NaiveDate`
+(`SchemaError::RawNowDefault`), before anything is sent. Only `CURRENT_DATE` on
+a `NaiveDate` stores what rupa binds. PostgreSQL and MySQL take all three.
+
+Other expressions aren't checked. `datetime('now')` stores the same
+`2026-12-24 10:33:45` text as `CURRENT_TIMESTAMP`, and `time('now')` the same
+`10:33:45` as `CURRENT_TIME`: use [`now`](#the-current-time-as-a-default)
+instead. SQL that you write yourself (`.sql(..)`, `sql ".."`, `.sql` files)
+isn't checked either.
 
 > **Upgrading.** `ColumnDefault` has the variants `Now` and `Verbatim`; an
 > exhaustive match over it needs an arm for each. A catalog for SQLite with
