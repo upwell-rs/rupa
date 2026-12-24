@@ -327,7 +327,7 @@ fn an_apply_report_shows_the_snapshot_its_coverage_and_the_actual_order() {
         snapshot: Some(version("1")),
         covered: vec![version("1")],
         applied: vec![version("2")],
-        late: Vec::new(),
+        ..ApplyReport::default()
     };
     let late = ApplyReport {
         applied: vec![version("2"), version("1")],

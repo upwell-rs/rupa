@@ -1,11 +1,13 @@
 use rupa_core::DialectId;
 
 use super::{Blocker, Status};
+use crate::warning::{self, Warning};
 use crate::{ApplyOptions, Catalog, CatalogEntry, Init, Plan, ValidationError, Version};
 
 /// What apply would do on a target: its status and the exact steps it
 /// would run, if nothing blocks it.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ApplyPlan<'c> {
     /// The target's status; apply runs `steps` only when its blockers are
     /// empty. Late blockers the options permit are moved to `late`.
@@ -20,6 +22,9 @@ pub struct ApplyPlan<'c> {
     /// The pending versions below an installed version that the options
     /// permit; apply runs them with the other steps and reports them late.
     pub late: Vec<Version>,
+    /// What the planned steps would do differently than written, in step
+    /// order. An imperative body's are known only once it runs.
+    pub warnings: Vec<Warning>,
 }
 
 /// What an apply runs, in order.
@@ -46,7 +51,8 @@ pub struct Step<'c> {
 #[non_exhaustive]
 pub enum Execution {
     /// A planned body: one script per plan operation, exactly as apply sends
-    /// them for the session's dialect.
+    /// them for the session's dialect. An operation that sends nothing there,
+    /// a composite type's step without composite types, has an empty one.
     Static(Vec<String>),
     /// An imperative Rust body, opaque until it runs.
     Opaque,
@@ -93,16 +99,23 @@ impl<M> Catalog<'_, M> {
 
                 Ok(Step { entry, execution })
             })
-            .collect::<Result<_, ValidationError>>()?;
+            .collect::<Result<Vec<_>, ValidationError>>()?;
         let covered = snapshot
             .map(|snapshot| snapshot.covered().collect())
             .unwrap_or_default();
+        let warnings = steps
+            .iter()
+            .flat_map(|step| {
+                warning::of_plan(step.entry.version, step.entry.plan.as_ref(), dialect)
+            })
+            .collect();
 
         Ok(ApplyPlan {
             status,
             steps,
             covered,
             late,
+            warnings,
         })
     }
 

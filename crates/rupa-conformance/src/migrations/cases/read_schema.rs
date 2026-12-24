@@ -1,8 +1,8 @@
-use rupa::migrate::{DatabaseSchema, Engine, ReadError, StateError, VersionScheme};
+use rupa::migrate::{DatabaseSchema, ReadError, StateError, VersionScheme};
 use rupa::{DialectId, Execute as _, raw};
 
 use super::support::{
-    CATALOG_PROBE, assert_no_planted_operator_ran, dialect, plant_operators, script,
+    CATALOG_PROBE, assert_no_planted_operator_ran, dialect, engine, plant_operators, script,
 };
 use super::{Harness, Session, catalog};
 use crate::migrations::fixture::read;
@@ -19,13 +19,7 @@ fn read<H: Harness>(h: &H) -> DatabaseSchema {
 }
 
 pub(super) fn case_an_empty_database_has_an_empty_schema<H: Harness>(h: &mut H) {
-    let engine = match dialect(h) {
-        DialectId::Postgres => Engine::Postgres,
-        DialectId::MySql => Engine::MySql,
-        _ => Engine::Sqlite,
-    };
-
-    assert_eq!(read(h), DatabaseSchema::new(engine));
+    assert_eq!(read(h), DatabaseSchema::new(engine(h)));
 }
 
 pub(super) fn case_everything_a_database_declares_is_read<H: Harness>(h: &mut H) {

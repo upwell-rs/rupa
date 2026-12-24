@@ -30,6 +30,7 @@ mod literals;
 mod predicates;
 mod scalar_calls;
 mod tables;
+mod type_steps;
 
 const NOTES: TableRef = TableRef::with_schema("app", "notes");
 

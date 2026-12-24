@@ -14,6 +14,7 @@ mod kinds;
 mod op;
 mod record;
 mod table;
+mod types;
 mod value;
 
 pub(super) use record::Encoder;

@@ -705,11 +705,13 @@ search path finds the type. Enums work wherever a scalar does: as an id, in
 filters and `in_`, in `set` and upserts, as a selected column, and as
 arguments of repository methods.
 
-- **A plan does not create the PostgreSQL type yet.** Create it before the
-  table with a native step, in the order the variants have:
+- **`create_type` creates the PostgreSQL type** before the table, with the
+  labels in the order the variants have: `.create_type(OrderStatus::TYPE)`.
+  MySQL and SQLite have no enum types yet, so a plan that also runs there
+  creates the type with a native step for PostgreSQL instead:
   `.native(Engine::Postgres, "CREATE TYPE sales.order_status AS ENUM ('new', 'in-progress', 'on hold')")`.
-  A type created outside the plans makes the target unmanaged until it is
-  adopted.
+  [Types](#types) has every step. A type created outside the plans makes the
+  target unmanaged until it is adopted.
 - **A label the Rust enum lacks** fails to decode with
   `DecodeReason::UnknownLabel`, which holds the label and the enum's name. Give
   the application a variant before anything writes its label.
@@ -789,8 +791,11 @@ a domain's column type and another composite too. A composite works as an
 id, in `eq`, `ne`, `in_`, `not_in`, `is_null` and `set`, as a
 selected column, and as an argument of a repository method.
 
-- **A plan does not create the type yet.** Create it before the table with a
-  native step: `.native(Engine::Postgres, "CREATE TYPE sales.address AS (street text, \"zip code\" text, status sales.order_status)")`.
+- **`create_type` creates the type** before the table:
+  `.create_type(Address::TYPE)` runs
+  `CREATE TYPE "sales"."address" AS ("street" TEXT, "zip code" TEXT, "status" "sales"."order_status")`.
+  On MySQL and SQLite it runs nothing and warns; [Types](#types) has every
+  step.
 - **The fields must be the database's, in its order.** A type with a field
   more, one fewer or two swapped is a typed `FieldMismatch` that names both
   lists: in `RowError::Fields` when a row is read, and in the driver
@@ -1302,6 +1307,82 @@ without comments keep their checksums. Changing a comment changes the
 checksum of a planned migration that applied it, like any other change to the
 plan.
 
+### Types
+
+A plan creates, changes, renames and drops enum and composite types with
+`create_type`, `alter_type`, `rename_type` and `drop_type`. `create_type` takes
+the `CustomType` a derive declares (`OrderStatus::TYPE`, `Address::TYPE`) or
+one you write; the others name the type with a `TypeRef`, and `alter_type`
+makes one `TypeChange`:
+
+```rust,ignore
+use rupa::migrate::schema::{ColumnType, TypeChange, TypeKind, TypeRef, ValuePosition};
+
+const STATUS: TypeRef = TypeRef::named("order_status").in_schema("sales");
+const ADDRESS: TypeRef = TypeRef::named("address").in_schema("sales");
+
+Plan::new()
+    .create_type(OrderStatus::TYPE)
+    .create_type(Address::TYPE)
+    .alter_type(STATUS, TypeChange::AddValue { value: "paid", position: ValuePosition::Before("new") })
+    .alter_type(STATUS, TypeChange::RenameValue { from: "on hold", to: "held" })
+    .alter_type(ADDRESS, TypeChange::AddAttribute { name: "city", ty: ColumnType::Text })
+    .alter_type(ADDRESS, TypeChange::RenameAttribute { from: "zip code", to: "postcode" })
+    .alter_type(ADDRESS, TypeChange::DropAttribute { name: "city" })
+    .rename_type(ADDRESS, TypeKind::Composite, "shipping_address")
+    .drop_type(STATUS, TypeKind::Enum)
+```
+
+On PostgreSQL each is one statement: `CREATE TYPE .. AS ENUM (..)` or
+`AS (..)`, `ALTER TYPE .. ADD VALUE`, `RENAME VALUE`, `ADD ATTRIBUTE`,
+`RENAME ATTRIBUTE`, `DROP ATTRIBUTE`, `ALTER ATTRIBUTE .. TYPE`, `RENAME TO`
+and `DROP TYPE`. None adds `CASCADE`. PostgreSQL limits what can change:
+
+| Step | PostgreSQL |
+|---|---|
+| `AddValue` | works, but the label can't be used until the transaction commits |
+| `RenameValue`, `rename_type` | works |
+| `AddAttribute`, `RenameAttribute`, `DropAttribute` | works while columns use the type |
+| `AlterAttribute` (a field's new type) | refused while a column uses the type |
+| Removing a label | not possible, so there is no such step |
+| `drop_type` | refused while anything uses it |
+
+A refused step fails its migration like any other statement. Replacing an
+enum, such as to remove a label, is done with `sql` steps. A label is a
+checked literal: one with a NUL, or longer than PostgreSQL's 63 bytes, is
+refused at preflight with `SchemaError::TypeLabel`.
+
+**MySQL and SQLite have no composite types.** A composite's step renders and
+runs nothing there (its script in a plan is empty) and gives a
+`Warning::NoCompositeTypes` that names the migration, the dialect and the
+type: in `ApplyReport::warnings` and `RevertReport::warnings`, in the
+`warnings` of `ApplyPlan` and `RevertPlan`, from `Catalog::warnings(engine)`
+over every up and down plan, and in the CLI's `validate`, `plan`, `apply`,
+`revert-plan` and `revert`. A column of a composite is still refused at
+preflight, before the target is acquired, with `SchemaError::UnsupportedType`.
+A step that names no kind, like `drop_type`, says which it is with
+`TypeKind`, so the engines without types know whether to skip it.
+
+**Enum steps are refused on MySQL and SQLite** with
+`SchemaError::EnumTypeStep` at preflight, until a later release makes them
+change the columns that use the enum there. Arrays and sets are column
+types, not types of their own, and `create_type` refuses them with
+`SchemaError::UncreatableType`, whose `Uncreatable` says which, as it does
+an enum without a PostgreSQL `name`.
+
+Every part of a type step is in the checksum: the type, its schema, its kind,
+each label and field, and where a new label goes. Plans without type steps keep
+their checksums.
+
+> **Upgrading matches.** `SchemaOp` has four new variants, `CreateType`,
+> `AlterType`, `RenameType` and `DropType`; it is exhaustive on purpose, so a
+> `match` that lists every variant needs arms for them. `ApplyReport`,
+> `RevertReport`, `ApplyPlan` and `RevertPlan` gained a `warnings` field and
+> are now `#[non_exhaustive]`: rupa builds them, and code of your own reads
+> their fields. The commands' `Report` and its new struct variant
+> `Validated { engine, warnings }` are `#[non_exhaustive]` too. `SchemaError`
+> has new variants; it is `#[non_exhaustive]`.
+
 ### Extending column types
 
 A column type beyond the built-in ones is a Rust value type implementing
@@ -1798,7 +1879,10 @@ Status entries carry their `source` file too, and `body_checksummed`, which is
 shows `[0005_backfill.rs; code not checksummed]`). A status, and the `status` of
 a plan or revert plan, names the target's `dialect` (`postgresql`, `mysql` or
 `sqlite`): the dialect whose checksums it compared and whose scripts it
-rendered. Version 1 only ever gains fields.
+rendered. A top-level `warnings` array lists what ran nothing, each with a
+`kind` (`no-composite-types`), the `version`, the `dialect`, the `type` as
+`schema` and `name`, and a readable `message`; human output prints each as a
+`warning:` line. Version 1 only ever gains fields.
 
 | exit | status | meaning |
 |---|---|---|

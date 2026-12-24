@@ -37,6 +37,7 @@ mod status;
 pub mod sync;
 mod target;
 mod version;
+mod warning;
 
 pub use adoption::{AdoptReport, Adoption, AdoptionError};
 pub use catalog::{
@@ -72,6 +73,7 @@ pub use status::{
 };
 pub use target::{Engine, Target};
 pub use version::{Version, VersionError, VersionScheme};
+pub use warning::Warning;
 
 /// The mode's method traits, anonymously, when exactly one mode is enabled:
 /// `catalog.apply(connection)` and session calls then need no import.

@@ -187,4 +187,26 @@ pub enum LabelRefusal {
     /// a set can't hold one.
     #[error("a label of a MySQL set cannot hold a comma")]
     Comma,
+    /// PostgreSQL keeps at most 63 bytes of a label.
+    #[error("PostgreSQL keeps at most 63 bytes of a label")]
+    TooLong,
+}
+
+/// What `create_type` was given that no step can create as a type of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[must_use]
+#[non_exhaustive]
+pub enum Uncreatable {
+    /// An array, which is a column type over its element's type.
+    #[error("an array")]
+    Array,
+    /// A set, which is a column type over its enum.
+    #[error("a set")]
+    Set,
+    /// An enum without a PostgreSQL `name`, whose columns hold its labels.
+    #[error("an enum without a PostgreSQL name")]
+    UnnamedEnum,
+    /// A kind of type this version of rupa-sql does not know.
+    #[error("a type this version of rupa-sql does not know")]
+    Unknown,
 }

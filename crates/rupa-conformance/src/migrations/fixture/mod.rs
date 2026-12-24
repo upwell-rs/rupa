@@ -21,6 +21,7 @@ mod members;
 pub mod read;
 mod schema;
 mod scripts;
+mod types;
 
 pub use bounded::{
     Credential, add_credential_tag, create_credentials, create_stock, rename_credential_tag,
@@ -74,6 +75,13 @@ pub use schema::{
 pub use scripts::{
     Body, Code, Plans, Sql, Undeclared, UndonePlans, body, code, reversible, snapshot, sql,
     with_policy,
+};
+
+pub use types::{
+    ADDRESS, Address, PARCEL_STATE, Parcel, ParcelState, add_and_use_a_label, change_address,
+    change_parcel_state, create_address, create_address_and_parcels, create_parcel_state,
+    create_parcels, drop_a_used_type, drop_address, drop_parcels, rename_address, rename_place,
+    restore_street, retype_a_used_field,
 };
 
 /// Declares a fixture's metadata with its own source as the artifact closure.

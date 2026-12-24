@@ -1,6 +1,6 @@
 use rupa::migrate::{
-    ApplyOptions, Blocker, Error, Init, Order, Planned, Policy, RunError, ValidationError, Version,
-    VersionScheme,
+    ApplyOptions, Blocker, Engine, Error, Init, Order, Planned, Policy, RunError, ValidationError,
+    Version, VersionScheme,
 };
 use rupa::sql::{RenderError, SchemaError};
 use rupa::{Dialect, DialectId, Execute as _, VarChar, insert};
@@ -150,6 +150,15 @@ pub(super) fn planned<H: Harness>(version: &'static str) -> &'static rupa::migra
 /// The dialect the harness's sessions speak.
 pub(super) fn dialect<H: Harness>(h: &H) -> DialectId {
     h.connect().dialect().id()
+}
+
+/// The engine the harness's sessions run on.
+pub(super) fn engine<H: Harness>(h: &H) -> Engine {
+    match dialect(h) {
+        DialectId::Postgres => Engine::Postgres,
+        DialectId::MySql => Engine::MySql,
+        _ => Engine::Sqlite,
+    }
 }
 
 /// Whether a run found the target owned by another runner.

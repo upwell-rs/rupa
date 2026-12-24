@@ -98,6 +98,9 @@ mod schema;
 mod snapshots;
 #[path = "cases/timeouts.rs"]
 mod timeouts;
+/// Steps that create, change, rename and drop types.
+#[path = "cases/types.rs"]
+mod types;
 
 /// Runs `command` through the operator commands, connecting to `h`.
 fn operate<'c, H: Harness, M: Migration<H::Session>>(

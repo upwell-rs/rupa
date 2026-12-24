@@ -4,7 +4,7 @@ use super::{CreateError, Created, Exit, Redactor, human, json};
 use crate::{
     AdoptReport, ApplyPlan, ApplyReport, Blocker, Catalog, Engine, Error, MigrationInfo,
     RecoveryAction, RevertPlan, RevertReport, RunError, Status, ValidationError, Version,
-    VersionScheme,
+    VersionScheme, Warning,
 };
 
 /// How an outcome is rendered.
@@ -19,11 +19,19 @@ pub enum Format {
 
 /// What a command found or did.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Report<'c> {
     /// `create` wrote these files.
     Created(Created),
     /// The catalog passes `validate` for the engine, or for every engine.
-    Validated(Option<Engine>),
+    #[non_exhaustive]
+    Validated {
+        /// The engine, or `None` for every engine.
+        engine: Option<Engine>,
+        /// What the catalog does on those engines differently than written,
+        /// engine by engine.
+        warnings: Vec<Warning>,
+    },
     /// `status` read the target.
     Status(Status<'c>),
     /// What an apply would run.
@@ -190,6 +198,19 @@ impl<'c> Outcome<'c> {
         redactor.redact(&text)
     }
 
+    /// The warnings of the command's report: what the catalog, the plan or
+    /// the run does differently than written.
+    pub fn warnings(&self) -> &[Warning] {
+        match &self.report {
+            Some(Report::Validated { warnings, .. }) => warnings,
+            Some(Report::Plan(plan)) => &plan.warnings,
+            Some(Report::RevertPlan(plan)) => &plan.warnings,
+            Some(Report::Applied(report)) => &report.warnings,
+            Some(Report::Reverted(report)) => &report.warnings,
+            _ => &[],
+        }
+    }
+
     pub(super) fn report(mut self, report: Report<'c>) -> Self {
         self.report = Some(report);
 
@@ -224,9 +245,10 @@ impl<'c> Outcome<'c> {
         catalog: &Catalog<'_, M>,
         engine: Option<Engine>,
     ) -> Self {
-        let invalid: Vec<_> = engine
+        let engines = engine
             .as_ref()
-            .map_or(Engine::ALL.as_slice(), std::slice::from_ref)
+            .map_or(Engine::ALL.as_slice(), std::slice::from_ref);
+        let invalid: Vec<_> = engines
             .iter()
             .filter_map(|engine| {
                 catalog
@@ -237,7 +259,12 @@ impl<'c> Outcome<'c> {
             .collect();
 
         if invalid.is_empty() {
-            self.report(Report::Validated(engine))
+            let warnings = engines
+                .iter()
+                .flat_map(|engine| catalog.warnings(*engine))
+                .collect();
+
+            self.report(Report::Validated { engine, warnings })
         } else {
             self.fail(Failure::invalid(&invalid))
         }

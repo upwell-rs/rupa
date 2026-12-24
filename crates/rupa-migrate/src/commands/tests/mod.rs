@@ -5,6 +5,7 @@ mod cli;
 mod create;
 mod redact;
 mod render;
+mod warnings;
 
 use std::path::PathBuf;
 

@@ -786,7 +786,7 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   nothing; a `tsvector` column fails the build, and is left out with `skip`, nullable and `NOT NULL`; on
   PostgreSQL and MySQL, rows with generated types read back equal; done when: both crates' suites and the
   branch checks pass
-- [ ] **T9 — Steps that create and change types** — tier: senior; depends on: T8;
+- [x] **T9 — Steps that create and change types** — tier: senior; depends on: T8;
   files: `crates/rupa-core/src/schema/`, `crates/rupa-sql/src/ddl/`, `crates/rupa-migrate/src/`,
   `crates/rupa/`, `crates/rupa-conformance/`, `docs/migrations.md`; senior because the operations are public
   API and part of checksums; adds the type `SchemaOp`s, their `Plan` methods and warnings; tests: each step
@@ -1180,3 +1180,19 @@ each worktree with its own target directory. Per branch: `cargo fmt --all --chec
   (also for `existing()`); an unused empty enum type therefore blocks generation, which is left for the
   deferred-findings issue. `Kept` moved to `kept.rs`, derive handling to `derives.rs`
   (`resolve.rs` 367 lines, `types.rs` about 300). Size after the round: about 1,528 code lines (rustloc).
+
+### T9 (type steps)
+
+- No `cargo::warning` from build scripts yet: build-time generation arrives in T16, which adds it there.
+- `rename_type` and `drop_type` take a `TypeKind`, as `DropConstraint` takes a `ConstraintKind`, so MySQL and
+  SQLite know whether to skip (composite) or refuse (enum) the step.
+- Composite warnings also appear on revert reports and revert plans, and `validate` warns on down plans too.
+- `Report::Validated` became a struct variant `{ engine, warnings }` (breaking, in the commit footer).
+- The T4 enum conformance fixture now creates its type with `create_type(TaskState::TYPE)`; the `Address`
+  fixture has text fields only, since an enum step is refused on MySQL and SQLite until T11.
+- A new pin covers the type-step checksum encoding; the existing pins are unchanged. Size: about 573 code lines.
+- Review fix round: a skipped composite step on MySQL and SQLite renders an empty script (no SQL comment);
+  `Execution::Static` keeps one entry per operation. `SchemaError::UncreatableType` carries a typed
+  `Uncreatable`. `Report`, `Report::Validated`, `ApplyReport`, `RevertReport`, `ApplyPlan` and `RevertPlan`
+  are `#[non_exhaustive]` (breaking, in the footer). Each mode's `Session` and command traits moved into
+  `session.rs` and `run.rs`. `SchemaOp` stays exhaustive on purpose. Size: about 615 code lines.

@@ -17,7 +17,9 @@
 //! An operation is one statement, except where PostgreSQL stores a comment:
 //! it has no comment clause, so a `COMMENT ON` statement follows the one that
 //! creates the commented table or column. SQLite stores no comments, so an
-//! operation that only changes one renders as an SQL comment there.
+//! operation that only changes one renders as an SQL comment there. Only
+//! PostgreSQL has types of one's own: elsewhere a composite type's step renders
+//! as nothing, and an enum type's is refused.
 
 mod column;
 mod comment;
@@ -29,9 +31,12 @@ mod index;
 pub(crate) mod literal;
 mod render;
 mod table;
+mod type_steps;
 mod types;
 
-pub use error::{ConstraintChange, ExprRefusal, IndexRefusal, LabelRefusal, SchemaError};
+pub use error::{
+    ConstraintChange, ExprRefusal, IndexRefusal, LabelRefusal, SchemaError, Uncreatable,
+};
 pub use render::render_schema;
 
 #[cfg(test)]

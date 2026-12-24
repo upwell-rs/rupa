@@ -39,6 +39,10 @@ pub(super) fn render(outcome: &Outcome<'_>) -> String {
         self::report(&mut out, report);
     }
 
+    for warning in outcome.warnings() {
+        line(&mut out, 0, format_args!("warning: {warning}"));
+    }
+
     if let Some(failure) = &outcome.failure {
         self::failure(&mut out, failure);
     }
@@ -65,14 +69,17 @@ fn report(out: &mut String, report: &Report<'_>) {
                 line(out, 2, format_args!("{}", path.display()));
             }
         }
-        Report::Validated(Some(engine)) => {
+        Report::Validated {
+            engine: Some(engine),
+            ..
+        } => {
             line(
                 out,
                 1,
                 format_args!("the catalog is valid for {}", engine.as_str()),
             );
         }
-        Report::Validated(None) => {
+        Report::Validated { engine: None, .. } => {
             line(
                 out,
                 1,

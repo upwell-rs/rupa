@@ -15,6 +15,7 @@ mod native;
 mod plans;
 mod scripted;
 mod snapshots;
+mod type_steps;
 mod typed_tables;
 
 use super::*;
