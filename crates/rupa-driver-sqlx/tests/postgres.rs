@@ -64,7 +64,12 @@ async fn conformance() {
     rupa_conformance::cancelled_tx_control(async || server.connect().await).await;
     h.reset().await;
     rupa_conformance::concurrent_owed_rollback(&h.0).await;
-    observed(&server, &mut h).await;
+    h.reset().await;
+    let slow = server
+        .connect()
+        .await
+        .with_slow_statement(Duration::from_nanos(1));
+    common::observed(&h.0, &slow, url).await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
     h.reset().await;
     composite_fields_by_their_types(&mut h.0).await;
@@ -94,26 +99,6 @@ async fn conformance() {
         .expect("pool");
     rupa_conformance::run_database(&db, POSTGRES_DDL).await;
     pooled_connections(url).await;
-}
-
-/// What the executor reports, and nothing of a migration run on a database of
-/// its own.
-async fn observed(server: &PgServer, h: &mut Pg) {
-    h.reset().await;
-    let slow = server
-        .connect()
-        .await
-        .with_slow_statement(Duration::from_nanos(1));
-    rupa_conformance::run_observed(&h.0, &slow).await;
-
-    h.0.script("CREATE DATABASE observed_migration")
-        .await
-        .expect("create a database");
-    let (server_url, _) = server.url.rsplit_once('/').expect("a database name");
-    let mut session = PgExecutor::connect(&format!("{server_url}/observed_migration"))
-        .await
-        .expect("connect");
-    rupa_conformance::run_observed_migration(&mut session).await;
 }
 
 /// The async-drop strategy, observed directly: a dropped `PgTx` leaves the

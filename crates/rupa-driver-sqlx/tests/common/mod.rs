@@ -2,8 +2,10 @@
 
 use std::time::Duration;
 
+use rupa::migrate::asynchronous::Session;
 use rupa_driver_sqlx::mysql::MySqlExecutor;
 use rupa_driver_sqlx::postgres::PgExecutor;
+use rupa_driver_sqlx::{Backend, SqlxExecutor};
 use testcontainers_modules::mysql::Mysql;
 use testcontainers_modules::postgres::Postgres;
 use testcontainers_modules::testcontainers::core::Mount;
@@ -91,4 +93,27 @@ impl MySqlServer {
 
         panic!("connect");
     }
+}
+
+/// What `exec` reports, over an empty conformance schema, and nothing of a
+/// migration run on a database of its own on the server at `url`. `slow` is
+/// another executor there, for which every statement is a slow one.
+#[allow(
+    dead_code,
+    reason = "each test binary uses what it needs of these helpers"
+)]
+pub async fn observed<DB: Backend>(exec: &SqlxExecutor<DB>, slow: &SqlxExecutor<DB>, url: &str)
+where
+    SqlxExecutor<DB>: Session,
+{
+    rupa_conformance::run_observed(exec, slow).await;
+
+    exec.script("CREATE DATABASE observed_migration")
+        .await
+        .expect("create a database");
+    let (server_url, _) = url.rsplit_once('/').expect("a database name");
+    let mut session = SqlxExecutor::<DB>::connect(&format!("{server_url}/observed_migration"))
+        .await
+        .expect("connect");
+    rupa_conformance::run_observed_migration(&mut session).await;
 }
