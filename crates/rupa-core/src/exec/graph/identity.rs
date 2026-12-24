@@ -34,8 +34,8 @@ pub(super) fn may_be_replaced(input: &Input) -> bool {
 }
 
 /// What an identity column of a new row's key equals once MySQL stored it,
-/// where the row is inserted with `supplied` in it, if anything. A supplied zero is changed
-/// so that the last generated id stands for it too.
+/// where the row is inserted with `supplied` in it, if anything. A supplied
+/// zero is changed so that the last generated id stands for it too.
 pub(super) fn stored_id(supplied: Option<&mut ExprNode>) -> ExprNode {
     let last = ExprNode::Call(LAST_INSERT_ID, Vec::new());
     let Some(node) = supplied else {
