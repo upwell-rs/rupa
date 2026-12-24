@@ -1,8 +1,11 @@
 //! Rows a model's own row refers to: orders with a joined customer, and with
 //! another order.
 
+use super::nested::{Parcel, Parcels, below, parcel, parcels, under_order};
 use super::*;
-use crate::model::{check_joined, insert_joined, joined_beside, update_joined};
+use crate::model::{
+    Listed, check_joined, delete_children, insert_joined, joined_beside, update_joined,
+};
 
 const LINK: &[(&str, &str)] = &[("id", "customer_id")];
 
@@ -26,20 +29,11 @@ fn inserting(row: Option<&Order>) -> Graph {
 /// `row` it joins.
 fn updating(customer: Option<i64>, row: Option<&Order>) -> Graph {
     let mut graph = Graph::default();
-    let set = customer
-        .as_ref()
-        .map(|id| ("customer_id", ValueRef::I64(*id)));
-    let base = graph
-        .update::<Orders>(
-            |key| {
-                key.scalar(&7_i64);
-
-                Ok(())
-            },
-            [("note", ValueRef::Text("base"))].into_iter().chain(set),
-            &[],
-        )
-        .expect("a key");
+    let customer = customer.map(|id| ("customer_id", ValueRef::I64(id)));
+    let set = [("note", ValueRef::Text("base"))]
+        .into_iter()
+        .chain(customer);
+    let base = update_order_to(&mut graph, set, &[]);
 
     update_joined::<Orders, _>(&mut graph, base, LINK, row).expect("a row");
 
@@ -202,19 +196,40 @@ fn a_checked_row_is_not_written() {
     )
     .expect("it runs");
 
-    assert_eq!(ran.len(), 2);
+    assert_eq!(
+        ran,
+        [
+            update(
+                Orders::TABLE,
+                vec![("note", text("gift"))],
+                equal("id", value(7)),
+            ),
+            read(Orders::TABLE, &["customer_id"], equal("id", value(7))),
+        ]
+    );
+}
+
+/// Deletes every parcel of the order 7 but what `beside` holds.
+fn deleted_beside(beside: Result<Listed, ResultError>) -> Vec<String> {
+    let mut graph = under_order(|graph, order| {
+        delete_children::<Parcels, _, Parcel>(graph, order, &parcels(), &[], [beside?])
+    });
+
+    below(&mut graph, DialectId::Sqlite, vec![Outcome::Affected(1)])
 }
 
 #[test]
 fn only_a_stored_row_of_the_deleted_table_is_kept() {
-    let kept = |row: Option<&Order>| {
-        let beside = joined_beside::<Orders, Orders, _>(row).expect("a key");
+    let joined_parcel =
+        |row: Option<&Parcel>| deleted_beside(joined_beside::<Parcels, Parcels, _>(row));
+    let every = ["DELETE parcels WHERE order_id = 7"];
+    let another_table = joined_beside::<Parcels, Orders, _>(Some(&joined(Some(3))));
 
-        format!("{beside:?}")
-    };
-    let other = joined_beside::<Lines, Orders, _>(Some(&joined(Some(3)))).expect("a key");
-
-    assert!(kept(Some(&joined(Some(3)))).contains("I64(3)"));
-    assert_eq!(kept(Some(&joined(None))), kept(None));
-    assert_eq!(format!("{other:?}"), kept(None));
+    assert_eq!(
+        joined_parcel(Some(&parcel(Some(3), "a"))),
+        ["DELETE parcels WHERE order_id = 7 AND NOT id IN (3)"]
+    );
+    assert_eq!(joined_parcel(Some(&parcel(None, "new"))), every);
+    assert_eq!(joined_parcel(None), every);
+    assert_eq!(deleted_beside(another_table), every);
 }

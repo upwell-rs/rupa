@@ -241,6 +241,17 @@ pub(super) fn refused(graph: &mut Graph, outcomes: Vec<Outcome>) -> WriteError {
 }
 
 pub(super) fn update_order(graph: &mut Graph, set: &[&'static str], links: &[Link]) -> NodeId {
+    let set = set.iter().map(|column| (*column, ValueRef::Text("gift")));
+
+    update_order_to(graph, set, links)
+}
+
+/// [`update_order`] with a value for each column it sets.
+pub(super) fn update_order_to<'v>(
+    graph: &mut Graph,
+    set: impl IntoIterator<Item = (&'static str, ValueRef<'v>)>,
+    links: &[Link],
+) -> NodeId {
     graph
         .update::<Orders>(
             |key| {
@@ -248,7 +259,7 @@ pub(super) fn update_order(graph: &mut Graph, set: &[&'static str], links: &[Lin
 
                 Ok(())
             },
-            set.iter().map(|column| (*column, ValueRef::Text("gift"))),
+            set,
             links,
         )
         .expect("a key")
