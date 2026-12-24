@@ -25,6 +25,12 @@ note: required by a bound in `insert_children`
    |        ^^^^^^^^^^^^^^^ required by this bound in `insert_children`
    = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)
 
+error[E0080]: evaluation panicked: on an update, `insert` adds the rows of `added` whose generated key is `None`, but the `#[id]` field of `ReadPost` that holds it is no `Option`
+  --> tests/ui/model_loaded_write_child_not_writable.rs:21:14
+   |
+21 |     #[loaded(insert)]
+   |              ^^^^^^ evaluation of `_::_` failed here
+
 error[E0277]: `ReadPost` can't be inserted into `Post`
   --> tests/ui/model_loaded_write_child_not_writable.rs:21:14
    |

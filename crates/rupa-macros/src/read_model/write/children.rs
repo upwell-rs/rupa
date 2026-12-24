@@ -207,16 +207,15 @@ impl ReadModel {
         quote_spanned!(span=> #ms::#function::<#base, Self, _>(graph, node, #rows)?;)
     }
 
-    /// The assertion, located at `insert`, that a child saved with `insert`
-    /// and `update` can be told to be new: its generated key is an `Option`.
+    /// The assertion, located at `insert`, that an update of the model can
+    /// tell which children are new: a key the database generates is an
+    /// `Option`.
     fn new_key_check(&self, list: &WrittenList<'_>) -> Option<TokenStream> {
-        let (Some(span), Some(_)) = (list.writes.insert, list.writes.update) else {
-            return None;
-        };
+        let span = list.writes.insert?;
         let (ms, child) = (&self.ms, list.child);
         let message = format!(
-            "`insert` with `update` inserts the rows of `{}` whose generated key is `None`, but \
-             the `#[id]` field of `{}` that holds it is no `Option`",
+            "on an update, `insert` adds the rows of `{}` whose generated key is `None`, but the \
+             `#[id]` field of `{}` that holds it is no `Option`",
             list.ident,
             child.to_token_stream(),
         );
