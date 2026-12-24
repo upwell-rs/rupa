@@ -5,14 +5,17 @@ use syn::parse::ParseStream;
 use syn::spanned::Spanned;
 use syn::{Attribute, Ident, Meta, Token, token};
 
+use crate::query::parse_fields;
+
 use super::FieldKind;
 
 /// One write option of `#[model(..)]`.
 #[derive(Debug, PartialEq, Eq)]
 pub(in crate::read_model) enum WriteOption {
-    /// `insert`, or `insert(parent = column)` for a model that is only
-    /// inserted under a parent, which supplies the column.
-    Insert { parent: Option<Ident> },
+    /// `insert`, or `insert(parent = column)` (`parent = (a, b)` for
+    /// several) for a model that is only inserted under a parent, which
+    /// supplies the columns. `parent` is empty for a plain `insert`.
+    Insert { parent: Vec<Ident> },
     /// `update`.
     Update,
 }
@@ -57,8 +60,8 @@ impl WriteOptions {
         if !input.is_empty() && !input.peek(Token![,]) {
             return Err(input.error(match option {
                 WriteOption::Insert { .. } => {
-                    "`insert` takes no value; a column the parent supplies is \
-                     `insert(parent = column)`"
+                    "`insert` takes no value; the columns the parent supplies are \
+                     `insert(parent = column)` or `insert(parent = (a, b))`"
                 }
                 WriteOption::Update => "`update` is a flag and takes no value",
             }));
@@ -70,40 +73,45 @@ impl WriteOptions {
     }
 }
 
-/// The `(parent = column)` that may follow `insert`.
-fn parent(input: ParseStream) -> syn::Result<Option<Ident>> {
+/// The `(parent = column)` or `(parent = (a, b))` that may follow `insert`:
+/// the columns it names, none without it.
+fn parent(input: ParseStream) -> syn::Result<Vec<Ident>> {
     if !input.peek(token::Paren) {
-        return Ok(None);
+        return Ok(Vec::new());
     }
 
     let content;
     let paren = syn::parenthesized!(content in input);
-    let mut parent = None;
+    let mut parent = Vec::new();
 
     while !content.is_empty() {
         let key: Ident = content.parse()?;
 
         if key != "parent" {
-            return Err(syn::Error::new(key.span(), "expected `parent = column`"));
+            return Err(syn::Error::new(
+                key.span(),
+                "expected `parent = column` or `parent = (a, b)`",
+            ));
         }
 
-        if parent.is_some() {
+        if !parent.is_empty() {
             return Err(syn::Error::new(key.span(), "`parent` given twice"));
         }
 
         content.parse::<Token![=]>()?;
 
-        parent = Some(content.parse()?);
+        parent = parse_fields(&content)?;
 
         if !content.is_empty() {
             content.parse::<Token![,]>()?;
         }
     }
 
-    if parent.is_none() {
+    if parent.is_empty() {
         return Err(syn::Error::new(
             paren.span.join(),
-            "name the column the parent supplies: `insert(parent = column)`",
+            "name the columns the parent supplies: `insert(parent = column)` or \
+             `insert(parent = (a, b))`",
         ));
     }
 

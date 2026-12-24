@@ -102,7 +102,7 @@ pub enum UpsertAction {
 const MAX_FIELDS: usize = 8;
 
 /// `field` or `(a, b, ..)`: one to [`MAX_FIELDS`] distinct fields.
-fn parse_fields(input: ParseStream) -> syn::Result<Vec<Ident>> {
+pub(crate) fn parse_fields(input: ParseStream) -> syn::Result<Vec<Ident>> {
     if !input.peek(syn::token::Paren) {
         return Ok(vec![input.parse()?]);
     }
