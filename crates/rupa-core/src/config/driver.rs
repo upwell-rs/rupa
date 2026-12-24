@@ -9,6 +9,7 @@ use crate::error::ConnectError;
 /// Options [`DriverConfig::from_parts`] cannot build a driver's
 /// configuration from.
 #[derive(Debug, thiserror::Error)]
+#[must_use]
 #[non_exhaustive]
 pub enum DriverOptionsError {
     /// The options do not deserialize into the driver's typed options.

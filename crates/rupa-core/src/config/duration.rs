@@ -15,6 +15,7 @@ use serde::{Deserialize, Deserializer, Serializer};
 /// The text is left out of the error, because it may be a secret that ended up
 /// in the wrong place; the caller has it.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[must_use]
 #[non_exhaustive]
 pub enum DurationError {
     /// The text does not start with a number.
