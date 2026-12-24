@@ -57,6 +57,27 @@
 //! same conformance suite and stores values the same way.
 //!
 //! Unknown keys are an error for every known driver.
+//!
+//! # With aquifer
+//!
+//! With the `aquifer` feature, [`DbConfig`], [`PoolConfig`] and the driver
+//! option structs are `aquifer::Config` types, so an application can nest them
+//! in its own configuration, with a schema and defaults. `${KEY:default}`
+//! placeholders suit the URL, the qualifier and `[pool]`, for example
+//! `url = "${DATABASE_URL}"`.
+//!
+//! ```rust,ignore
+//! use aquifer::ConfigManager;
+//!
+//! #[derive(serde::Deserialize, aquifer::Config)]
+//! struct App {
+//!     #[config(nested)]
+//!     database: DbConfig,
+//! }
+//!
+//! let manager = ConfigManager::builder().file("app.toml").load()?;
+//! let app: App = manager.get_config("")?;
+//! ```
 
 #[cfg(feature = "aquifer")]
 mod aquifer;
