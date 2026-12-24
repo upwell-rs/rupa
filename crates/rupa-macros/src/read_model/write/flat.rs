@@ -15,6 +15,7 @@ use crate::model::mentions_param;
 use crate::read_model::parse::ReadModel;
 
 use super::field::BaseField;
+use super::graph::InsertAs;
 
 /// The statement a shape is for: a variant of the runtime's `WriteKind`.
 #[derive(Clone, Copy)]
@@ -25,34 +26,42 @@ enum WriteKind {
 
 impl ReadModel {
     /// What inserts the model: every column of the base it holds, but the
-    /// generated ones. A model inserted `alone` is an `Insertable<Base>`
-    /// too; one that only a parent completes is not. `span` is the `insert`
-    /// option.
-    pub(super) fn inserts(&self, fields: &[BaseField<'_>], alone: bool, span: Span) -> TokenStream {
+    /// generated ones. A model inserted as its [`Own`](InsertAs::Own) is an
+    /// `Insertable<Base>` too; one that only a parent completes is not.
+    /// `span` is the `insert` option.
+    pub(super) fn inserts(
+        &self,
+        fields: &[BaseField<'_>],
+        inserted: InsertAs,
+        span: Span,
+    ) -> TokenStream {
         let (ms, base, ident) = (&self.ms, &self.base, &self.ident);
         let columns = self.written_columns(fields, WriteKind::Insert);
         let mut values = self.written_values(fields, WriteKind::Insert);
         let generics = self.written_bounds(fields, WriteKind::Insert);
         let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
-        let shape = alone.then(|| {
-            let written = self.written_check(WriteKind::Insert, span);
-            let shape = quote! {
-                #written
+        let shape = match inserted {
+            InsertAs::Own => {
+                let written = self.written_check(WriteKind::Insert, span);
+                let shape = quote! {
+                    #written
 
-                impl #impl_generics #ms::Insertable<#base> for #ident #ty_generics #where_clause {
-                    const INSERT_COLUMNS: &'static [&'static str] = &__RUPA_COLUMNS;
+                    impl #impl_generics #ms::Insertable<#base> for #ident #ty_generics #where_clause {
+                        const INSERT_COLUMNS: &'static [&'static str] = &__RUPA_COLUMNS;
 
-                    fn insert_values(&self) -> impl ::core::iter::Iterator<Item = #ms::ValueRef<'_>> {
-                        #values
+                        fn insert_values(&self) -> impl ::core::iter::Iterator<Item = #ms::ValueRef<'_>> {
+                            #values
+                        }
                     }
-                }
-            };
+                };
 
-            values = quote!(<Self as #ms::Insertable<#base>>::insert_values(self));
+                values = quote!(<Self as #ms::Insertable<#base>>::insert_values(self));
 
-            shape
-        });
-        let graph = self.graph_insert(&generics, values, alone);
+                Some(shape)
+            }
+            InsertAs::Nested => None,
+        };
+        let graph = self.graph_insert(&generics, values, inserted);
 
         quote! {
             const _: () = {

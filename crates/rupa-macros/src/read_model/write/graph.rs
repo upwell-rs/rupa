@@ -7,23 +7,33 @@ use syn::Generics;
 
 use crate::read_model::parse::ReadModel;
 
+/// How a model is inserted.
+#[derive(Clone, Copy)]
+pub(super) enum InsertAs {
+    /// On its own, or under a parent.
+    Own,
+    /// Only under a parent, which supplies columns the model lacks.
+    Nested,
+}
+
 impl ReadModel {
     /// `NestedInsert<Base>`, inserting `values` in the columns the constants
     /// `__RUPA_COLUMNS` name; and `InsertModel<Base>` for a model inserted
-    /// `alone`, not only under a parent. `generics` bound both.
+    /// as its [`Own`](InsertAs::Own). `generics` bound both.
     pub(super) fn graph_insert(
         &self,
         generics: &Generics,
         values: TokenStream,
-        alone: bool,
+        inserted: InsertAs,
     ) -> TokenStream {
         let (ms, base, ident) = (&self.ms, &self.base, &self.ident);
         let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
-        let marker = alone.then(|| {
-            quote! {
+        let marker = match inserted {
+            InsertAs::Own => Some(quote! {
                 impl #impl_generics #ms::InsertModel<#base> for #ident #ty_generics #where_clause {}
-            }
-        });
+            }),
+            InsertAs::Nested => None,
+        };
 
         quote! {
             impl #impl_generics #ms::NestedInsert<#base> for #ident #ty_generics #where_clause {
