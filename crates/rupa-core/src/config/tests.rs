@@ -102,6 +102,73 @@ fn refused_driver_options_carry_the_deserializers_error() {
 }
 
 #[test]
+fn a_refused_option_is_named_without_its_value() {
+    let secret = "postgres://app:s3cret@db/app";
+    let duration = "expected a duration such as \"500ms\", \"5s\", \"2m\", \"1h\" or \"off\", \
+                    or a number of milliseconds";
+
+    for (driver, key, value, expected) in [
+        ("sqlite", "busy_timeout", json!(secret), duration),
+        (
+            "sqlite",
+            "busy_timeout",
+            json!({ "secs": secret }),
+            duration,
+        ),
+        (
+            "sqlite",
+            "foreign_keys",
+            json!(secret),
+            "expected a boolean",
+        ),
+        ("sqlite", "journal_mode", json!(5), "expected a string"),
+        (
+            "sqlite",
+            "statement_cache_size",
+            json!(secret),
+            "expected usize",
+        ),
+        (
+            "sqlite",
+            "statement_cache_size",
+            json!(-1),
+            "expected usize",
+        ),
+        ("postgres", "connect_timeout", json!(secret), duration),
+        (
+            "postgres",
+            "application_name",
+            json!([secret]),
+            "expected a string",
+        ),
+        ("mysql", "init", json!(secret), "expected a sequence"),
+        ("mysql", "init", json!([[secret]]), "expected a string"),
+    ] {
+        let options = [(key.to_owned(), value)].into_iter().collect();
+
+        let error = DriverConfig::from_parts(driver, options).expect_err("the value is refused");
+
+        assert_eq!(
+            error.to_string(),
+            format!("invalid options for driver `{driver}`: invalid `{key}`: {expected}")
+        );
+        assert!(!format!("{error:?}").contains("s3cret"), "{error:?}");
+    }
+}
+
+#[test]
+fn options_for_another_driver_are_refused_without_a_password() {
+    let driver = DriverConfig::Other {
+        name: "postgres://app:s3cret@db/app".into(),
+        options: [].into(),
+    };
+
+    let error = driver.sqlite().expect_err("not a SQLite driver");
+
+    assert!(!error.to_string().contains("s3cret"), "{error}");
+}
+
+#[test]
 fn refused_durations_carry_the_parsers_error() {
     let empty = parse_duration(" ").expect_err("no number");
     let huge = parse_duration("1e400").expect_err("not a plain number");
@@ -238,7 +305,11 @@ fn setters_set_every_field() {
     let mysql = MySqlOptions::default()
         .statement_cache_size(Some(8))
         .init(["SET a = 1".to_owned()]);
-    let config = DbConfig::new("memory:").url("sqlite::memory:");
+    let config = DbConfig::new("memory:")
+        .url("sqlite::memory:")
+        .pool(pool)
+        .qualifier("replica")
+        .driver(sqlite.clone());
 
     assert_eq!(
         pool,
@@ -274,5 +345,13 @@ fn setters_set_every_field() {
             init: vec!["SET a = 1".into()],
         }
     );
-    assert_eq!(config.url, "sqlite::memory:");
+    assert_eq!(
+        config,
+        DbConfig {
+            url: "sqlite::memory:".into(),
+            pool,
+            qualifier: Some("replica".into()),
+            driver: DriverConfig::Sqlite(sqlite),
+        }
+    );
 }

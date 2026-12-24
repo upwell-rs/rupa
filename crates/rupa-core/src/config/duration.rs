@@ -4,7 +4,8 @@
 use std::num::ParseFloatError;
 use std::time::{Duration, TryFromFloatSecsError};
 
-use serde::{Deserialize, Deserializer, Serializer, de};
+use serde::de::{self, IgnoredAny};
+use serde::{Deserialize, Deserializer, Serializer};
 
 // Durations
 // ---------------------------------------------------------------------------
@@ -83,7 +84,40 @@ pub fn format_duration(d: Duration) -> String {
     }
 }
 
-/// Serializes `Option<Duration>` as `"30s"` or null (serde `with`).
+/// One serde `with` module per duration option, so that the error for a
+/// refused value names the option.
+macro_rules! duration_options {
+    ($($option:ident),+ $(,)?) => {
+        $(
+            /// Reads and writes the option of this name.
+            pub(super) mod $option {
+                use std::time::Duration;
+
+                use serde::Deserializer;
+
+                use super::read;
+                pub(in crate::config) use super::serialize;
+
+                /// Reads the option; see [`read`].
+                pub(in crate::config) fn deserialize<'de, D: Deserializer<'de>>(
+                    d: D,
+                ) -> Result<Option<Duration>, D::Error> {
+                    read(d, stringify!($option))
+                }
+            }
+        )+
+    };
+}
+
+duration_options!(
+    acquire_timeout,
+    idle_timeout,
+    max_lifetime,
+    connect_timeout,
+    busy_timeout,
+);
+
+/// Serializes `Option<Duration>` as `"30s"` or null.
 pub(super) fn serialize<S: Serializer>(d: &Option<Duration>, s: S) -> Result<S::Ok, S::Error> {
     match d {
         Some(d) => s.serialize_str(&format_duration(*d)),
@@ -97,15 +131,26 @@ pub(super) fn serialize<S: Serializer>(d: &Option<Duration>, s: S) -> Result<S::
 enum Repr {
     Millis(u64),
     Text(String),
+    Other(IgnoredAny),
 }
 
-/// Deserializes `Option<Duration>` from `"30s"`, milliseconds, `"off"` or
-/// null (serde `with`).
-pub(super) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Duration>, D::Error> {
-    Ok(match Option::<Repr>::deserialize(d)? {
-        None => None,
-        Some(Repr::Millis(ms)) => Some(Duration::from_millis(ms)),
-        Some(Repr::Text(s)) if matches!(s.trim(), "off" | "none" | "never") => None,
-        Some(Repr::Text(s)) => Some(parse_duration(&s).map_err(de::Error::custom)?),
-    })
+/// Reads the duration `option` from `"30s"`, milliseconds, `"off"` or null.
+///
+/// The parser's error is left out: it quotes the text, which may be a secret
+/// that ended up in the wrong place.
+fn read<'de, D: Deserializer<'de>>(d: D, option: &str) -> Result<Option<Duration>, D::Error> {
+    let refused = || {
+        de::Error::custom(format_args!(
+            "invalid `{option}`: expected a duration such as \"500ms\", \"5s\", \"2m\", \"1h\" \
+             or \"off\", or a number of milliseconds"
+        ))
+    };
+
+    match Option::<Repr>::deserialize(d)? {
+        None => Ok(None),
+        Some(Repr::Millis(ms)) => Ok(Some(Duration::from_millis(ms))),
+        Some(Repr::Text(s)) if matches!(s.trim(), "off" | "none" | "never") => Ok(None),
+        Some(Repr::Text(s)) => parse_duration(&s).map(Some).map_err(|_| refused()),
+        Some(Repr::Other(_)) => Err(refused()),
+    }
 }

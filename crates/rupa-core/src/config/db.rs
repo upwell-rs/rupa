@@ -143,7 +143,7 @@ impl Serialize for DbConfig {
 #[serde(default)]
 pub(super) struct Raw {
     /// The connection URL, e.g. `postgres://user:pw@host/db`.
-    url: String,
+    url: Secret,
     /// Pool sizing and timeouts.
     #[cfg_attr(feature = "aquifer", config(nested))]
     pool: PoolConfig,
@@ -156,6 +156,12 @@ pub(super) struct Raw {
     options: serde_json::Map<String, serde_json::Value>,
 }
 
+/// Text that holds a credential. aquifer's derive marks a field as secret by
+/// this name in its type.
+#[derive(Deserialize, Default)]
+#[serde(transparent)]
+struct Secret(String);
+
 impl<'de> Deserialize<'de> for DbConfig {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let raw = Raw::deserialize(d)?;
@@ -163,7 +169,7 @@ impl<'de> Deserialize<'de> for DbConfig {
             Some(name) => Some(name),
             None if raw.options.is_empty() => None,
             None => {
-                let inferred = scheme_of(&raw.url)
+                let inferred = scheme_of(&raw.url.0)
                     .and_then(|s| DriverConfig::for_scheme(&s))
                     .and_then(|d| d.name().map(str::to_owned));
                 Some(inferred.ok_or_else(|| {
@@ -182,7 +188,7 @@ impl<'de> Deserialize<'de> for DbConfig {
             }
         };
         Ok(DbConfig {
-            url: raw.url,
+            url: raw.url.0,
             pool: raw.pool,
             qualifier: raw.qualifier,
             driver,

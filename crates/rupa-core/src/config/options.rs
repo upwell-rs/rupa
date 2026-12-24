@@ -10,14 +10,13 @@ use super::secret::redact_url;
 /// Options of both Postgres drivers. Most connection settings go in the URL
 /// (`?sslmode=..&options=..`); these are the ones worth naming.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "aquifer", derive(::aquifer::Config))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct PostgresOptions {
     /// Reported in `pg_stat_activity`. Overrides the URL's.
     pub application_name: Option<String>,
     /// How long opening one connection may take. Overrides the URL's.
-    #[serde(with = "duration")]
+    #[serde(with = "duration::connect_timeout")]
     pub connect_timeout: Option<Duration>,
     /// Server-side prepared statements kept per connection (an LRU). `0`
     /// prepares every query anew. Default: the driver's (256).
@@ -46,17 +45,14 @@ impl PostgresOptions {
 
 /// SQLite options.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "aquifer", derive(::aquifer::Config))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct SqliteOptions {
     /// How long a statement waits for another connection's lock. Default: 5 s.
-    #[serde(with = "duration")]
-    #[cfg_attr(feature = "aquifer", config(default = "5s"))]
+    #[serde(with = "duration::busy_timeout")]
     pub busy_timeout: Option<Duration>,
     /// `PRAGMA foreign_keys`, so references are enforced as in Postgres.
     /// Default: on.
-    #[cfg_attr(feature = "aquifer", config(default = "true"))]
     pub foreign_keys: bool,
     /// `PRAGMA journal_mode`, e.g. `wal` for concurrent readers. Default:
     /// SQLite's.

@@ -1,14 +1,19 @@
+//! The config structs read through aquifer: values and defaults here,
+//! the schema and the errors in their own modules.
+
 use std::collections::HashMap;
-use std::error::Error;
 use std::time::Duration;
 
 use ::aquifer::schema::{ConfigShape, DescribedValue, FieldSchema, ValueSchema};
-use ::aquifer::sources::Memory;
+use ::aquifer::sources::{Env, Memory};
 use ::aquifer::{Config, ConfigError, ConfigManager, MapResolver, Toml};
 
 use crate::config::{
     DbConfig, DriverConfig, MySqlOptions, PoolConfig, PostgresOptions, SqliteOptions,
 };
+
+mod errors;
+mod schema;
 
 fn load<T: Config>(text: &str) -> Result<T, ConfigError> {
     let values = HashMap::from([
@@ -38,13 +43,6 @@ fn fields<T: Config>() -> &'static [FieldSchema] {
     };
 
     fields
-}
-
-fn defaults<T: Config>() -> Vec<(&'static str, &'static str)> {
-    fields::<T>()
-        .iter()
-        .filter_map(|field| Some((field.name, field.default?)))
-        .collect()
 }
 
 #[test]
@@ -135,29 +133,64 @@ fn driver_options_are_read_beside_the_shared_fields() {
 }
 
 #[test]
-fn the_schema_states_the_defaults() {
-    let names: Vec<&str> = fields::<DbConfig>()
-        .iter()
-        .map(|field| field.name)
-        .collect();
+fn environment_variables_set_text_and_pool_settings_only() {
+    let read = |name: &str, value: &str| -> Result<DbConfig, ConfigError> {
+        ConfigManager::builder()
+            .source(Env::from_vars(
+                "APP_",
+                [("APP_DB__URL", "sqlite::memory:"), (name, value)],
+            ))
+            .load()?
+            .get_config("db")
+    };
+    let config = DbConfig::new("sqlite::memory:");
+    let second = Some(Duration::from_secs(1));
 
-    assert_eq!(names, ["url", "pool", "qualifier", "driver", "options"]);
-    assert_eq!(
-        defaults::<PoolConfig>(),
-        [
-            ("max_size", "10"),
-            ("acquire_timeout", "30s"),
-            ("idle_timeout", "10m"),
-            ("max_lifetime", "30m"),
-        ]
-    );
-    assert_eq!(
-        defaults::<SqliteOptions>(),
-        [("busy_timeout", "5s"), ("foreign_keys", "true")]
-    );
-    assert!(defaults::<PostgresOptions>().is_empty());
-    assert!(defaults::<MySqlOptions>().is_empty());
-    assert!(fields::<DbConfig>().iter().all(|field| !field.required));
+    for (name, value, expected) in [
+        (
+            "APP_DB__QUALIFIER",
+            "replica",
+            config.clone().qualifier("replica"),
+        ),
+        (
+            "APP_DB__POOL__MAX_SIZE",
+            "4",
+            config.clone().max_connections(4),
+        ),
+        (
+            "APP_DB__POOL__ACQUIRE_TIMEOUT",
+            "1s",
+            config
+                .clone()
+                .pool(PoolConfig::default().acquire_timeout(second)),
+        ),
+        (
+            "APP_DB__BUSY_TIMEOUT",
+            "1s",
+            config
+                .clone()
+                .driver(SqliteOptions::default().busy_timeout(second)),
+        ),
+        (
+            "APP_DB__JOURNAL_MODE",
+            "wal",
+            config
+                .clone()
+                .driver(SqliteOptions::default().journal_mode("wal")),
+        ),
+    ] {
+        assert_eq!(read(name, value).expect("the value is read"), expected);
+    }
+
+    for (name, value) in [
+        ("APP_DB__FOREIGN_KEYS", "false"),
+        ("APP_DB__STATEMENT_CACHE_SIZE", "64"),
+    ] {
+        read(name, value).expect_err("driver options are not converted from text");
+    }
+
+    load::<DbConfig>("[db]\nurl = \"sqlite::memory:\"\nstatement_cache_size = \"${DB_POOL}\"")
+        .expect_err("nor are they from a placeholder");
 }
 
 #[test]
@@ -182,30 +215,4 @@ fn a_config_nests_in_an_applications_config() {
     assert_eq!(empty.database, DbConfig::default());
     assert!(matches!(database(), ValueSchema::Config { .. }));
     assert!(matches!(DbConfig::describe(), ValueSchema::Config { .. }));
-}
-
-#[test]
-fn an_error_never_contains_the_urls_password() {
-    for rest in [
-        "[db.pool]\nmax_size = \"many\"",
-        "[db.pool]\nacquire_timeout = \"5 parsecs\"",
-        "[db.pool]\nunknown = 1",
-        "qualifier = 1",
-        "unknown = 1",
-        "driver = \"sqlite\"\nforeign_keys = 1",
-        "driver = \"memory\"\nsize = 1",
-    ] {
-        for url in ["postgres://app:s3cret@db/app", "${DB_URL}"] {
-            let text = format!("[db]\nurl = \"{url}\"\n{rest}");
-
-            let error = load::<DbConfig>(&text).expect_err("the config is refused");
-
-            let mut source: Option<&dyn Error> = Some(&error);
-            while let Some(current) = source {
-                assert!(!format!("{current}").contains("s3cret"), "{current}");
-                assert!(!format!("{current:?}").contains("s3cret"), "{current:?}");
-                source = current.source();
-            }
-        }
-    }
 }

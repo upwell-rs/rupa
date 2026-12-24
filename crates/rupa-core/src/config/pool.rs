@@ -9,27 +9,22 @@ use super::duration;
 /// Pool sizing and timeouts. Every driver maps these onto its pool; a driver
 /// without pooling (the in-memory one) ignores them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "aquifer", derive(::aquifer::Config))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct PoolConfig {
     /// The most connections open at once. Default: 10.
-    #[cfg_attr(feature = "aquifer", config(default = "10"))]
     pub max_size: u32,
     /// Idle connections to keep open, if the pool supports it. Default: none.
     pub min_idle: Option<u32>,
     /// How long `get` waits for a connection (including connecting) before
     /// failing. `None` waits forever. Default: 30 s.
-    #[serde(with = "duration")]
-    #[cfg_attr(feature = "aquifer", config(default = "30s"))]
+    #[serde(with = "duration::acquire_timeout")]
     pub acquire_timeout: Option<Duration>,
     /// Idle connections older than this are closed. Default: 10 min.
-    #[serde(with = "duration")]
-    #[cfg_attr(feature = "aquifer", config(default = "10m"))]
+    #[serde(with = "duration::idle_timeout")]
     pub idle_timeout: Option<Duration>,
     /// Connections older than this are closed when returned. Default: 30 min.
-    #[serde(with = "duration")]
-    #[cfg_attr(feature = "aquifer", config(default = "30m"))]
+    #[serde(with = "duration::max_lifetime")]
     pub max_lifetime: Option<Duration>,
 }
 

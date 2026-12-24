@@ -19,6 +19,23 @@ fn a_url_without_a_scheme_is_reported_without_its_password() {
 }
 
 #[test]
+fn an_unknown_driver_is_reported_without_a_password() {
+    let config = DbConfig::new("memory:").driver(DriverConfig::Other {
+        name: "postgres://app:s3cret@db/app".into(),
+        options: [].into(),
+    });
+
+    let Err(error) = Registry::new().resolve(&config) else {
+        panic!("no driver is registered");
+    };
+
+    assert!(
+        matches!(&error, ConnectError::UnknownDriver { name, .. } if name == "postgres://app:***@db/app"),
+        "{error:?}"
+    );
+}
+
+#[test]
 fn a_refused_option_value_keeps_the_parsers_error() {
     let driver = DriverConfig::Other {
         name: "third-party".into(),
