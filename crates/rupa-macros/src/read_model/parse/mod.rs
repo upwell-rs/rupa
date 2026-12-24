@@ -1,9 +1,12 @@
 //! `#[derive(Model)]` input: the base, the global joins and the fields.
 
+mod field;
+mod join;
+mod loaded;
+
 use proc_macro2::TokenStream;
 use quote::ToTokens;
 use syn::parse::ParseStream;
-use syn::spanned::Spanned;
 use syn::{
     Attribute, Data, DeriveInput, Fields, GenericParam, Generics, Ident, LitBool, LitInt, Path,
     Token, Type, Visibility,
@@ -11,7 +14,10 @@ use syn::{
 
 use crate::dsl;
 use crate::model::{self, option_inner};
-use crate::query::{JoinKind, JoinOn, JoinSpec, OrderKey, parse_order_key, single_generic};
+use crate::query::{JoinKind, JoinOn, JoinSpec, OrderKey};
+
+use self::field::field_kind;
+use self::join::aliased;
 
 /// A parsed `#[derive(Model)]` struct.
 pub(super) struct ReadModel {
@@ -92,9 +98,6 @@ pub(super) struct Loaded {
     /// Whether the field is an `Option` (a reverse to-one).
     pub(super) one: bool,
 }
-
-/// The aggregate attributes, each the function it calls.
-const AGGREGATES: [&str; 6] = ["count", "count_distinct", "sum", "avg", "min", "max"];
 
 impl ReadModel {
     pub(super) fn parse(input: DeriveInput) -> syn::Result<Self> {
@@ -257,267 +260,4 @@ fn model_attr(input: &DeriveInput) -> syn::Result<(Path, Vec<JoinSpec>, Option<L
     })?;
 
     Ok((base, joins, snapshot))
-}
-
-/// `#[from(alias::column)]`, in a column field or an aggregate's column:
-/// the global join of that alias, as `#[from(Table::column, source = N)]`
-/// names it. A path that is no alias is a table.
-fn aliased(kind: &mut FieldKind, joins: &[JoinSpec]) -> syn::Result<()> {
-    let (table, source) = match kind {
-        FieldKind::From { table, source, .. } => (table, source),
-        FieldKind::Aggregate { arg: Some(arg), .. } => return aliased(arg, joins),
-        _ => return Ok(()),
-    };
-    let Some(alias) = table.get_ident() else {
-        return Ok(());
-    };
-    let Some((n, join)) = joins
-        .iter()
-        .enumerate()
-        .find(|(_, join)| join.alias.as_ref() == Some(alias))
-    else {
-        return Ok(());
-    };
-
-    if let Some(source) = source {
-        return Err(syn::Error::new(
-            source.span(),
-            format!("`{alias}` names one source already; drop `source = N`"),
-        ));
-    }
-
-    *source = Some(LitInt::new(&(n + 1).to_string(), alias.span()));
-    *table = join.entity.clone();
-
-    Ok(())
-}
-
-/// What the field's attributes make it, and whether it is a grouping key.
-fn field_kind(ident: &Ident, attrs: &[Attribute], ty: &Type) -> syn::Result<(FieldKind, bool)> {
-    let mut kind = None;
-
-    for attr in attrs {
-        let path = attr.path();
-        let bare = matches!(attr.meta, syn::Meta::Path(_));
-        let parsed = if path.is_ident("from") {
-            (attr.parse_args_with(from)?, false)
-        } else if path.is_ident("group_by") {
-            (attr.parse_args_with(from)?, true)
-        } else if path.is_ident("inner_join") {
-            (field_join(attr, JoinKind::Inner)?, false)
-        } else if path.is_ident("left_join") {
-            (field_join(attr, JoinKind::Left)?, false)
-        } else if path.is_ident("loaded") {
-            (FieldKind::Loaded(Box::new(loaded(attr, ty)?)), false)
-        } else if path.is_ident("count") && bare {
-            let function = Ident::new("count_all", path.span());
-
-            (
-                FieldKind::Aggregate {
-                    function,
-                    arg: None,
-                },
-                false,
-            )
-        } else if let Some(name) = AGGREGATES.iter().find(|name| path.is_ident(name)) {
-            if bare {
-                return Err(syn::Error::new_spanned(
-                    attr,
-                    format!(
-                        "name the column: `#[{name}(column)]` of the base, or `#[{name}(Table::column)]`"
-                    ),
-                ));
-            }
-
-            let function = Ident::new(name, path.span());
-            let arg = Some(Box::new(attr.parse_args_with(from)?));
-
-            (FieldKind::Aggregate { function, arg }, false)
-        } else {
-            continue;
-        };
-
-        if kind.is_some() {
-            return Err(syn::Error::new_spanned(
-                attr,
-                "a field reads one thing: a column (`#[from(..)]`, `#[group_by(..)]`), an aggregate \
-                 (`#[count]`, `#[sum(..)]`, ..), a join (`#[inner_join]`, `#[left_join]`) or \
-                 related rows (`#[loaded]`)",
-            ));
-        }
-
-        kind = Some(parsed);
-    }
-
-    Ok(kind.unwrap_or_else(|| {
-        let column = ident.clone();
-
-        (FieldKind::Base { column }, false)
-    }))
-}
-
-/// `#[from(column)]` or `#[from(Table::column[, source = N])]`.
-fn from(input: ParseStream) -> syn::Result<FieldKind> {
-    let mut table = input.call(Path::parse_mod_style)?;
-    let column = table
-        .segments
-        .pop()
-        .expect("a parsed path has a segment")
-        .into_value()
-        .ident;
-    let source = if input.peek(Token![,]) {
-        input.parse::<Token![,]>()?;
-
-        Some(parse_source(input)?)
-    } else {
-        None
-    };
-
-    table.segments.pop_punct();
-
-    if table.segments.is_empty() {
-        if let Some(source) = source {
-            return Err(syn::Error::new(
-                source.span(),
-                "`source = N` picks a table that is joined more than once: `#[from(Table::column, source = N)]`",
-            ));
-        }
-
-        return Ok(FieldKind::Base { column });
-    }
-
-    Ok(FieldKind::From {
-        table,
-        column,
-        source,
-    })
-}
-
-/// `#[inner_join]`, `#[left_join]`, with `(via = Entity::relation)` or
-/// `(on = <condition>)`.
-fn field_join(attr: &Attribute, kind: JoinKind) -> syn::Result<FieldKind> {
-    let mut on = JoinOn::Inferred;
-
-    if !matches!(attr.meta, syn::Meta::Path(_)) {
-        let parser = |input: ParseStream| {
-            while !input.is_empty() {
-                let key: Ident = input.parse()?;
-
-                input.parse::<Token![=]>()?;
-
-                let given = match key.to_string().as_str() {
-                    "via" => JoinOn::Via(input.call(Path::parse_mod_style)?),
-                    "on" => JoinOn::Expr(dsl::parse_expr(input)?),
-                    _ => {
-                        return Err(syn::Error::new(
-                            key.span(),
-                            "expected `via = Entity::relation` or `on = <condition>`",
-                        ));
-                    }
-                };
-
-                if !matches!(on, JoinOn::Inferred) {
-                    return Err(syn::Error::new(
-                        key.span(),
-                        "a field joins `via = Entity::relation` or `on = <condition>`, not both",
-                    ));
-                }
-
-                on = given;
-
-                if input.peek(Token![,]) {
-                    input.parse::<Token![,]>()?;
-                }
-            }
-
-            Ok(())
-        };
-
-        attr.parse_args_with(parser)?;
-    }
-
-    Ok(FieldKind::Join { kind, on })
-}
-
-/// `#[loaded]`, with `(via = Child::relation, filter = <condition>,
-/// order_by = key [asc|desc], limit = n)`, on a `Vec<M>` or `Option<M>`.
-fn loaded(attr: &Attribute, ty: &Type) -> syn::Result<Loaded> {
-    let (child, one) = match (single_generic(ty, "Vec"), option_inner(ty)) {
-        (Some(child), _) => (child.clone(), false),
-        (None, Some(child)) => (child.clone(), true),
-        (None, None) => {
-            return Err(syn::Error::new_spanned(
-                ty,
-                "a `#[loaded]` field holds the rows that refer to this one: `Vec<M>`, or \
-                 `Option<M>` when at most one does",
-            ));
-        }
-    };
-    let mut spec = Loaded {
-        span: attr.path().span(),
-        via: None,
-        filter: None,
-        order_by: Vec::new(),
-        limit: None,
-        child,
-        one,
-    };
-
-    if matches!(attr.meta, syn::Meta::Path(_)) {
-        return Ok(spec);
-    }
-
-    attr.parse_args_with(|input: ParseStream| {
-        while !input.is_empty() {
-            let key: Ident = input.parse()?;
-
-            input.parse::<Token![=]>()?;
-
-            let twice = match key.to_string().as_str() {
-                "via" => spec
-                    .via
-                    .replace(input.call(Path::parse_mod_style)?)
-                    .is_some(),
-                "filter" => spec.filter.replace(dsl::parse_expr(input)?).is_some(),
-                "order_by" => {
-                    spec.order_by.push(parse_order_key(input)?);
-
-                    false
-                }
-                "limit" => spec.limit.replace(input.parse()?).is_some(),
-                _ => {
-                    return Err(syn::Error::new(
-                        key.span(),
-                        "expected `via = Child::relation`, `filter = <condition>`, \
-                         `order_by = key` or `limit = n`",
-                    ));
-                }
-            };
-
-            if twice {
-                return Err(syn::Error::new(key.span(), format!("`{key}` given twice")));
-            }
-
-            if !input.is_empty() {
-                input.parse::<Token![,]>()?;
-            }
-        }
-
-        Ok(())
-    })?;
-
-    Ok(spec)
-}
-
-/// `source = N`: the source position, when the table is a source twice.
-fn parse_source(input: ParseStream) -> syn::Result<LitInt> {
-    let key: Ident = input.parse()?;
-
-    if key != "source" {
-        return Err(syn::Error::new(key.span(), "expected `source = N`"));
-    }
-
-    input.parse::<Token![=]>()?;
-
-    input.parse()
 }
