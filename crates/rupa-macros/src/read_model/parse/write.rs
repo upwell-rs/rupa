@@ -40,6 +40,11 @@ impl WriteOptions {
         self.0.iter().map(|(option, span)| (option, *span))
     }
 
+    /// Whether the option of this keyword is given.
+    pub(in crate::read_model) fn has(&self, keyword: &str) -> bool {
+        self.iter().any(|(option, _)| option.keyword() == keyword)
+    }
+
     /// Records the option `key` starts, reading the rest of it from
     /// `input`; `false` if `key` is no write option, which leaves it to the
     /// caller. An option is given at most once.
@@ -55,7 +60,7 @@ impl WriteOptions {
         };
         let keyword = option.keyword();
 
-        if self.0.iter().any(|(given, _)| given.keyword() == keyword) {
+        if self.has(keyword) {
             return Err(syn::Error::new(
                 key.span(),
                 format!("`{keyword}` given twice"),

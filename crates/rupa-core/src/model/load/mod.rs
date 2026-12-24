@@ -26,7 +26,8 @@ use crate::value::SqlType;
 
 use super::traits::Part;
 
-pub(crate) use key::same_key;
+pub(crate) use field::{chunk_len, params};
+pub(crate) use key::{Key, one_of, same_key};
 #[cfg(any(feature = "sync", feature = "async"))]
 pub(crate) use level::read_link;
 pub(crate) use level::{Chain, Hook, StreamLoads};
@@ -66,6 +67,9 @@ pub trait LoadField<P>: Sync {
     /// The relation's columns, paired: the parent's first, the child's
     /// second.
     fn link(&self) -> Vec<(&'static str, &'static str)>;
+
+    /// The select of the children of every parent, with the field's filter.
+    fn children(&self) -> Select;
 
     /// Starts loading the field of `parents` parents, whose link values
     /// are `keys`; `None` when no parent has a key to load.
@@ -140,6 +144,10 @@ where
         link_pairs(&(self.link)(), &mut pairs);
 
         pairs
+    }
+
+    fn children(&self) -> Select {
+        child_select((self.select)()).0
     }
 
     fn begin(&'static self, keys: Keys<'_>) -> Result<Option<Box<dyn Level<P>>>, ResultError> {

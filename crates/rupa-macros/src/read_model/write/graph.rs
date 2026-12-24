@@ -1,18 +1,59 @@
 //! A model as rows of the runtime's write graph: what writes it nested in
-//! another model.
+//! another model, or with the rows nested in it.
 
-use proc_macro2::TokenStream;
-use quote::quote;
+use proc_macro2::{Span, TokenStream};
+use quote::{quote, quote_spanned};
 use syn::Generics;
+use syn::spanned::Spanned;
 
+use crate::capability::write_key_fn;
 use crate::read_model::parse::ReadModel;
 
+use super::field::BaseField;
+use super::flat::WriteKind;
+
 impl ReadModel {
+    /// `KeyedModel<Base>`: the `#[id]` ones of `fields`, which are in the
+    /// key's order, and whether an unset key tells a new row.
+    pub(super) fn graph_keyed(&self, fields: &[BaseField<'_>]) -> TokenStream {
+        let (ms, base, ident) = (&self.ms, &self.base, &self.ident);
+        let generics = self.key_bounds(self.generics.clone(), fields, WriteKind::Update);
+        let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+        let ids = || fields.iter().filter(|f| f.field.id.is_some());
+        let parts = ids().map(|f| {
+            let (fi, ty) = (&f.field.ident, &f.field.ty);
+            let handle = self.typed_handle(&quote!(#base), f.column, ty);
+            let value = quote!(&self.#fi);
+
+            quote_spanned!(ty.span()=> #ms::write_key_field::<#ty, _, _, _>(&#handle, #value, key)?;)
+        });
+        let write_key = write_key_fn(ms, parts);
+        let marks = ids().map(|f| {
+            let ty = &f.field.ty;
+            let handle = self.typed_handle(&quote!(#base), f.column, ty);
+            let generated = self.generated(f);
+
+            quote_spanned!(ty.span()=> (!#generated || #ms::optional_key::<#ty, _, _, _>(&#handle)))
+        });
+
+        quote! {
+            const _: () = {
+                impl #impl_generics #ms::KeyedModel<#base> for #ident #ty_generics #where_clause {
+                    const KEYS_MARK_NEW: bool = #(#marks)&&*;
+
+                    #write_key
+                }
+            };
+        }
+    }
+
     /// `NestedInsert<Base>`, inserting `values` in the columns the constants
-    /// `__RUPA_COLUMNS` name. `generics` bound it.
+    /// `__RUPA_COLUMNS` name, then the rows of the fields with `insert`.
+    /// `generics` bound it.
     pub(super) fn graph_insert(&self, generics: &Generics, values: TokenStream) -> TokenStream {
         let (ms, base, ident) = (&self.ms, &self.base, &self.ident);
         let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+        let children = self.child_inserts();
 
         quote! {
             impl #impl_generics #ms::NestedInsert<#base> for #ident #ty_generics #where_clause {
@@ -22,19 +63,72 @@ impl ReadModel {
                     links: &[#ms::Link],
                 ) -> #ms::Result<#ms::NodeId, #ms::ResultError> {
                     let values = #ms::with_values(__RUPA_COLUMNS, #values);
+                    let node = graph.insert::<#base>(values, links);
 
-                    #ms::Result::Ok(graph.insert::<#base>(values, links))
+                    #children
+
+                    #ms::Result::Ok(node)
                 }
             }
         }
     }
 
-    /// `NestedUpdate<Base>`, updating the row as the model's `Updatable`
-    /// shape, which `generics` bound, names and sets it.
-    pub(super) fn graph_update(&self, generics: &Generics) -> TokenStream {
+    /// `InsertValue<Base>` of a model that is no `Insertable`: inserting it
+    /// gives a `Write` of all its rows. `generics` bound it as they do its
+    /// `NestedInsert`; what the base lacks for it is reported at `span`, the
+    /// `insert` option.
+    pub(super) fn insert_value(&self, generics: &Generics, span: Span) -> TokenStream {
         let (ms, base, ident) = (&self.ms, &self.base, &self.ident);
         let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
-        let shape = quote!(<Self as #ms::Updatable<#base>>);
+        let id = quote_spanned!(span=> <#base as #ms::Entity>::Id);
+
+        quote! {
+            impl #impl_generics #ms::InsertValue<#base> for #ident #ty_generics #where_clause {
+                type Insert = #ms::Write<#id, #ms::InsertOf<#base, Self>>;
+
+                type InsertAll = #ms::Write<#ms::Vec<#id>, #ms::InsertOf<#base, Self>>;
+
+                fn insert(value: &Self) -> Self::Insert {
+                    #ms::insert_nested(value)
+                }
+
+                fn insert_all<'__rupa>(
+                    values: impl ::core::iter::IntoIterator<Item = &'__rupa Self>,
+                ) -> Self::InsertAll
+                where
+                    Self: '__rupa,
+                {
+                    #ms::insert_all_nested(values)
+                }
+            }
+        }
+    }
+
+    /// `UpdateValue<Base>` of a model that is no `Updatable`: updating it
+    /// gives a `Write` of all its rows. `generics` bound it as they do its
+    /// `NestedUpdate`.
+    pub(super) fn update_value(&self, generics: &Generics) -> TokenStream {
+        let (ms, base, ident) = (&self.ms, &self.base, &self.ident);
+        let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+
+        quote! {
+            impl #impl_generics #ms::UpdateValue<#base> for #ident #ty_generics #where_clause {
+                type Update = #ms::Write<(), #ms::UpdateOf<#base, Self>>;
+
+                fn update(builder: #ms::UpdateBuilder<#base>, value: &Self) -> Self::Update {
+                    #ms::update_nested(builder, value)
+                }
+            }
+        }
+    }
+
+    /// `NestedUpdate<Base>`, setting `values`, an `Option` for each column
+    /// the constants `__RUPA_COLUMNS` name, on the row the model's key names,
+    /// then writing the rows of its fields. `generics` bound it.
+    pub(super) fn graph_update(&self, generics: &Generics, values: TokenStream) -> TokenStream {
+        let (ms, base, ident) = (&self.ms, &self.base, &self.ident);
+        let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+        let children = self.child_updates();
 
         quote! {
             impl #impl_generics #ms::NestedUpdate<#base> for #ident #ty_generics #where_clause {
@@ -44,11 +138,18 @@ impl ReadModel {
                     links: &[#ms::Link],
                 ) -> #ms::Result<#ms::NodeId, #ms::ResultError> {
                     let set = ::core::iter::Iterator::filter_map(
-                        #ms::with_values(__RUPA_COLUMNS, #shape::update_values(self)),
+                        #ms::with_values(__RUPA_COLUMNS, #values),
                         |(column, value)| #ms::Option::map(value, |value| (column, value)),
                     );
+                    let node = graph.update::<#base>(
+                        |key| <Self as #ms::KeyedModel<#base>>::write_key(self, key),
+                        set,
+                        links,
+                    )?;
 
-                    graph.update::<#base>(|key| #shape::write_key(self, key), set, links)
+                    #children
+
+                    #ms::Result::Ok(node)
                 }
             }
         }

@@ -1,4 +1,5 @@
-//! A model as the `Insertable` and `Updatable` shape of its base.
+//! The columns and values a model writes of its base, and the model as its
+//! `Insertable` and `Updatable` shape.
 //!
 //! Which columns are generated is the base's to say, so the column lists are
 //! constants computed from its `COLUMNS`. They depend on the base only and
@@ -27,16 +28,17 @@ pub(super) enum InsertAs {
 
 /// The statement a shape is for: a variant of the runtime's `WriteKind`.
 #[derive(Clone, Copy)]
-enum WriteKind {
+pub(super) enum WriteKind {
     Insert,
     Update,
 }
 
 impl ReadModel {
     /// What inserts the model: every column of the base it holds, but the
-    /// generated ones. A model inserted as its [`Own`](InsertAs::Own) is an
-    /// `Insertable<Base>` too; one that only a parent completes is not.
-    /// `span` is the `insert` option.
+    /// generated ones. A model inserted as its [`Own`](InsertAs::Own) that
+    /// writes no rows but its own is an `Insertable<Base>` too, and one that
+    /// writes others an `InsertValue<Base>` of its own; one that only a parent
+    /// completes is neither. `span` is the `insert` option.
     pub(super) fn inserts(
         &self,
         fields: &[BaseField<'_>],
@@ -48,12 +50,13 @@ impl ReadModel {
         let mut values = self.written_values(fields, WriteKind::Insert);
         let generics = self.written_bounds(fields, WriteKind::Insert);
         let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+        let written = match inserted {
+            InsertAs::Own => Some(self.written_check(WriteKind::Insert, span)),
+            InsertAs::Nested => None,
+        };
         let shape = match inserted {
-            InsertAs::Own => {
-                let written = self.written_check(WriteKind::Insert, span);
+            InsertAs::Own if !self.writes_children() => {
                 let shape = quote! {
-                    #written
-
                     impl #impl_generics #ms::Insertable<#base> for #ident #ty_generics #where_clause {
                         const INSERT_COLUMNS: &'static [&'static str] = &__RUPA_COLUMNS;
 
@@ -67,6 +70,7 @@ impl ReadModel {
 
                 Some(shape)
             }
+            InsertAs::Own => Some(self.insert_value(&generics, span)),
             InsertAs::Nested => None,
         };
         let graph = self.graph_insert(&generics, values);
@@ -74,6 +78,7 @@ impl ReadModel {
         quote! {
             const _: () = {
                 #columns
+                #written
                 #shape
                 #graph
             };
@@ -83,30 +88,26 @@ impl ReadModel {
     /// `Updatable<Base>`, keyed by the `#[id]` fields: every column of the
     /// base the model holds, but the key and the generated ones. Each is
     /// set, a `None` to `NULL`. An unmet bound of the key is reported at
-    /// `span`, the `update` option.
+    /// `span`, the `update` option. A model that writes other rows too is no
+    /// `Updatable`, but an `UpdateValue` of its own.
     pub(super) fn updatable(&self, fields: &[BaseField<'_>], span: Span) -> TokenStream {
         let (ms, base, ident) = (&self.ms, &self.base, &self.ident);
         let columns = self.written_columns(fields, WriteKind::Update);
         let written = self.written_check(WriteKind::Update, span);
         let values = self.written_values(fields, WriteKind::Update);
+        let mut values = quote!(::core::iter::Iterator::map(#values, #ms::Option::Some));
         let generics = self.written_bounds(fields, WriteKind::Update);
         let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
-        let key = quote_spanned!(span=> type Key = #ms::Keyed<<#base as #ms::Entity>::Id>;);
-        let parts = fields.iter().filter(|f| f.field.id.is_some()).map(|f| {
-            let (fi, ty) = (&f.field.ident, &f.field.ty);
-            let handle = self.typed_handle(&quote!(#base), f.column, ty);
-            let value = quote!(&self.#fi);
-
-            quote_spanned!(ty.span()=> #ms::write_key_field::<#ty, _, _, _>(&#handle, #value, key)?;)
-        });
-        let write_key = write_key_fn(ms, parts);
-        let graph = self.graph_update(&generics);
-
-        quote! {
-            const _: () = {
-                #columns
-                #written
-
+        let new_keys = self.new_key_checks();
+        let shape = if self.writes_children() {
+            self.update_value(&generics)
+        } else {
+            let key = quote_spanned!(span=> type Key = #ms::Keyed<<#base as #ms::Entity>::Id>;);
+            let write_key = write_key_fn(
+                ms,
+                std::iter::once(quote!(<Self as #ms::KeyedModel<#base>>::write_key(self, key)?;)),
+            );
+            let shape = quote! {
                 impl #impl_generics #ms::Updatable<#base> for #ident #ty_generics #where_clause {
                     const SET_COLUMNS: &'static [&'static str] = &__RUPA_COLUMNS;
 
@@ -117,10 +118,23 @@ impl ReadModel {
                     fn update_values(
                         &self,
                     ) -> impl ::core::iter::Iterator<Item = #ms::Option<#ms::ValueRef<'_>>> {
-                        ::core::iter::Iterator::map(#values, #ms::Option::Some)
+                        #values
                     }
                 }
+            };
 
+            values = quote!(<Self as #ms::Updatable<#base>>::update_values(self));
+
+            shape
+        };
+        let graph = self.graph_update(&generics, values);
+
+        quote! {
+            const _: () = {
+                #columns
+                #written
+                #new_keys
+                #shape
                 #graph
             };
         }
@@ -201,18 +215,33 @@ impl ReadModel {
     /// which an insert takes for a generated key only.
     fn written_bounds(&self, fields: &[BaseField<'_>], kind: WriteKind) -> syn::Generics {
         let (ms, base) = (&self.ms, &self.base);
-        let (keys, values): (Vec<_>, Vec<_>) = fields.iter().partition(|f| f.field.id.is_some());
-        let values = values.into_iter().map(|f| BoundField {
+        let values = fields.iter().filter(|f| f.field.id.is_none());
+        let values = values.map(|f| BoundField {
             column: f.column,
             ty: &f.field.ty,
             id: false,
         });
-        let mut generics = bounded(ms, &self.generics, base, values, OptionField::Nullable);
+        let start = match self.writes_children() {
+            true => self.child_bounds(kind),
+            false => self.generics.clone(),
+        };
+        let generics = bounded(ms, &start, base, values, OptionField::Nullable);
 
-        for f in keys
-            .into_iter()
-            .filter(|f| mentions_param(&f.field.ty, &self.params))
-        {
+        self.key_bounds(generics, fields, kind)
+    }
+
+    /// `generics`, with each `#[id]` field whose type mentions a type
+    /// parameter bounded as [`written_bounds`](Self::written_bounds) says.
+    pub(super) fn key_bounds(
+        &self,
+        mut generics: syn::Generics,
+        fields: &[BaseField<'_>],
+        kind: WriteKind,
+    ) -> syn::Generics {
+        let (ms, base) = (&self.ms, &self.base);
+        let keys = fields.iter().filter(|f| f.field.id.is_some());
+
+        for f in keys.filter(|f| mentions_param(&f.field.ty, &self.params)) {
             let ty = &f.field.ty;
             let projection = field_column(ms, &quote!(#base), f.column);
             let bound = match kind {

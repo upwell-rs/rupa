@@ -24,6 +24,12 @@ impl ReadModel {
             .collect();
         let mut code = self.id_check(&fields);
 
+        self.lists_run()?;
+
+        if self.keyed_model(&fields) {
+            code.extend(self.graph_keyed(&fields));
+        }
+
         if self.writes.iter().next().is_some() {
             code.extend(self.foreign_check());
         }

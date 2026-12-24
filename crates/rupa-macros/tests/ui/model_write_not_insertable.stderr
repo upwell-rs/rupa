@@ -11,6 +11,7 @@ help: the trait `Insertable<Line>` is not implemented for `LineView`
    | ^^^^^^^^^^^^^^^^^^^
    = note: derive `Insertable` on an input struct with `#[insertable(entity = Line)]`, or add `insert` to `Line`'s `#[entity(..)]` to insert whole rows
    = note: for a `Model`, add `insert` to its options: `#[model(entity = Line, insert)]`; one with `insert(parent = ..)` is inserted only as a `#[loaded(insert)]` field of its parent's model
+   = note: a `Model` that writes the rows of its `#[loaded]` fields is no insert shape: only `insert::<Line>().value(..)` and `.values(..)` take one
 help: the trait `Insertable<Line>` is implemented for `Line`
   --> tests/ui/model_write_not_insertable.rs:7:27
    |
@@ -31,6 +32,7 @@ help: the trait `Insertable<Line>` is not implemented for `NewLine`
    | ^^^^^^^^^^^^^^^^^^
    = note: derive `Insertable` on an input struct with `#[insertable(entity = Line)]`, or add `insert` to `Line`'s `#[entity(..)]` to insert whole rows
    = note: for a `Model`, add `insert` to its options: `#[model(entity = Line, insert)]`; one with `insert(parent = ..)` is inserted only as a `#[loaded(insert)]` field of its parent's model
+   = note: a `Model` that writes the rows of its `#[loaded]` fields is no insert shape: only `insert::<Line>().value(..)` and `.values(..)` take one
 help: the trait `Insertable<Line>` is implemented for `Line`
   --> tests/ui/model_write_not_insertable.rs:7:27
    |
@@ -51,4 +53,5 @@ help: the trait `Updatable<Line>` is not implemented for `LineView`
    | ^^^^^^^^^^^^^^^^^^^
    = note: derive `Updatable` on a patch struct with `#[updatable(entity = Line)]`, or add `update` to `Line`'s `#[entity(..)]` to write whole rows back by id
    = note: for a `Model`, add `update` to its options and mark its key: `#[model(entity = Line, update)]` and `#[id]`
+   = note: a `Model` that writes the rows of its `#[loaded]` fields is no update shape: only `update::<Line>().one(..)` takes one
    = note: required for `LineView` to implement `UpdateValue<Line>`

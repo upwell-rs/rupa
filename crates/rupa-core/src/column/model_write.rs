@@ -158,20 +158,34 @@ pub fn with_values<V>(
     label = "expected `{T}` or `Option<{T}>`"
 )]
 pub trait KeyField<T> {
+    /// Whether the field is an `Option`, which can say that the row is not
+    /// stored yet.
+    const OPTIONAL: bool;
+
     /// The key, unless the row is not stored yet.
     fn key(&self) -> Option<&T>;
 }
 
 impl<T: ScalarColumn> KeyField<T> for T {
+    const OPTIONAL: bool = false;
+
     fn key(&self) -> Option<&T> {
         Some(self)
     }
 }
 
 impl<T: ScalarColumn> KeyField<T> for Option<T> {
+    const OPTIONAL: bool = true;
+
     fn key(&self) -> Option<&T> {
         self.as_ref()
     }
+}
+
+/// Whether a model's `#[id]` field of type `F`, for `column`'s key field, is
+/// an `Option`.
+pub const fn optional_key<F: KeyField<T>, E, T, K>(_column: &Column<E, T, K>) -> bool {
+    F::OPTIONAL
 }
 
 /// Compile-time check that a model's `#[id]` field of type `F` can be

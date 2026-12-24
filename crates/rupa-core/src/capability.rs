@@ -147,7 +147,8 @@ pub trait CanDelete: Relation {}
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not an insert shape for `{E}`",
     note = "derive `Insertable` on an input struct with `#[insertable(entity = {E})]`, or add `insert` to `{E}`'s `#[entity(..)]` to insert whole rows",
-    note = "for a `Model`, add `insert` to its options: `#[model(entity = {E}, insert)]`; one with `insert(parent = ..)` is inserted only as a `#[loaded(insert)]` field of its parent's model"
+    note = "for a `Model`, add `insert` to its options: `#[model(entity = {E}, insert)]`; one with `insert(parent = ..)` is inserted only as a `#[loaded(insert)]` field of its parent's model",
+    note = "a `Model` that writes the rows of its `#[loaded]` fields is no insert shape: only `insert::<{E}>().value(..)` and `.values(..)` take one"
 )]
 pub trait Insertable<E: Relation> {
     /// The columns the shape writes, in the order of
@@ -231,7 +232,8 @@ impl<I: IdValues> RowKey for Keyed<I> {}
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not an update shape for `{E}`",
     note = "derive `Updatable` on a patch struct with `#[updatable(entity = {E})]`, or add `update` to `{E}`'s `#[entity(..)]` to write whole rows back by id",
-    note = "for a `Model`, add `update` to its options and mark its key: `#[model(entity = {E}, update)]` and `#[id]`"
+    note = "for a `Model`, add `update` to its options and mark its key: `#[model(entity = {E}, update)]` and `#[id]`",
+    note = "a `Model` that writes the rows of its `#[loaded]` fields is no update shape: only `update::<{E}>().one(..)` takes one"
 )]
 pub trait Updatable<E: Relation> {
     /// Every column the shape can set, in the order of
