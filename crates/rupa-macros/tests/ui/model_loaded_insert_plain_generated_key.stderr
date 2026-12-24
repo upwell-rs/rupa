@@ -1,0 +1,11 @@
+error[E0080]: evaluation panicked: on an update, `insert` adds the rows of `posts` whose generated key is `None`, but the `#[id]` field of `PostEdit` that holds it is no `Option`
+  --> tests/ui/model_loaded_insert_plain_generated_key.rs:17:59
+   |
+17 | pub struct Adding { #[id] id: i64, name: String, #[loaded(insert)] posts: Vec<PostEdit> }
+   |                                                           ^^^^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: on an update, `insert` adds the rows of `posts` whose generated key is `None`, but the `#[id]` field of `PostEdit` that holds it is no `Option`
+  --> tests/ui/model_loaded_insert_plain_generated_key.rs:21:62
+   |
+21 | pub struct Replacing { #[id] id: i64, name: String, #[loaded(insert, delete)] posts: Vec<PostEdit> }
+   |                                                              ^^^^^^ evaluation of `_::_` failed here

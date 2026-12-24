@@ -1,4 +1,4 @@
-error[E0080]: evaluation panicked: `insert` with `update` inserts the rows of `posts` whose generated key is `None`, but the `#[id]` field of `PostEdit` that holds it is no `Option`
+error[E0080]: evaluation panicked: on an update, `insert` adds the rows of `posts` whose generated key is `None`, but the `#[id]` field of `PostEdit` that holds it is no `Option`
   --> tests/ui/model_loaded_write_plain_generated_key.rs:17:69
    |
 17 | pub struct UserEdit { #[id] id: Option<i64>, name: String, #[loaded(insert, update)] posts: Vec<PostEdit> }
