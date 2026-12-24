@@ -66,11 +66,7 @@ fn mysql_reads_the_whole_row_back_with_one_select() {
         ran,
         [
             insert(Orders::TABLE, vec![("note", text("gift"))], None),
-            read(
-                Orders::TABLE,
-                &COLUMNS,
-                equal("id", ExprNode::Call("LAST_INSERT_ID", Vec::new())),
-            ),
+            read(Orders::TABLE, &COLUMNS, equal("id", last_id()),),
             line(0),
         ]
     );

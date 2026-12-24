@@ -19,11 +19,6 @@ impl Relation for Tickets {
     ];
 }
 
-/// The last id MySQL generated on the connection.
-fn last_id() -> ExprNode {
-    ExprNode::Call("LAST_INSERT_ID", Vec::new())
-}
-
 /// Zero, which `LAST_INSERT_ID()` gives next unless an id is generated.
 fn remembered_zero() -> ExprNode {
     ExprNode::Call("LAST_INSERT_ID", vec![value(0)])

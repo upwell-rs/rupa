@@ -18,9 +18,11 @@ struct NumberedConsignment {
     label: String,
 }
 
-/// Inserts a consignment without an id, whose id is what `LAST_INSERT_ID()`
-/// gives after it.
-fn insert_earlier(exec: &MySqlExecutor) {
+/// Resets the schema and inserts a consignment without an id, whose id is
+/// what `LAST_INSERT_ID()` gives after it.
+fn reset_with_an_earlier_row(exec: &MySqlExecutor) {
+    exec.script(MYSQL_DDL).expect("reset schema");
+
     let id = insert::<Consignment>()
         .value(&PackedConsignment::new("earlier", &[]))
         .execute(exec)
@@ -79,8 +81,7 @@ fn item_parents(exec: &MySqlExecutor) -> Vec<i64> {
 }
 
 fn a_zero_key_gives_the_generated_id(exec: &MySqlExecutor) {
-    exec.script(MYSQL_DDL).expect("reset schema");
-    insert_earlier(exec);
+    reset_with_an_earlier_row(exec);
 
     let flat = insert_flat_zero(exec);
     let nested = insert_nested_zero(exec);
@@ -101,8 +102,7 @@ fn a_zero_key_gives_the_generated_id(exec: &MySqlExecutor) {
 fn a_stored_zero_key_is_never_taken_for_an_earlier_row(exec: &MySqlExecutor) {
     exec.script("SET SESSION sql_mode = CONCAT(@@sql_mode, ',NO_AUTO_VALUE_ON_ZERO')")
         .expect("zeros are stored");
-    exec.script(MYSQL_DDL).expect("reset schema");
-    insert_earlier(exec);
+    reset_with_an_earlier_row(exec);
 
     assert_eq!(insert_flat_zero(exec), 0);
     assert_eq!(
@@ -110,8 +110,7 @@ fn a_stored_zero_key_is_never_taken_for_an_earlier_row(exec: &MySqlExecutor) {
         [(0, "flat".into()), (1, "earlier".into())]
     );
 
-    exec.script(MYSQL_DDL).expect("reset schema");
-    insert_earlier(exec);
+    reset_with_an_earlier_row(exec);
 
     let nested = insert_nested_zero(exec);
 

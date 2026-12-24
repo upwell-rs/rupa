@@ -36,11 +36,7 @@ fn mysql_reads_an_identity_key_back_after_the_insert() {
         ran,
         [
             insert(Orders::TABLE, vec![("note", text("gift"))], None),
-            read(
-                Orders::TABLE,
-                &["id"],
-                equal("id", ExprNode::Call("LAST_INSERT_ID", Vec::new())),
-            ),
+            read(Orders::TABLE, &["id"], equal("id", last_id()),),
         ]
     );
     assert_eq!(graph.finish().expect("a key"), [Value::I64(7)]);
