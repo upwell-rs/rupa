@@ -31,6 +31,10 @@ pub(super) trait Signals {
     /// The span of a piece of work or a transaction.
     type Span;
 
+    /// Whether anything is told about observed work. Where nothing is, a call
+    /// that would only be observed is run as it is.
+    const LISTENS: bool;
+
     /// Keeps what `open` returns, or does not call it when nothing listens.
     fn hold<T>(open: impl FnOnce() -> T) -> Self::Held<T>;
 

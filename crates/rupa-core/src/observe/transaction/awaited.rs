@@ -42,8 +42,16 @@ pin_project! {
 impl<F: Future, S: Signals> Future for Within<'_, F, S> {
     type Output = F::Output;
 
+    #[cfg_attr(
+        not(any(feature = "tracing", feature = "log", feature = "metrics")),
+        inline(always)
+    )]
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
         let this = self.project();
+
+        if !S::LISTENS {
+            return this.run.poll(cx);
+        }
 
         this.transaction.within(|| this.run.poll(cx))
     }

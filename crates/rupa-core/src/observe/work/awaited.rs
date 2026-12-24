@@ -58,8 +58,17 @@ where
 {
     type Output = Result<T, E>;
 
+    #[cfg_attr(
+        not(any(feature = "tracing", feature = "log", feature = "metrics")),
+        inline
+    )]
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = self.project();
+
+        if !S::LISTENS {
+            return this.run.poll(cx);
+        }
+
         let result = ready!(this.observation.within(|| this.run.poll(cx)));
 
         this.observation.finish(End::of(&result));

@@ -71,6 +71,8 @@ impl Signals for Recorder {
     type Held<T> = Option<T>;
     type Span = String;
 
+    const LISTENS: bool = true;
+
     fn hold<T>(open: impl FnOnce() -> T) -> Option<T> {
         Some(open())
     }

@@ -42,6 +42,8 @@ impl Signals for Spans {
     type Held<T> = Option<T>;
     type Span = Span;
 
+    const LISTENS: bool = true;
+
     fn hold<T>(open: impl FnOnce() -> T) -> Option<T> {
         Some(open())
     }

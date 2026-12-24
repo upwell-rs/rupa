@@ -46,11 +46,19 @@ impl TransactionGuard {
     }
 
     /// Reports that the transaction was committed or the savepoint released.
+    #[cfg_attr(
+        not(any(feature = "tracing", feature = "log", feature = "metrics")),
+        inline
+    )]
     pub fn committed(&mut self) {
         self.0.finish(TransactionEnd::Committed);
     }
 
     /// Reports that the transaction or savepoint was rolled back.
+    #[cfg_attr(
+        not(any(feature = "tracing", feature = "log", feature = "metrics")),
+        inline
+    )]
     pub fn rolled_back(&mut self) {
         self.0.finish(TransactionEnd::RolledBack);
     }

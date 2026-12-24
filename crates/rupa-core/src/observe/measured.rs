@@ -13,6 +13,8 @@ impl Signals for Measured {
     type Held<T> = Option<T>;
     type Span = ();
 
+    const LISTENS: bool = true;
+
     fn hold<T>(open: impl FnOnce() -> T) -> Option<T> {
         Some(open())
     }
