@@ -37,12 +37,12 @@ pub(super) struct Linked {
     pub(super) pairs: Vec<(Input, Input)>,
 }
 
-/// A statement waiting for its outcome.
+/// A statement waiting for its outcome, what it answers, and the statement
+/// `read` that reads the row back once this one wrote it.
 #[derive(Debug)]
 pub(super) struct Running {
     pub(super) statement: Statement,
     pub(super) answer: Answer,
-    /// The statement reading the row back once this one wrote it.
     pub(super) read: Option<Statement>,
 }
 

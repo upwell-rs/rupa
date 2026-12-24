@@ -15,4 +15,7 @@ use crate::model::NestedInsert;
 use crate::row::ValueRows;
 use crate::value::SqlType;
 
-use fixtures::*;
+use fixtures::{
+    Line, Lines, Orders, RETURNING, Tokens, both, column, equal, insert, order, read, refused, row,
+    rows, run, text, update, update_order, value,
+};

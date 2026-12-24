@@ -22,12 +22,12 @@ pub(super) mod tests;
 ///
 /// It is built whole, then run once: [`next`](Self::next) and
 /// [`feed`](Self::feed) in turn until there is no statement left, then
-/// [`finish`](Self::finish). After an error it only repeats that error.
+/// [`finish`](Self::finish). The operations run in order, so those before the
+/// one being run are done. After an error it only repeats that error.
 #[derive(Debug, Default)]
 #[must_use = "a graph writes nothing until it is run"]
 pub struct Graph {
     ops: Vec<Op>,
-    /// The operation being run; those before it are done.
     at: usize,
     running: Option<Running>,
     yields: Vec<Input>,
@@ -67,6 +67,7 @@ impl Graph {
         let mut graph = Self::default();
 
         graph.failed = add(&mut graph).err();
+
         graph
     }
 
@@ -90,6 +91,11 @@ impl Graph {
     ///
     /// [`WriteError::NoKey`] for a key that is not there yet, and
     /// [`ResultError::Key`] for one that identifies no row.
+    ///
+    /// # Panics
+    ///
+    /// If `E` has no key: a model that updates marks its table's key with
+    /// `#[id]`, which does not compile for a table without one.
     pub fn update<'v, E: Relation>(
         &mut self,
         key: impl FnOnce(&mut KeyWriter<'v>) -> Result<(), KeyError>,
@@ -98,9 +104,10 @@ impl Graph {
     ) -> Result<NodeId, ResultError> {
         let no_key = || ResultError::from(WriteError::NoKey { table: E::TABLE });
 
-        if E::ID_COLUMNS.is_empty() {
-            return Err(no_key());
-        }
+        assert!(
+            !E::ID_COLUMNS.is_empty(),
+            "expected a table with a key to update a row of"
+        );
 
         let key = key_refs_with(E::ID_COLUMNS.len(), key).map_err(|error| match error {
             KeyError::Missing => no_key(),
@@ -148,12 +155,12 @@ impl Graph {
     /// The error of a model that can't be written, one the graph already
     /// failed with, or [`WriteError::KeyNotReturned`].
     pub fn ensure_runnable(&self, dialect: DialectId) -> Result<(), ResultError> {
+        let back = read_back(dialect);
+        let started = self.at + usize::from(self.running.is_some());
+
         if let Some(error) = &self.failed {
             return Err(error.clone());
         }
-
-        let back = read_back(dialect);
-        let started = self.at + usize::from(self.running.is_some());
 
         self.ops[started..].iter().try_for_each(|op| match op {
             Op::Row(row) => Ok(row.ensure_readable(back)?),
@@ -182,8 +189,10 @@ impl Graph {
         &mut self,
         dialect: DialectId,
     ) -> Result<Option<(&Statement, Expect)>, ResultError> {
-        if self.at == 0 || self.failed.is_some() {
-            self.ensure_runnable(dialect)?;
+        if (self.at == 0 || self.failed.is_some())
+            && let Err(error) = self.ensure_runnable(dialect)
+        {
+            return Err(self.fail(error));
         }
 
         if self.running.is_none() {
@@ -222,16 +231,29 @@ impl Graph {
     /// [`WriteError::NotFound`] when it wrote no row,
     /// [`WriteError::KeyNotReturned`] when a new row's key did not come back,
     /// [`ResultError::TooManyRows`] when it found several rows,
-    /// [`ResultError::ShapeMismatch`] for an outcome of another shape or
-    /// without a statement, and the error of a column that can't be read.
+    /// [`ResultError::ShapeMismatch`] for an outcome of another shape, and
+    /// the error of a column that can't be read. A graph that already failed
+    /// returns that error again.
+    ///
+    /// # Panics
+    ///
+    /// If the graph has not failed and has no statement waiting for an
+    /// outcome.
     pub fn feed(&mut self, outcome: Outcome) -> Result<(), ResultError> {
+        if let Some(error) = &self.failed {
+            return Err(error.clone());
+        }
+
         self.take(outcome).map_err(|error| self.fail(error))
     }
 
     fn take(&mut self, outcome: Outcome) -> Result<(), ResultError> {
-        let (Some(running), Some(Op::Row(row))) = (self.running.take(), self.ops.get_mut(self.at))
-        else {
-            return Err(ResultError::ShapeMismatch);
+        let running = self
+            .running
+            .take()
+            .expect("expected a statement from `next` for the outcome to answer");
+        let Some(Op::Row(row)) = self.ops.get_mut(self.at) else {
+            panic!("expected the running statement to write a row of the graph");
         };
 
         match (running.answer, outcome) {
@@ -265,8 +287,11 @@ impl Graph {
     ///
     /// # Errors
     ///
-    /// The error the graph failed with, or [`ResultError::ShapeMismatch`]
-    /// when it has not run to its end.
+    /// The error the graph failed with.
+    ///
+    /// # Panics
+    ///
+    /// If the graph has not failed and has not run to its end.
     pub fn finish(self) -> Result<Vec<Value>, ResultError> {
         let Self {
             ops,
@@ -280,9 +305,10 @@ impl Graph {
             return Err(error);
         }
 
-        if at < ops.len() {
-            return Err(ResultError::ShapeMismatch);
-        }
+        assert!(
+            at >= ops.len(),
+            "expected a graph run to its end before it is finished"
+        );
 
         Ok(yields
             .into_iter()

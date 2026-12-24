@@ -180,3 +180,18 @@ fn a_key_that_identifies_no_row_keeps_its_own_error() {
         }))
     ));
 }
+
+/// Events, which have no key.
+struct Events;
+
+impl Relation for Events {
+    const TABLE: TableRef = TableRef::new("events");
+    const ID_COLUMNS: &'static [&'static str] = &[];
+    const COLUMNS: &'static [ColumnMeta] = &[column("note", SqlType::Text)];
+}
+
+#[test]
+#[should_panic(expected = "a table with a key")]
+fn an_update_of_a_table_without_a_key_is_a_bug() {
+    let _ = Graph::default().update::<Events>(|_| Ok(()), [], &[]);
+}

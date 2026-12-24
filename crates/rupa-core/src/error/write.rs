@@ -3,7 +3,15 @@
 use crate::ir::TableRef;
 
 /// Why a model could not be written. Every variant names the table of the
-/// row that failed, never a value of it; nothing the model wrote is kept.
+/// row that failed, never a value of it.
+///
+/// A write of several statements rolls back, so nothing the model wrote is
+/// kept. A write of one statement has no transaction: an insert has stored
+/// its row when the key it gets back turns out to be `NULL`
+/// ([`KeyNotReturned`](Self::KeyNotReturned)) or not readable as the entity's
+/// id type, and an update has changed several rows when it fails with
+/// [`ResultError::TooManyRows`](crate::ResultError::TooManyRows). Both take an
+/// entity that does not match its table.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 #[must_use]

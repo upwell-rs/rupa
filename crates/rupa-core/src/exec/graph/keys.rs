@@ -23,11 +23,11 @@ pub enum Input {
     Stored(StoredColumn),
 }
 
-/// The place of a column read back from a row of a graph.
+/// The place of a column read back from a row of a graph: the row, and the
+/// column's position among those read back from it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StoredColumn {
     pub(super) node: NodeId,
-    /// Its position among the columns read back from the row.
     pub(super) at: usize,
 }
 
