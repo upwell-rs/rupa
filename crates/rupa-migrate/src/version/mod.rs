@@ -1,5 +1,8 @@
 use std::fmt;
 
+#[cfg(any(feature = "sync", feature = "async"))]
+use rupa_core::observe::MigrationVersion;
+
 /// The explicit grammar and ordering convention for one migration stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum VersionScheme {
@@ -56,6 +59,19 @@ impl VersionScheme {
             }),
             _ => Err(invalid()),
         }
+    }
+}
+
+impl Version {
+    /// The version as observations report it, spelled as `Display` does.
+    #[cfg(any(feature = "sync", feature = "async"))]
+    pub(crate) const fn reported(self) -> MigrationVersion {
+        let digits = match self.scheme {
+            VersionScheme::Numbered => 1,
+            VersionScheme::UtcTimestamp => 14,
+        };
+
+        MigrationVersion::new(self.value, digits)
     }
 }
 
