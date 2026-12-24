@@ -16,7 +16,9 @@ use rupa_driver_sqlx::{Backend, PoolBackend, SqlxError, SqlxExecutor, SqlxPool};
 
 #[path = "../common/mod.rs"]
 mod common;
+mod first_fetch;
 mod mysql;
+mod observer;
 mod postgres;
 mod sqlite;
 

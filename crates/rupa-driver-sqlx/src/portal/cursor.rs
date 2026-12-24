@@ -1,30 +1,24 @@
-//! Streamed results on [`SqlxExecutor`]: its async `Portal`, and the cursor
-//! it reads with.
+//! The async `Portal` of [`SqlxExecutor`], and the cursor it reads with.
 
 use std::future::Future;
 use std::mem;
 use std::num::NonZeroUsize;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::task::{Context, Poll, ready};
 use std::vec;
 
-use futures_util::lock::MutexGuard;
+use futures_util::TryFutureExt;
 use futures_util::stream::{self, Stream};
-use futures_util::{StreamExt as _, TryFutureExt, TryStreamExt};
 use rupa_core::Dialect as _;
 use rupa_core::asynchronous::{Executor as _, Portal, Snapshot, within_snapshot};
 use rupa_core::exec::Outcome;
-use rupa_core::ir::{Statement, TxStatement};
-use rupa_core::observe::{SqlText, StatementInfo, awaited};
+use rupa_core::ir::Statement;
+use rupa_core::observe::SqlText;
 use rupa_core::query::Expect;
 use rupa_core::row::AsyncRowCursor;
 use rupa_core::tx::Reading;
-use rupa_sql::CachedSql;
 use rupa_sql::cursor::server_batch;
 
-use crate::composites::Connection;
-use crate::executor::arguments;
 use crate::rows::SqlxRow;
 use crate::{Backend, SqlxError, SqlxExecutor};
 
@@ -197,173 +191,6 @@ impl<DB: Backend> AsyncRowCursor for SqlxCursor<'_, DB> {
         }
 
         self.poll_control(cx, false)
-    }
-}
-
-/// Where a declared cursor's stream is: the rows of the last `FETCH`, and
-/// whether a full batch says more may follow. It locks the connection for
-/// each `FETCH`, so that the statements loading `#[loaded]` fields run
-/// between two.
-struct Batches<'c, DB: Backend> {
-    exec: &'c SqlxExecutor<DB>,
-    fetch: Arc<str>,
-    size: usize,
-    rows: vec::IntoIter<DB::Row>,
-    more: bool,
-}
-
-impl<DB: Backend> Batches<'_, DB> {
-    /// The next row, fetching the next batch when the last one is read and
-    /// closing the cursor after the last row.
-    async fn step(mut self) -> Result<Option<(DB::Row, Self)>, SqlxError> {
-        loop {
-            if let Some(row) = self.rows.next() {
-                return Ok(Some((row, self)));
-            }
-
-            let mut conn = self.exec.conn.lock().await;
-
-            if !self.more {
-                self.exec.close_owed(&mut conn).await?;
-
-                return Ok(None);
-            }
-
-            let rows = self.exec.fetch(&mut conn, &self.fetch).await?;
-
-            self.more = rows.len() == self.size;
-            self.rows = rows.into_iter();
-        }
-    }
-}
-
-impl<DB: Backend> SqlxExecutor<DB> {
-    /// The connection for a stream, which entered the gate already, with
-    /// what the connection owes sent. It waits for the statements that
-    /// passed their busy check first, without holding the connection.
-    async fn ready(&self) -> Result<MutexGuard<'_, Connection<DB>>, SqlxError> {
-        self.gate.idle().await;
-
-        let mut conn = self.conn.lock().await;
-
-        self.clean_on(&mut conn).await?;
-
-        Ok(conn)
-    }
-
-    /// Runs `rendered` beside an open cursor, whose reading guard stands
-    /// in for the busy check. `info` describes it but for its text, which
-    /// only `rendered`, owned here, can lend.
-    async fn beside(
-        &self,
-        mut info: StatementInfo<'static>,
-        rendered: CachedSql,
-        expect: Expect,
-    ) -> Result<Outcome, SqlxError> {
-        let mut conn = self.conn.lock().await;
-
-        info.sql = SqlText::from(rendered.reported());
-
-        awaited(
-            info,
-            self.slow,
-            self.run_rendered(&mut conn, &rendered, expect),
-        )
-        .await
-    }
-
-    /// Sends the `BEGIN` or `COMMIT` of the snapshot an open cursor owns,
-    /// after what the connection owes; the cursor's reading guard stands
-    /// in for the busy check.
-    async fn snapshot_control(&self, statement: TxStatement) -> Result<(), SqlxError> {
-        let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
-        let mut conn = self.ready().await?;
-
-        DB::script(&mut conn, &sql)
-            .await
-            .map_err(|e| self.failed(e))?;
-        self.locks.after_control(&statement);
-
-        Ok(())
-    }
-
-    /// Rows read as sqlx reads them. sqlx sends the statement when its
-    /// stream is first polled, so opening reads the first row.
-    async fn lazy(
-        &self,
-        statement: Statement,
-    ) -> Result<impl Stream<Item = Result<DB::Row, SqlxError>> + Send + '_, SqlxError> {
-        let mut conn = self.ready().await?;
-        let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
-        let info = self.info(&statement, SqlText::from(rendered.reported()));
-        let (first, rows) = awaited(info, self.slow, async {
-            let args = arguments(&mut conn, &rendered.params)
-                .await
-                .map_err(|e| self.failed(e))?;
-            let mut rows = DB::lazy(conn, Arc::clone(&rendered.sql), args, rendered.keep)
-                .map_err(|e| self.failed(e))
-                .fuse();
-            let first = rows.try_next().await?;
-
-            Ok::<_, SqlxError>((first, rows))
-        })
-        .await?;
-
-        Ok(stream::iter(first.map(Ok)).chain(rows))
-    }
-
-    /// Rows fetched `size` at a time through a server-side cursor, which
-    /// the transaction the stream runs in keeps. `DECLARE` binds the
-    /// query's parameters.
-    async fn declared(
-        &self,
-        statement: Statement,
-        size: NonZeroUsize,
-    ) -> Result<impl Stream<Item = Result<DB::Row, SqlxError>> + Send + '_, SqlxError> {
-        let mut conn = self.ready().await?;
-        let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
-        let id = self.cursor_ids.next();
-        let info = self.info(&statement, SqlText::from(rendered.reported()));
-
-        awaited(info, self.slow, async {
-            let args = arguments(&mut conn, &rendered.params)
-                .await
-                .map_err(|e| self.failed(e))?;
-
-            DB::fetch_once(&mut conn, Arc::from(id.declare(&rendered.sql)), args)
-                .await
-                .map_err(|e| self.failed(e))
-        })
-        .await?;
-        self.open_cursor.opened(id);
-
-        drop(conn);
-
-        let batches = Batches {
-            exec: self,
-            fetch: Arc::from(id.fetch(size)),
-            size: size.get(),
-            rows: Vec::new().into_iter(),
-            more: true,
-        };
-
-        Ok(stream::try_unfold(batches, Batches::step))
-    }
-
-    /// The next batch of a declared cursor. A failure aborted the
-    /// transaction, whose rollback closes the cursor.
-    async fn fetch(
-        &self,
-        conn: &mut DB::Connection,
-        sql: &Arc<str>,
-    ) -> Result<Vec<DB::Row>, SqlxError> {
-        DB::fetch_once(conn, Arc::clone(sql), DB::Arguments::default())
-            .await
-            .map_err(|e| {
-                self.open_cursor.forget();
-
-                self.failed(e)
-            })
     }
 }
 
