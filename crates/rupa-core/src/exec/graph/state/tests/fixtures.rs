@@ -10,7 +10,7 @@ pub(super) const fn column(name: &'static str, sql_type: SqlType) -> ColumnMeta 
 }
 
 /// Orders, whose key is an identity.
-pub(super) struct Orders;
+pub(in crate::exec::graph) struct Orders;
 
 impl Relation for Orders {
     const TABLE: TableRef = TableRef::new("orders");
@@ -52,9 +52,9 @@ impl Relation for Tokens {
 }
 
 /// A line of an order.
-pub(super) struct Line {
-    pub(super) number: i32,
-    pub(super) sku: &'static str,
+pub(in crate::exec::graph) struct Line {
+    pub(in crate::exec::graph) number: i32,
+    pub(in crate::exec::graph) sku: &'static str,
 }
 
 impl NestedInsert<Lines> for Line {
@@ -69,10 +69,10 @@ impl NestedInsert<Lines> for Line {
 }
 
 /// An order with its lines.
-pub(super) struct Order {
-    pub(super) id: Option<i64>,
-    pub(super) note: &'static str,
-    pub(super) lines: Vec<Line>,
+pub(in crate::exec::graph) struct Order {
+    pub(in crate::exec::graph) id: Option<i64>,
+    pub(in crate::exec::graph) note: &'static str,
+    pub(in crate::exec::graph) lines: Vec<Line>,
 }
 
 impl NestedInsert<Orders> for Order {
@@ -108,7 +108,7 @@ impl UpdateModel<Orders> for Order {
     }
 }
 
-pub(super) fn order(id: Option<i64>, lines: Vec<Line>) -> Order {
+pub(in crate::exec::graph) fn order(id: Option<i64>, lines: Vec<Line>) -> Order {
     Order {
         id,
         note: "gift",
@@ -184,7 +184,7 @@ pub(super) fn rows(rows: Vec<Vec<Value>>) -> Outcome {
     Outcome::Rows(Box::new(ValueRows::new(rows)))
 }
 
-pub(super) fn row(values: Vec<Value>) -> Outcome {
+pub(in crate::exec::graph) fn row(values: Vec<Value>) -> Outcome {
     rows(vec![values])
 }
 

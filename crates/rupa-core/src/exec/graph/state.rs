@@ -15,7 +15,7 @@ use super::op::{Answer, Linked, Op, ReadBack, Running, resolve};
 use super::row::Row;
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 
 /// Everything one call writes, in order. It names no model or entity type,
 /// so any connection can run it, an erased one too.
