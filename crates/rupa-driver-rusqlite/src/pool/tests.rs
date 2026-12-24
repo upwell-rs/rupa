@@ -1,4 +1,5 @@
 use super::*;
+use rupa_core::sync::Pool;
 use std::path::PathBuf;
 
 #[test]
@@ -44,4 +45,19 @@ fn urls() {
         }),
         "the URL is kept without its password"
     );
+}
+
+#[test]
+fn the_slow_statement_threshold_reaches_connections() {
+    let threshold = Some(Duration::from_millis(200));
+    let mut config = DbConfig::new("sqlite::memory:");
+
+    config.pool = PoolConfig::default().slow_statement(threshold);
+
+    let pool = SqlitePool::connect(&config).expect("a pool");
+    let pooled = pool.get().expect("a connection");
+    let single = <SqlitePool as Connect>::connect_one(&config).expect("a connection");
+
+    assert_eq!(pooled.slow, Slow::from(threshold));
+    assert_eq!(single.slow, Slow::from(threshold));
 }

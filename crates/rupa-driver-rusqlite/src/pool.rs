@@ -28,6 +28,7 @@ use rupa_core::Sqlite;
 use rupa_core::config::{DbConfig, PoolConfig, SqliteOptions};
 pub use rupa_core::config::{JournalMode, OpenMode, SqliteTarget, SqliteUrlError};
 use rupa_core::error::{ConnectError, DatabaseError};
+use rupa_core::observe::Slow;
 use rupa_core::pool::Pooled;
 use rupa_core::pool::r2d2 as glue;
 use rupa_core::sync::{Connect, OwnedTx, TxConnection};
@@ -57,6 +58,7 @@ pub struct SqliteManager {
     foreign_keys: bool,
     journal_mode: Option<JournalMode>,
     statement_cache_size: Option<usize>,
+    slow: Slow,
     on_connect: Option<Arc<InitFn>>,
 }
 
@@ -74,6 +76,7 @@ impl SqliteManager {
             foreign_keys: options.foreign_keys,
             journal_mode: options.journal_mode,
             statement_cache_size: options.statement_cache_size,
+            slow: Slow::default(),
             on_connect: None,
         }
     }
@@ -103,6 +106,12 @@ impl SqliteManager {
         f: impl Fn(&mut rusqlite::Connection) -> rusqlite::Result<()> + Send + Sync + 'static,
     ) -> Self {
         self.on_connect = Some(Arc::new(f));
+        self
+    }
+
+    /// Passes the pool config's `slow_statement` to every connection.
+    fn slow_statement(mut self, threshold: Option<Duration>) -> Self {
+        self.slow = Slow::from(threshold);
         self
     }
 
@@ -149,6 +158,7 @@ impl fmt::Debug for SqliteManager {
             .field("foreign_keys", &self.foreign_keys)
             .field("journal_mode", &self.journal_mode)
             .field("statement_cache_size", &self.statement_cache_size)
+            .field("slow_statement", &self.slow)
             .field("on_connect", &self.on_connect.is_some())
             .finish()
     }
@@ -163,6 +173,8 @@ impl r2d2::ManageConnection for SqliteManager {
         if let Some(size) = self.statement_cache_size {
             conn.set_statement_cache_size(size);
         }
+
+        conn.slow = self.slow;
 
         Ok(conn)
     }
@@ -197,6 +209,7 @@ impl SqlitePool {
     /// [`SqliteTarget::Memory`] the pool keeps exactly one connection open
     /// and never recycles it, whatever `config` says.
     pub fn new(manager: SqliteManager, config: &PoolConfig) -> Result<Self, SqliteError> {
+        let manager = manager.slow_statement(config.slow_statement);
         let builder = glue::builder(config);
         let builder = match manager.target {
             SqliteTarget::Memory => builder
@@ -225,7 +238,9 @@ impl Connect for SqlitePool {
     }
 
     fn connect_one(config: &DbConfig) -> Result<SqliteExecutor, ConnectError> {
-        r2d2::ManageConnection::connect(&manager(config)?)
+        let manager = manager(config)?.slow_statement(config.pool.slow_statement);
+
+        r2d2::ManageConnection::connect(&manager)
             .map_err(|e| ConnectError::Connect(DatabaseError::new(e)))
     }
 }

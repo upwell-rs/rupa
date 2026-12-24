@@ -1,6 +1,7 @@
 //! The executor on one `rusqlite::Connection`, and its transactions.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use rupa_core::DynPortal;
 use rupa_core::Sqlite;
@@ -9,15 +10,19 @@ use rupa_core::error::ResultError;
 use rupa_core::exec::{Engine, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::LockKey;
+use rupa_core::observe::{Slow, SqlText, StatementInfo, now};
 use rupa_core::prepared::Bound;
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
-use rupa_sql::Keep;
+use rupa_sql::{CachedSql, Keep};
 
-use crate::statement::run;
-use crate::value::{Param, ParamRef};
+use crate::statement::{run, run_rendered};
+use crate::value::ParamRef;
 use crate::{ForeignKeysUnchanged, SqliteError};
+
+#[cfg(test)]
+mod tests;
 
 /// Prepared statements cached per connection.
 pub const STATEMENT_CACHE_CAPACITY: usize = 128;
@@ -35,6 +40,7 @@ pub struct SqliteExecutor {
     pending: PendingRollback,
     slot: TxSlot,
     pub(crate) gate: Gate,
+    pub(crate) slow: Slow,
     #[cfg(feature = "migrations")]
     pub(crate) migration: rupa_migrate::protocol::sqlite::State,
 }
@@ -63,6 +69,7 @@ impl SqliteExecutor {
             pending: PendingRollback::default(),
             slot: TxSlot::default(),
             gate: Gate::new(),
+            slow: Slow::default(),
             #[cfg(feature = "migrations")]
             migration: rupa_migrate::protocol::sqlite::State::default(),
         })
@@ -73,6 +80,16 @@ impl SqliteExecutor {
     pub fn set_statement_cache_size(&mut self, capacity: usize) {
         self.connection()
             .set_prepared_statement_cache_capacity(capacity);
+    }
+
+    /// Reports a statement that runs for `threshold` or longer as slow. It
+    /// has effect only with a feature that reports statements (`tracing`).
+    /// A pool sets it from
+    /// [`PoolConfig::slow_statement`](rupa_core::config::PoolConfig::slow_statement).
+    pub fn with_slow_statement(mut self, threshold: Duration) -> Self {
+        self.slow = Slow::from(Some(threshold));
+
+        self
     }
 
     /// Turns foreign key enforcement on or off, so references are enforced as
@@ -153,26 +170,44 @@ impl SqliteExecutor {
         self.conn.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The connection for one statement: past the busy check, with any owed
+    /// rollback sent.
+    fn ready(&self) -> Result<Admitted<'_, MutexGuard<'_, rusqlite::Connection>>, SqliteError> {
+        let conn = self.lock()?;
+
+        self.clean_on(&conn)?;
+
+        Ok(conn)
+    }
+
+    /// Runs `send`, which prepares and runs `statement` as `sql`, and reports
+    /// it.
+    pub(crate) fn observed<T>(
+        &self,
+        statement: &Statement,
+        sql: SqlText<'_>,
+        send: impl FnOnce() -> Result<T, SqliteError>,
+    ) -> Result<T, SqliteError> {
+        now(
+            StatementInfo::new(DialectId::Sqlite, statement, sql),
+            self.slow,
+            send,
+        )
+    }
+
+    /// Renders `statement` and hands it to `send` with the ready connection.
+    ///
     /// Rendered SQL is cached by statement shape, prepared statements by
     /// SQL text: a repeated query skips both rendering and parsing.
     pub(crate) fn dispatch(
         &self,
         statement: &Statement,
-        expect: Expect,
+        send: impl FnOnce(&rusqlite::Connection, &CachedSql) -> Result<Outcome, SqliteError>,
     ) -> Result<Outcome, SqliteError> {
-        let conn = self.lock()?;
-
-        self.clean_on(&conn)?;
-
+        let conn = self.ready()?;
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
 
-        run(
-            &conn,
-            &rendered.sql,
-            rendered.keep,
-            rendered.params.iter().map(Param),
-            expect,
-        )
+        send(&conn, &rendered)
     }
 
     /// A statement built once, rendered once and prepared by its SQL text,
@@ -182,17 +217,17 @@ impl SqliteExecutor {
             rupa_sql::prepare(statement, &self.dialect)
         })?;
         let values = prepared.values(bound.values()).map_err(ResultError::from)?;
-        let conn = self.lock()?;
+        let conn = self.ready()?;
 
-        self.clean_on(&conn)?;
-
-        run(
-            &conn,
-            prepared.sql(),
-            Keep::Cached,
-            values.map(ParamRef),
-            expect,
-        )
+        self.observed(bound.statement(), SqlText::Fixed(prepared.sql()), || {
+            run(
+                &conn,
+                prepared.sql(),
+                Keep::Cached,
+                values.map(ParamRef),
+                expect,
+            )
+        })
     }
 
     /// Sends the rollback a dropped transaction owes, on the locked `conn`.
@@ -244,7 +279,11 @@ impl Executor for SqliteExecutor {
         #[cfg(feature = "migrations")]
         self.migration.outside_run()?;
 
-        self.dispatch(statement, expect)
+        self.dispatch(statement, |conn, rendered| {
+            self.observed(statement, SqlText::from(rendered.reported()), || {
+                run_rendered(conn, rendered, expect)
+            })
+        })
     }
 
     fn execute_bound(&self, bound: Bound<'_>, expect: Expect) -> Result<Outcome, SqliteError> {
@@ -261,10 +300,7 @@ impl Executor for SqliteExecutor {
 
 impl TxConnection for SqliteExecutor {
     fn control(&self, statement: TxStatement) -> Result<(), SqliteError> {
-        let conn = self.lock()?;
-
-        self.clean_on(&conn)?;
-
+        let conn = self.ready()?;
         let sql = rupa_sql::render_tx(&statement, &self.dialect)?;
 
         Ok(conn.execute_batch(&sql)?)

@@ -15,6 +15,7 @@ use rupa_migrate::protocol::SqlState;
 use rupa_migrate::protocol::sqlite::{self, State};
 use rupa_migrate::protocol::sync::{Io, SqliteIo};
 
+use crate::statement::run_rendered;
 use crate::value::{Param, from_sql};
 use crate::{SqliteError, SqliteExecutor};
 
@@ -134,7 +135,9 @@ impl SqliteExecutor {
     ) -> Result<Outcome, SqliteError> {
         sqlite::sync::user_begin(self)?;
 
-        let result = self.dispatch(statement, expect);
+        let result = self.dispatch(statement, |conn, rendered| {
+            run_rendered(conn, rendered, expect)
+        });
         let ended = sqlite::sync::user_end(self);
 
         result.and_then(|outcome| ended.map(|()| outcome))

@@ -6,6 +6,7 @@ use std::sync::MutexGuard;
 
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
+use rupa_core::observe::SqlText;
 use rupa_core::query::Expect;
 use rupa_core::row::RowCursor;
 use rupa_core::sync::{Portal, begin_snapshot};
@@ -15,7 +16,7 @@ use rusqlite::fallible_streaming_iterator::FallibleStreamingIterator;
 use rusqlite::{Connection, Rows};
 use self_cell::{MutBorrow, self_cell};
 
-use crate::statement::{Source, prepare, run};
+use crate::statement::{Source, prepare, run_rendered};
 use crate::value::{Param, from_sql};
 use crate::{SqliteError, SqliteExecutor, SqliteTx};
 
@@ -104,13 +105,11 @@ impl RowCursor for SqliteCursor<'_> {
             .map_err(SqliteError::from)
             .and_then(|rendered| {
                 self.held.with_dependent(|_, running| {
-                    run(
-                        running.conn,
-                        &rendered.sql,
-                        rendered.keep,
-                        rendered.params.iter().map(Param),
-                        expect,
-                    )
+                    let sql = SqlText::from(rendered.reported());
+
+                    self.exec.observed(statement, sql, || {
+                        run_rendered(running.conn, &rendered, expect)
+                    })
                 })
             });
 
@@ -172,15 +171,20 @@ impl Portal for SqliteExecutor {
         self.clean_on(&conn)?;
 
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
-        let held = Held::try_new(conn, |conn| {
-            let prepared = prepare(conn, &rendered.sql, rendered.keep)?;
-            let rows = Stepping::try_new(MutBorrow::new(prepared), |prepared| {
-                let params = rusqlite::params_from_iter(rendered.params.iter().map(Param));
+        let sql = SqlText::from(rendered.reported());
+        let held = self.observed(&statement, sql, || {
+            let held = Held::try_new(conn, |conn| {
+                let prepared = prepare(conn, &rendered.sql, rendered.keep)?;
+                let rows = Stepping::try_new(MutBorrow::new(prepared), |prepared| {
+                    let params = rusqlite::params_from_iter(rendered.params.iter().map(Param));
 
-                prepared.borrow_mut().query(params)
+                    prepared.borrow_mut().query(params)
+                })?;
+
+                Ok::<_, rusqlite::Error>(Running { conn, rows })
             })?;
 
-            Ok::<_, rusqlite::Error>(Running { conn, rows })
+            Ok(held)
         })?;
 
         Ok(SqliteCursor {
