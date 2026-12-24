@@ -1,5 +1,7 @@
+//! `insert` on a model without a required column.
 use rupa::prelude::*;
 
+/// An order, whose customer an insert must give.
 #[derive(Entity)]
 #[entity(table = "orders", insert)]
 pub struct Order { #[id(generated)] pub id: i64, pub customer: String, pub note: Option<String> }

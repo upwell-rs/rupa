@@ -1,17 +1,17 @@
 error[E0080]: evaluation panicked: `note` is a column of the model's own table, named through another path than `entity`'s: write `#[from(note)]`, so that it is written too
-  --> tests/ui/model_write_base_alias.rs:18:65
+  --> tests/ui/model_write_base_alias.rs:21:65
    |
-18 | pub struct ByAlias { #[id] id: i64, tag: Option<String>, #[from(Purchase::note)] note: Option<String> }
+21 | pub struct ByAlias { #[id] id: i64, tag: Option<String>, #[from(Purchase::note)] note: Option<String> }
    |                                                                 ^^^^^^^^ evaluation of `_` failed here
 
 error[E0080]: evaluation panicked: `note` is a column of the model's own table, named through another path than `entity`'s: write `#[from(note)]`, so that it is written too
-  --> tests/ui/model_write_base_alias.rs:23:65
+  --> tests/ui/model_write_base_alias.rs:26:65
    |
-23 | pub struct ByPath<K> { #[id] id: K, tag: Option<String>, #[from(models::Order::note)] note: Option<String> }
+26 | pub struct ByPath<K> { #[id] id: K, tag: Option<String>, #[from(models::Order::note)] note: Option<String> }
    |                                                                 ^^^^^^ evaluation of `_` failed here
 
 error[E0080]: evaluation panicked: `note` is a column of the model's own table, named through another path than `entity`'s: write `#[from(note)]`, so that it is written too
-  --> tests/ui/model_write_base_alias.rs:28:39
+  --> tests/ui/model_write_base_alias.rs:31:39
    |
-28 | pub struct BySource { id: i64, #[from(Purchase::note, source = 0)] note: Option<String> }
+31 | pub struct BySource { id: i64, #[from(Purchase::note, source = 0)] note: Option<String> }
    |                                       ^^^^^^^^ evaluation of `_` failed here

@@ -1,11 +1,11 @@
 error[E0080]: evaluation panicked: the `#[id]` fields of `ByNote` must be the id fields of the entity, all of them, in the entity's order
-  --> tests/ui/model_write_wrong_id.rs:10:32
+  --> tests/ui/model_write_wrong_id.rs:12:32
    |
-10 | pub struct ByNote { id: i64, #[id] note: String }
+12 | pub struct ByNote { id: i64, #[id] note: String }
    |                                ^^ evaluation of `_` failed here
 
 error[E0080]: evaluation panicked: the `#[id]` fields of `HalfKey` must be the id fields of the entity, all of them, in the entity's order
-  --> tests/ui/model_write_wrong_id.rs:19:24
+  --> tests/ui/model_write_wrong_id.rs:22:24
    |
-19 | pub struct HalfKey { #[id] order_id: i64, line_no: i64, sku: String }
+22 | pub struct HalfKey { #[id] order_id: i64, line_no: i64, sku: String }
    |                        ^^ evaluation of `_` failed here

@@ -1,8 +1,11 @@
+//! A column of the model's own table, named through another path.
 use rupa::prelude::*;
 
 mod models {
+    //! The entity, reached by a longer path.
     use rupa::prelude::*;
 
+    /// An order with a tag and a note.
     #[derive(Entity)]
     #[entity(table = "orders", insert)]
     pub struct Order { #[id] pub id: i64, pub tag: Option<String>, pub note: Option<String> }

@@ -1,5 +1,7 @@
+//! `insert` on a model whose rows are groups.
 use rupa::prelude::*;
 
+/// An order of a customer.
 #[derive(Entity)]
 #[entity(table = "orders", insert)]
 pub struct Order { #[id] pub id: i64, pub customer: String }

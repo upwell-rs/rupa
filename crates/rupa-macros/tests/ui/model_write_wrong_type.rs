@@ -1,5 +1,7 @@
+//! A written field of another type than its column.
 use rupa::prelude::*;
 
+/// An order with a required note.
 #[derive(Entity)]
 #[entity(table = "orders", insert)]
 pub struct Order { #[id] pub id: i64, pub note: String }

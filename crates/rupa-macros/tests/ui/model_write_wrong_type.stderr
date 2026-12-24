@@ -1,7 +1,7 @@
 error[E0277]: this field's type `Option<String>` does not match the entity's field
-  --> tests/ui/model_write_wrong_type.rs:10:40
+  --> tests/ui/model_write_wrong_type.rs:12:40
    |
-10 | pub struct Note { #[id] id: i64, note: Option<String> }
+12 | pub struct Note { #[id] id: i64, note: Option<String> }
    |                                        ^^^^^^ expected the entity field's type
    |
    = help: the trait `rupa::__macro_support::FieldIs<Option<String>>` is not implemented for `rupa::Column<InJoin, String, rupa::Scalar>`
