@@ -111,6 +111,7 @@ fn scheme_of(url: &str) -> Option<String> {
         && scheme
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+
     valid.then(|| scheme.to_ascii_lowercase())
 }
 
@@ -181,12 +182,14 @@ impl<'de> Deserialize<'de> for DbConfig {
                 })?)
             }
         };
+
         let driver = match name {
             None => DriverConfig::Auto,
             Some(name) => {
                 DriverConfig::from_parts(&name, raw.options).map_err(de::Error::custom)?
             }
         };
+
         Ok(DbConfig {
             url: raw.url.0,
             pool: raw.pool,

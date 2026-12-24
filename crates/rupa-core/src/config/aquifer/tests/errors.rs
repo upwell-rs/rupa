@@ -1,9 +1,8 @@
 //! Errors name the refused option and never contain a config value.
 
-use std::error::Error;
-
 use super::load;
 use crate::config::{DbConfig, SqliteOptions};
+use crate::test_support::assert_hides_the_password;
 
 #[test]
 fn a_refused_duration_names_its_option() {
@@ -24,17 +23,6 @@ fn a_refused_duration_names_its_option() {
             error.contains(&format!("invalid `{option}`: expected a duration such as")),
             "{error}"
         );
-    }
-}
-
-/// Asserts that no error in `error`'s chain contains the password.
-fn assert_hides_the_password(error: &dyn Error) {
-    let mut source = Some(error);
-
-    while let Some(current) = source {
-        assert!(!format!("{current}").contains("s3cret"), "{current}");
-        assert!(!format!("{current:?}").contains("s3cret"), "{current:?}");
-        source = current.source();
     }
 }
 

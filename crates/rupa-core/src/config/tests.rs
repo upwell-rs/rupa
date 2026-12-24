@@ -1,3 +1,6 @@
+//! The serialized form of the config types, their setters, and what their
+//! errors leave out.
+
 use std::time::Duration;
 
 use serde_json::json;
@@ -72,6 +75,7 @@ fn durations() {
         assert_eq!(parse_duration(text), Ok(d), "{text}");
         assert_eq!(parse_duration(&format_duration(d)), Ok(d));
     }
+
     assert_eq!(parse_duration("5 parsecs"), Err(DurationError::Unit));
 }
 
@@ -204,6 +208,7 @@ fn refused_durations_carry_the_parsers_error() {
     let DurationError::Number { source } = &empty else {
         panic!("expected a number error, got {empty:?}");
     };
+
     assert_eq!(Some(source), "".parse::<f64>().err().as_ref());
     assert_eq!(huge, DurationError::Unit);
     assert!(

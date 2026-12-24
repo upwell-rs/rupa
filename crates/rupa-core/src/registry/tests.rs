@@ -1,7 +1,8 @@
-use std::error::Error as _;
+//! Driver resolution and untyped options, and that their errors hide secrets.
 
 use super::*;
 use crate::config::{DriverConfig, DurationError};
+use crate::test_support::assert_hides_the_password;
 
 #[test]
 fn a_url_without_a_scheme_is_reported_without_its_password() {
@@ -92,14 +93,6 @@ fn a_refused_duration_or_boolean_is_reported_without_its_text() {
     let strict = options.bool("strict").expect_err("a URL is no boolean");
 
     for error in [timeout, strict] {
-        let debug = format!("{error:?}");
-
-        assert!(!debug.contains("s3cret"), "{debug}");
-        assert!(!error.to_string().contains("s3cret"), "{error}");
-
-        for source in std::iter::successors(error.source(), |&source| source.source()) {
-            assert!(!source.to_string().contains("s3cret"), "{source}");
-            assert!(!format!("{source:?}").contains("s3cret"), "{source:?}");
-        }
+        assert_hides_the_password(&error);
     }
 }

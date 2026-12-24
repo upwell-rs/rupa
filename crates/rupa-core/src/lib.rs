@@ -60,6 +60,8 @@ pub mod sem;
 pub mod subquery;
 #[cfg(feature = "sync")]
 pub mod sync;
+#[cfg(test)]
+mod test_support;
 pub mod tx;
 pub mod value;
 pub mod varchar;
