@@ -84,7 +84,7 @@ struct Entry {
 }
 
 /// An entry whose value is any type its column can be read into and written
-/// from, and whose key may be unset.
+/// from, and whose key may be unset for an update.
 #[derive(Debug, Clone, PartialEq, Model)]
 #[model(entity = Entry, insert, update)]
 struct EntryEdit<K, V> {

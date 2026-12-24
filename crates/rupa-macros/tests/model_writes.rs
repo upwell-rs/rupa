@@ -63,10 +63,19 @@ struct Country {
     name: String,
 }
 
-/// A country that may lack its code.
+/// A country of either write, its code a type of the caller's choice.
 #[derive(Model)]
-#[model(entity = Country, insert)]
-struct NewCountry {
+#[model(entity = Country, insert, update)]
+struct CountryEdit<C> {
+    #[id]
+    code: C,
+    name: String,
+}
+
+/// A country that is only updated, so it may lack its code.
+#[derive(Model)]
+#[model(entity = Country, update)]
+struct Rename {
     #[id]
     code: Option<String>,
     name: String,
@@ -187,22 +196,49 @@ fn a_key_that_is_none_names_no_row() {
 }
 
 #[test]
-fn an_unset_key_the_application_supplies_is_inserted_as_null() {
-    let country = |code: Option<&str>| NewCountry {
+fn a_key_the_application_supplies_is_inserted() {
+    let sweden = CountryEdit {
+        code: String::from("se"),
+        name: "Sweden".into(),
+    };
+
+    let values = Insertable::<Country>::insert_values(&sweden).map(ValueRef::into_value);
+
+    assert_eq!(values.collect::<Vec<_>>(), [text("se"), text("Sweden")]);
+}
+
+#[test]
+fn a_key_that_may_be_unset_is_no_insert_shape_unless_generated() {
+    const { assert!(Inserts::<LineEdit, Line>::ANSWER) };
+    const { assert!(Inserts::<CountryEdit<String>, Country>::ANSWER) };
+    const { assert!(!Inserts::<CountryEdit<Option<String>>, Country>::ANSWER) };
+}
+
+#[test]
+fn an_update_takes_a_key_that_may_be_unset() {
+    let rename = |code: Option<&str>| Rename {
         code: code.map(Into::into),
         name: "Sweden".into(),
     };
-    let values = |country: &NewCountry| -> Vec<_> {
-        Insertable::<Country>::insert_values(country)
-            .map(ValueRef::into_value)
-            .collect()
+    let edit = CountryEdit {
+        code: Some(String::from("se")),
+        name: "Sweden".into(),
     };
+    let (stored, unset) = (rename(Some("se")), rename(None));
 
-    let given = values(&country(Some("se")));
-    let unset = values(&country(None));
+    for key in [
+        shape_key::<Country, _>(&stored),
+        shape_key::<Country, _>(&edit),
+    ] {
+        let key = key.expect("a key");
 
-    assert_eq!(given, [text("se"), text("Sweden")]);
-    assert_eq!(unset, [Value::Null(SqlType::Text), text("Sweden")]);
+        assert!(matches!(key.as_slice(), [ValueRef::Text("se")]));
+    }
+
+    assert!(matches!(
+        shape_key::<Country, _>(&unset),
+        Err(KeyError::Missing)
+    ));
 }
 
 #[test]
