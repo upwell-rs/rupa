@@ -67,14 +67,22 @@ impl ReadModel {
         let supplied = parent.iter().map(|c| (field_name(c), c.span()));
         let provided: Vec<_> = held.chain(supplied).collect();
         let names = provided.iter().map(|(name, _)| name);
+        let referred: Vec<_> = self
+            .written_joins()
+            .filter_map(|join| {
+                let at = join.writes.insert.or(join.writes.update)?;
+
+                Some(self.link(&join, at))
+            })
+            .collect();
         let mut checks = Checks {
             items: self.parent_columns(parent),
             inline: TokenStream::new(),
         };
 
         checks.add(
-            inserted.joins.iter().any(|(join, _)| self.is_generic(join)),
-            required_check(ms, base, names, &inserted.links, span),
+            self.written_joins().any(|join| self.is_generic(&join)),
+            required_check(ms, base, names, &referred, span),
         );
 
         for n in 0..inserted.joins.len() {
