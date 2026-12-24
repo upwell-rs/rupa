@@ -76,6 +76,7 @@ impl<E: Relation> InsertBuilder<E> {
 /// An insert of one or more values of the same type `V`, so every row has
 /// the same columns.
 #[derive(Debug, Clone)]
+#[must_use = "an insert does nothing until it is built into a query and executed"]
 pub struct InsertRows<E, V> {
     pub(super) insert: Insert,
     _p: PhantomData<fn() -> (E, V)>,
@@ -96,6 +97,11 @@ impl<E: Relation, V: Insertable<E>> InsertRows<E, V> {
     }
 
     /// Adds a row.
+    ///
+    /// # Panics
+    ///
+    /// If `value` does not give one value per column, as its [`Insertable`]
+    /// impl must.
     pub fn value(mut self, value: &V) -> Self {
         let row: Vec<ExprNode> = value
             .insert_values()
@@ -106,11 +112,12 @@ impl<E: Relation, V: Insertable<E>> InsertRows<E, V> {
             self.insert.columns = V::INSERT_COLUMNS.to_vec();
         }
 
-        debug_assert_eq!(
+        assert_eq!(
             row.len(),
             V::INSERT_COLUMNS.len(),
-            "Insertable impls yield one value per column"
+            "expected `Insertable::insert_values` to give one value per column of `INSERT_COLUMNS`"
         );
+
         self.insert.rows.push(row);
         self
     }

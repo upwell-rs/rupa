@@ -21,10 +21,7 @@ impl ReadModel {
                     graph: &mut #ms::Graph,
                     links: &[#ms::Link],
                 ) -> #ms::Result<#ms::NodeId, #ms::ResultError> {
-                    let values = ::core::iter::Iterator::zip(
-                        ::core::iter::IntoIterator::into_iter(__RUPA_COLUMNS),
-                        #values,
-                    );
+                    let values = #ms::with_values(__RUPA_COLUMNS, #values);
 
                     #ms::Result::Ok(graph.insert::<#base>(values, links))
                 }
@@ -47,10 +44,7 @@ impl ReadModel {
                     links: &[#ms::Link],
                 ) -> #ms::Result<#ms::NodeId, #ms::ResultError> {
                     let set = ::core::iter::Iterator::filter_map(
-                        ::core::iter::Iterator::zip(
-                            ::core::iter::IntoIterator::into_iter(__RUPA_COLUMNS),
-                            #shape::update_values(self),
-                        ),
+                        #ms::with_values(__RUPA_COLUMNS, #shape::update_values(self)),
                         |(column, value)| #ms::Option::map(value, |value| (column, value)),
                     );
 
