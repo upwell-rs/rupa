@@ -2,6 +2,7 @@
 //! dialect, and the outcomes it refuses.
 
 pub(in crate::exec::graph) mod fixtures;
+mod identities;
 mod inserts;
 mod returns;
 mod runs;

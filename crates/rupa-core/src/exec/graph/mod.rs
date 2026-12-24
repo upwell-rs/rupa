@@ -25,11 +25,14 @@
 //!
 //! A column is read back only when something asks for it
 //! ([`Graph::column`]) and its row does not supply it: with `RETURNING`
-//! where the dialect has it, otherwise with a `SELECT` after the write.
+//! where the dialect has it, otherwise with a `SELECT` after the write. A
+//! zero supplied for an identity column is read back too, because MySQL
+//! generates an id for it.
 
 #[cfg(feature = "async")]
 mod asynchronous;
 mod finish;
+mod identity;
 mod keys;
 mod op;
 mod row;

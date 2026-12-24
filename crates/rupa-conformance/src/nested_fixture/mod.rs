@@ -39,8 +39,8 @@ pub struct NewConsignment {
     pub label: String,
 }
 
-/// A consignment with its items, each written with it. An update inserts the
-/// items.
+/// A consignment with its items, each written with it. An insert supplies the
+/// id if there is one; an update inserts the items.
 #[derive(Debug, Clone)]
 pub struct PackedConsignment {
     pub id: Option<i64>,
@@ -75,7 +75,9 @@ impl PackedConsignment {
 
 impl NestedInsert<Consignment> for PackedConsignment {
     fn insert_into(&self, graph: &mut Graph, links: &[Link]) -> Result<NodeId, ResultError> {
-        let consignment = graph.insert::<Consignment>([("label", self.label.bind())], links);
+        let id = self.id.as_ref().map(|id| ("id", id.bind()));
+        let label = ("label", self.label.bind());
+        let consignment = graph.insert::<Consignment>(id.into_iter().chain([label]), links);
 
         self.pack(graph, consignment);
 

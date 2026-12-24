@@ -45,7 +45,10 @@ impl<E: Entity, M: NestedInsert<E>> Write<Vec<E::Id>, InsertOf<E, M>> {
 /// Where the dialect has `RETURNING`, the insert itself gives the row back.
 /// MySQL reads it with a `SELECT` by its key right after, in the same
 /// transaction. It can do so for a supplied key or an identity key: any other
-/// is refused with [`WriteError::KeyNotReturned`] before anything is sent.
+/// is refused with [`WriteError::KeyNotReturned`] before anything is sent. A
+/// zero supplied for an identity key counts as not supplied: MySQL generates
+/// an id for it, unless the session's `sql_mode` has
+/// `NO_AUTO_VALUE_ON_ZERO`. What is given back is the stored row either way.
 impl<E: Entity, M, R> Write<R, InsertOf<E, M>> {
     /// Returns the id of the one model's own row: the one the database
     /// generated, or the one the application supplied. An insert of no model,

@@ -165,6 +165,10 @@ impl<E: Entity, V: Insertable<E>> InsertRows<E, V> {
     /// other is refused with [`WriteError::KeyNotReturned`] before anything
     /// is sent.
     ///
+    /// MySQL generates an id for a zero supplied for an identity key too,
+    /// unless the session's `sql_mode` has `NO_AUTO_VALUE_ON_ZERO`. A zero is
+    /// therefore read back, and the id is that of the stored row either way.
+    ///
     /// An insert of no row, or of several, is refused with
     /// [`WriteError::NotOneRow`] before anything is sent. For the ids of
     /// several rows, insert each on its own, or use
