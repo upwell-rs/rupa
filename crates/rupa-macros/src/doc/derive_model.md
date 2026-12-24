@@ -99,8 +99,8 @@ let rows = select::<OrderSummary>()
   parent, kept as the rows are read. The rows come in order of the
   relation's key, then `order_by`, then their own key; a row without
   any gets an empty `Vec`. Paging applies to the base rows. A model with
-  `#[loaded]` fields can't be streamed yet, nor nested in a joined
-  field:
+  `#[loaded]` fields streams: `streamed()` loads each batch of 256 rows
+  before it is yielded. It can't be nested in a joined field:
 
   ```ignore
   #[derive(Model)]
@@ -149,3 +149,69 @@ select::<Credited<String, Pen>>();
 A plain field neither grouped nor determined by a grouped key (beside a
 `#[group_by]` field) is refused when the query runs, as
 `SourceError::UngroupedColumn`.
+
+## Writing
+
+`#[model(entity = Order, insert, update)]` lets the struct write the
+table of `Order`, its own row. The value then works wherever an
+`Insertable` or `Updatable` shape does:
+
+```ignore
+insert::<Order>().value(&m)                 // or .values(&rows)
+update::<Order>().one(&m)                   // or .apply(..) with a filter
+insert::<Order>().value(&m).on_conflict(Order::REFERENCE).do_update(Order::NOTE)
+
+#[query(insert, entity = Order)]
+fn add(&self, order: &OrderEdit) -> Result<u64, DatabaseError>;
+#[query(update)]
+fn save(&self, order: &OrderEdit) -> Result<u64, DatabaseError>;
+```
+
+- `#[id]` marks the key fields, all of them, in the entity's order.
+  `update` needs them. It takes no `generated`, since the entity says
+  which columns the database generates.
+- A column the entity marks generated is read but never written.
+- A key field may be an `Option`. `None` is inserted as NULL, and
+  `.one(&m)` with a `None` key returns `KeyError::Missing`.
+- An update sets every column the model has, a `None` to NULL.
+- Joined, aggregate and `#[loaded]` fields are not written. A model
+  with `#[group_by]` or aggregate fields can't have `insert` or `update`.
+- `insert(parent = column)` and `insert(parent = (a, b))` declare the
+  columns that a parent supplies, so the row is inserted under that
+  parent. Such a model is not `Insertable` on its own.
+- Compile errors: two fields holding one column, on a model that
+  writes; and a `#[from(Path::column)]` that names the model's own
+  table by another path than `entity`'s. Write `#[from(column)]` for
+  that one.
+
+A complete example, run on the in-memory backend:
+
+```
+use rupa::prelude::*;
+use rupa_driver_memory::MemoryDb;
+
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "orders", get, insert, update_columns)]
+struct Order {
+    #[id]
+    code: String,
+    total: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Model)]
+#[model(entity = Order, insert, update)]
+struct OrderEdit {
+    #[id]
+    code: String,
+    total: i64,
+}
+
+let mut db = MemoryDb::new();
+db.register::<Order>();
+let edit = OrderEdit { code: "A-1".into(), total: 5 };
+let inserted = insert::<Order>().value(&edit).affected().execute(&db);
+assert_eq!(inserted.expect("inserts"), 1);
+let edit = OrderEdit { total: 7, ..edit };
+let updated = update::<Order>().one(&edit).affected().execute(&db);
+assert_eq!(updated.expect("updates"), 1);
+```
