@@ -54,6 +54,38 @@ fn a_misuse_says_what_is_expected() {
             "unknown `column` option",
         ),
         (
+            r#"create_table "t" { #[column(default = CURRENT_TIMESTAMP)] a: NaiveDateTime }"#,
+            "expected `now`, or SQL in quotes",
+        ),
+        (
+            r#"create_table "t" { #[column(default = 0)] a: i32 }"#,
+            "expected `now`, or SQL in quotes",
+        ),
+        (
+            r#"create_table "t" { #[column(default = true)] a: bool }"#,
+            "expected `now`, or SQL in quotes",
+        ),
+        (
+            r#"create_table "t" { #[column(default = now, default = "0")] a: NaiveDate }"#,
+            "given twice",
+        ),
+        (
+            r#"alter_table "t" { #[column(default = now)] add a: Option<i64>; }"#,
+            "can default to `now`",
+        ),
+        (
+            r#"create_table "t" { #[column(default = now)] a: type "stamp" }"#,
+            "can default to `now`",
+        ),
+        (
+            r#"create_table "t" { #[column(default = now)] a: Vec<NaiveDate> }"#,
+            "can default to `now`",
+        ),
+        (
+            r#"create_table "t" { #[column(json, default = now)] a: NaiveDate }"#,
+            "can default to `now`",
+        ),
+        (
             r#"create_table "t" { #[column(on_delete = cascade)] a: i32 }"#,
             "add `references",
         ),

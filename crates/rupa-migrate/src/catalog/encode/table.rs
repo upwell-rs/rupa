@@ -69,6 +69,7 @@ impl Encoder<'_> {
                 self.str("value-default");
                 self.value(value);
             }
+            Some(ColumnDefault::Now) => self.str("now-default"),
         }
 
         self.flag(*unique);

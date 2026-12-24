@@ -49,7 +49,7 @@ mod tests;
 pub use attribute::{ColumnOption, Key, crate_path, option_inner, text, vec_inner};
 pub use body::Body;
 pub use change::{SchemaChange, find};
-pub use column::{Column, OnDelete, References};
+pub use column::{Column, ColumnDefault, OnDelete, References};
 pub use composite::{CompositeField, CompositeFields};
 pub use copied::{Capability, EntityAttributes, Target, capabilities};
 pub use enums::{EnumLabel, EnumLabels};

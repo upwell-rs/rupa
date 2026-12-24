@@ -412,6 +412,13 @@ These are not offered. Write them as `sql` steps:
 - an array of a `type ".."`;
 - a `type ".."` field in a `create_type .. struct`.
 
+**Defaults.** `#[column(default = "0")]` is SQL, written as it is.
+`#[column(default = now)]` is the time of the insert in UTC, on a `NaiveDate`,
+`NaiveTime`, `NaiveDateTime` or `DateTime<Utc>`. Use it instead of
+`"CURRENT_TIMESTAMP"`, which
+[doesn't compare with bound values](migrations.md#the-current-time-as-a-default)
+on every database.
+
 **Attributes.** `///`, `#[comment]`, `#[id]`, `#[column]` and `#[entity]` are
 rupa's. Every other attribute on a table, a column or a type goes to the
 generated item. `#[entity(..)]` sets the table's capabilities; `TableOptions`

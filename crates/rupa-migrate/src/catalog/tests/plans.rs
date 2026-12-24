@@ -151,6 +151,34 @@ fn schema_encoding_is_stable() {
     );
 }
 
+fn created_at(default: ColumnDefault) -> Plan {
+    Plan::new().create_table(
+        notes().column(ColumnDef::new("created_at", ColumnType::TimestampTz).default(default)),
+    )
+}
+
+/// As [`schema_encoding_is_stable`], for a default in SQL.
+#[test]
+fn an_sql_default_keeps_its_checksum() {
+    assert_eq!(
+        plan_digest(|| created_at(ColumnDefault::Sql("CURRENT_TIMESTAMP"))).to_string(),
+        "004b6fb9efa2f98b5d5ac7b526cc7691339485c90fd3c5457ddd1737a90202df"
+    );
+}
+
+#[test]
+fn a_default_of_now_is_no_sql_in_the_checksum() {
+    assert_distinct_digests(
+        &[
+            || created_at(ColumnDefault::Now),
+            || created_at(ColumnDefault::Sql("now")),
+            || created_at(ColumnDefault::Sql("(now())")),
+            || created_at(ColumnDefault::Sql("")),
+        ],
+        "a default of now has a tag of its own",
+    );
+}
+
 #[test]
 fn plans_are_validated_for_the_session_dialect() {
     let migrations = [Planned(Fixture::new(planless(), || {

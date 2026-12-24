@@ -23,7 +23,7 @@ rupa::schema_change! {
             #[id(generated)] id: i64,
             #[column(references = "app"."notes"."id", on_delete = cascade)] note_id: i64,
             #[comment = "Shown in lists"] label: VarChar<64>,
-            #[column(default = "CURRENT_TIMESTAMP")] created_at: chrono::NaiveDateTime,
+            #[column(default = now)] created_at: chrono::NaiveDateTime,
         }
         create_unique_index "tags_note_label" on "tags" (note_id, label);
         create_index "tags_label" on "tags" (label);
@@ -84,10 +84,7 @@ fn a_table_with_keys_defaults_and_comments() {
         .column(ColumnDef::typed::<i64>("id").identity())
         .column(ColumnDef::typed::<i64>("note_id"))
         .column(ColumnDef::typed::<VarChar<64>>("label").comment("Shown in lists"))
-        .column(
-            ColumnDef::typed::<chrono::NaiveDateTime>("created_at")
-                .default(ColumnDefault::Sql("CURRENT_TIMESTAMP")),
-        )
+        .column(ColumnDef::typed::<chrono::NaiveDateTime>("created_at").default(ColumnDefault::Now))
         .primary_key(["id"])
         .foreign_key(
             ForeignKey::new(

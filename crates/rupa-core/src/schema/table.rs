@@ -71,8 +71,16 @@ impl From<SqlType> for ColumnType {
 pub enum ColumnDefault {
     /// A literal value (booleans, numbers, text and enum labels).
     Value(Value),
-    /// A static SQL expression, written verbatim (`CURRENT_TIMESTAMP`).
+    /// A static SQL expression, written verbatim (`lower('A')`).
     Sql(&'static str),
+    /// The date and time of the insert in UTC, whatever the session's time
+    /// zone is, stored as the drivers bind a value of the column's type, so
+    /// both compare. Only a [`Date`](ColumnType::Date), a
+    /// [`Time`](ColumnType::Time), a [`Timestamp`](ColumnType::Timestamp) and
+    /// a [`TimestampTz`](ColumnType::TimestampTz) column can have it.
+    ///
+    /// SQLite can't add a column with it to an existing table.
+    Now,
 }
 
 /// One column of a table. Deliberately exhaustive: a new field must break

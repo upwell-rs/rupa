@@ -1,6 +1,7 @@
 //! A column a migration creates or adds.
 
-use syn::parse::ParseStream;
+use syn::ext::IdentExt as _;
+use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::{Attribute, Ident, LitStr, Token};
 
@@ -18,12 +19,21 @@ pub struct Column {
     pub ty: ColumnType,
     /// `#[id]`, if it is of the primary key.
     pub key: Option<Key>,
-    /// `#[column(default = "..")]`: the SQL of its default.
-    pub default: Option<LitStr>,
+    /// `#[column(default = ..)]`: its default.
+    pub default: Option<ColumnDefault>,
     /// `#[comment = ".."]`.
     pub comment: Option<LitStr>,
     /// `#[column(references = "t"."c")]`: its foreign key.
     pub references: Option<References>,
+}
+
+/// The default of a column.
+#[non_exhaustive]
+pub enum ColumnDefault {
+    /// `".."`: SQL, as it is.
+    Sql(LitStr),
+    /// `now`: the time of the insert in UTC, at the word.
+    Now(Ident),
 }
 
 /// The column a foreign key references.
@@ -51,12 +61,15 @@ pub enum OnDelete {
     SetNull,
 }
 
+/// The error for a default that is neither SQL nor the current time.
+const NO_DEFAULT: &str = "expected `now`, or SQL in quotes as `default = \"0\"`";
+
 /// The options of `#[column(..)]`.
 #[derive(Default)]
 struct Options {
     name: Option<LitStr>,
     json: bool,
-    default: Option<LitStr>,
+    default: Option<ColumnDefault>,
     references: Option<References>,
     on_delete: Option<(Ident, OnDelete)>,
 }
@@ -92,6 +105,17 @@ impl Column {
             true => ColumnType::json(input)?,
             false => ColumnType::parse(input, created)?,
         };
+
+        if let Some(ColumnDefault::Now(now)) = &options.default
+            && !ty.is_date_or_time()
+        {
+            return Err(syn::Error::new(
+                now.span(),
+                "only a `NaiveDate`, `NaiveTime`, `NaiveDateTime` or `DateTime<Utc>` column can \
+                 default to `now`",
+            ));
+        }
+
         let comment = split.comment.take();
         let column = Self {
             name: options.name.take().unwrap_or_else(|| name::of(&ident)),
@@ -129,7 +153,10 @@ impl Options {
             }
 
             if meta.path.is_ident("default") {
-                name::set(&meta, &mut self.default)
+                name::once(&meta, self.default.as_ref())?;
+                self.default = Some(meta.value()?.parse()?);
+
+                Ok(())
             } else if meta.path.is_ident("references") {
                 name::once(&meta, self.references.as_ref())?;
                 self.references = Some(References::parse(meta.value()?)?);
@@ -147,7 +174,8 @@ impl Options {
             } else {
                 Err(meta.error(
                     "unknown `column` option; expected `name = \"..\"`, `json`, \
-                     `default = \"..\"`, `references = \"table\".\"column\"` or `on_delete = ..`",
+                     `default = \"..\"`, `default = now`, \
+                     `references = \"table\".\"column\"` or `on_delete = ..`",
                 ))
             }
         })
@@ -165,6 +193,26 @@ impl Options {
             )),
             (None, None) => Ok(None),
         }
+    }
+}
+
+impl Parse for ColumnDefault {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        if input.peek(LitStr) {
+            return input.parse().map(Self::Sql);
+        }
+
+        if input.peek(Ident::peek_any) {
+            let word = Ident::parse_any(input)?;
+
+            if word == "now" {
+                return Ok(Self::Now(word));
+            }
+
+            return Err(syn::Error::new(word.span(), NO_DEFAULT));
+        }
+
+        Err(input.error(NO_DEFAULT))
     }
 }
 

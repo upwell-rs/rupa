@@ -1,0 +1,17 @@
+error: expected `now`, or SQL in quotes as `default = "0"`
+ --> tests/ui/schema_change_default.rs:5:48
+  |
+5 |     up { create_table "t" { #[column(default = CURRENT_TIMESTAMP)] at: chrono::NaiveDateTime } }
+  |                                                ^^^^^^^^^^^^^^^^^
+
+error: expected `now`, or SQL in quotes as `default = "0"`
+  --> tests/ui/schema_change_default.rs:10:48
+   |
+10 |     up { create_table "t" { #[column(default = 0)] count: i32 } }
+   |                                                ^
+
+error: only a `NaiveDate`, `NaiveTime`, `NaiveDateTime` or `DateTime<Utc>` column can default to `now`
+  --> tests/ui/schema_change_default.rs:15:61
+   |
+15 |     up { create_table "t" { #[column(name = "At", default = now)] at: Option<String> } }
+   |                                                             ^^^

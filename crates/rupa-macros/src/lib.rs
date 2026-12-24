@@ -200,7 +200,9 @@ pub fn table(input: TokenStream) -> TokenStream {
 /// `type "order_status"`, `set "order_status"`.
 ///
 /// Columns take `#[id]`, `#[id(generated)]`, `#[comment = ".."]` and
-/// `#[column(name, json, default, references, on_delete)]`. All other
+/// `#[column(name, json, default, references, on_delete)]`. A default is SQL
+/// in quotes, or `default = now`: the time of the insert in UTC, on a
+/// `NaiveDate`, `NaiveTime`, `NaiveDateTime` or `DateTime<Utc>`. All other
 /// attributes and doc comments, on tables, columns and types, go to the
 /// entities and types generated from the schema, where their paths resolve;
 /// `#[entity(..)]` takes the table's capabilities. They are

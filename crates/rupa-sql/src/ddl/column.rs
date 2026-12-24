@@ -4,11 +4,11 @@
 use std::fmt::Write as _;
 
 use rupa_core::ir::TableRef;
-use rupa_core::schema::ColumnDef;
+use rupa_core::schema::{ColumnDef, ColumnDefault};
 use rupa_core::{DialectId, Generated};
 
 use super::render::Ddl;
-use super::{SchemaError, types};
+use super::{SchemaError, now, types};
 
 /// How a column is keyed in its definition.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -110,6 +110,10 @@ impl Ddl<'_> {
     }
 
     /// Restrictions on `ALTER TABLE .. ADD COLUMN`.
+    ///
+    /// SQLite takes a default that isn't constant while the table is empty,
+    /// and fails once it has rows. The current time is refused either way: a
+    /// migration must not pass on a new database and fail on one in use.
     pub(super) fn addable(&self, column: &ColumnDef) -> Result<(), SchemaError> {
         let refuse = |reason| SchemaError::AddColumn {
             column: column.name,
@@ -127,6 +131,16 @@ impl Ddl<'_> {
 
         if self.dialect == DialectId::Sqlite && !column.nullable && column.default.is_none() {
             return Err(refuse("a NOT NULL column needs a default"));
+        }
+
+        if self.dialect == DialectId::Sqlite
+            && column.default == Some(ColumnDefault::Now)
+            && now::default(column.ty, self.dialect).is_some()
+        {
+            return Err(refuse(
+                "it fills existing rows with constant defaults only, which now is not; \
+                 rebuild the table, or add the column without the default",
+            ));
         }
 
         Ok(())

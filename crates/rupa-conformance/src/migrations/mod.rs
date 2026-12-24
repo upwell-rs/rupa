@@ -184,6 +184,10 @@ macro_rules! all_cases {
                 case_decimal_columns_apply_and_round_trip_on_every_dialect,
                 case_a_decimal_too_wide_for_sqlite_fails_typed_before_acquisition,
             ],
+            now_default: [
+                case_a_default_of_now_compares_with_bound_values,
+                case_a_default_of_now_is_added_or_fails_typed_before_acquisition,
+            ],
             read_schema: [
                 case_an_empty_database_has_an_empty_schema,
                 case_everything_a_database_declares_is_read,

@@ -92,6 +92,9 @@ mod kinds;
 mod members;
 #[path = "cases/nontransactional.rs"]
 mod nontransactional;
+/// Columns that default to the current date and time.
+#[path = "cases/now_default.rs"]
+mod now_default;
 #[path = "cases/ordering.rs"]
 mod ordering;
 /// Every point a migration in parts can fail at.
