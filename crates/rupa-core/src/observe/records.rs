@@ -63,6 +63,7 @@ impl fmt::Display for Line<'_, '_> {
             } => {
                 statement(f, info)?;
                 ended(f, end, elapsed)?;
+
                 field(f, SLOW, slow)
             }
             Event::FetchFailed { info, kind } => {
@@ -84,6 +85,7 @@ impl fmt::Display for Line<'_, '_> {
                     end.failed_step().map(TransactionStep::as_str),
                 )?;
                 optional(f, ERROR_TYPE, end.error_type())?;
+
                 field(f, ELAPSED_SECONDS, elapsed.as_secs_f64())
             }
             Event::Connection {
@@ -98,6 +100,7 @@ impl fmt::Display for Line<'_, '_> {
                 field(f, DB_SYSTEM, run.dialect.as_str())?;
                 optional(f, STREAM, run.stream)?;
                 field(f, COMMAND, run.command.as_str())?;
+
                 ended(f, end, elapsed)
             }
             Event::Migration { info, end, elapsed } => {
@@ -105,6 +108,7 @@ impl fmt::Display for Line<'_, '_> {
                 field(f, STREAM, info.stream)?;
                 field(f, VERSION, format_args!("{}", info.version))?;
                 field(f, DIRECTION, info.direction.as_str())?;
+
                 ended(f, end, elapsed)
             }
             Event::SchemaChange {
@@ -114,6 +118,7 @@ impl fmt::Display for Line<'_, '_> {
             } => {
                 field(f, DB_SYSTEM, change.dialect().as_str())?;
                 field(f, KIND, change.kind().as_str())?;
+
                 ended(f, end, elapsed)
             }
         }
@@ -124,6 +129,7 @@ impl fmt::Display for Line<'_, '_> {
 fn statement(f: &mut fmt::Formatter<'_>, info: StatementInfo<'_>) -> fmt::Result {
     field(f, DB_SYSTEM, info.dialect.as_str())?;
     field(f, DB_OPERATION, info.operation.as_str())?;
+
     optional(f, DB_QUERY_TEXT, info.sql.fixed())
 }
 
