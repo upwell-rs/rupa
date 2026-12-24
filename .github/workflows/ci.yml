@@ -44,7 +44,7 @@ jobs:
       - run: |
           set -e
           cargo check -p rupa --no-default-features
-          for f in migrations migrations-postgres chrono uuid aquifer sync async dynamic postgres postgres-sync sqlite sqlite-unbundled mysql memory sqlx-postgres sqlx-mysql sqlx-sqlite sqlx-sqlite-unbundled tls-rustls full; do
+          for f in migrations migrations-postgres chrono uuid aquifer tracing sync async dynamic postgres postgres-sync sqlite sqlite-unbundled mysql memory sqlx-postgres sqlx-mysql sqlx-sqlite sqlx-sqlite-unbundled tls-rustls full; do
             echo "::group::rupa/$f"
             cargo check -p rupa --features "$f"
             echo "::endgroup::"
@@ -130,11 +130,11 @@ jobs:
       # trybuild snapshots are pinned to MSRV diagnostics; nightly wording drifts.
       # Allocation pins (rupa-bench::allocs) are pinned to the MSRV's std,
       # whose allocations nightly may change.
-      # `aquifer` is outside `full`, so its tests need it named.
+      # `aquifer` and `tracing` are outside `full`, so their tests need them named.
       - if: matrix.toolchain == '1.100'
-        run: cargo nextest run --profile ci --workspace --features rupa/full,rupa/aquifer
+        run: cargo nextest run --profile ci --workspace --features rupa/full,rupa/aquifer,rupa/tracing
       - if: matrix.toolchain == 'nightly'
-        run: cargo nextest run --profile ci --workspace --features rupa/full,rupa/aquifer -E 'not test(ui) and not binary_id(rupa-bench::allocs)'
+        run: cargo nextest run --profile ci --workspace --features rupa/full,rupa/aquifer,rupa/tracing -E 'not test(ui) and not binary_id(rupa-bench::allocs)'
       - run: cargo run -p rupa-example-app -- primary apply
       - run: cargo run -p rupa-example-app -- reporting apply
       # The facade's runnable examples; `memory_repository_test` runs as a test above.
