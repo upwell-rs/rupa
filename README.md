@@ -373,7 +373,9 @@ and is used directly, statically typed: `SqlitePool::connect(&config)`. See
 With the `aquifer` feature, `DbConfig`, `PoolConfig` and the driver option structs are
 `aquifer::Config` types, so an application can nest them in its own configuration, with a schema and
 defaults. `${KEY:default}` placeholders suit the URL, the qualifier and `[pool]`, for example
-`url = "${DATABASE_URL}"`.
+`url = "${DATABASE_URL}"`. A placeholder or a variable of aquifer's environment layer gives text,
+which a driver option takes only if it is text or a duration: neither can set a boolean or a number
+such as `foreign_keys` or `statement_cache_size`.
 
 ```rust,ignore
 use aquifer::ConfigManager;
