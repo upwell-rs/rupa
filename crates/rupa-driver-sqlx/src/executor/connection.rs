@@ -11,7 +11,7 @@ use rupa_core::asynchronous::{Tx, TxConnection};
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
 use rupa_core::lock::LockState;
-use rupa_core::observe::{Slow, SqlText, StatementInfo, awaited};
+use rupa_core::observe::{Report, Slow, SqlText, StatementInfo};
 use rupa_core::query::Expect;
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxSlot};
 use rupa_sql::cursor::{CursorIds, OpenCursor};
@@ -24,16 +24,6 @@ use crate::{Backend, SqlxError};
 /// A transaction (or savepoint) on a [`SqlxExecutor`]. Dropped while open, it
 /// leaves the rollback to the executor (see the crate docs).
 pub type SqlxTx<'t, DB> = Tx<&'t SqlxExecutor<DB>>;
-
-/// Whether a dispatched statement is reported to the application.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum Report {
-    /// The application's own statement.
-    Observed,
-    /// A migration's statement, which is not reported.
-    #[cfg(feature = "migrations")]
-    Unobserved,
-}
 
 /// Executes queries on one sqlx connection.
 ///
@@ -247,11 +237,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
                 self.run_rendered(&mut conn, &rendered, expect).await,
             )
         };
-        let result = match report {
-            Report::Observed => awaited(info, self.slow, send).await,
-            #[cfg(feature = "migrations")]
-            Report::Unobserved => send.await,
-        };
+        let result = report.awaited(info, self.slow, send).await;
 
         sending.after(result)
     }

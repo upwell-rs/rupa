@@ -1,51 +1,19 @@
 //! Observations of single statements and of bare transaction guards.
 
 use std::future;
-use std::pin::{Pin, pin};
-use std::task::{Context, Poll, Waker};
+use std::pin::pin;
+use std::task::Poll;
 use std::time::Duration;
 
 use tracing::Level;
 
 use super::capture::Capture;
 use crate::dialect::DialectId;
-use crate::error::{ConstraintKind, ErrorKind, ResultError};
-use crate::exec::ExecError;
-use crate::observe::{Slow, SqlText, StatementInfo, TransactionGuard, awaited, now};
+use crate::observe::test_support::{Refused, info, poll};
+use crate::observe::{Report, Slow, SqlText, StatementInfo, TransactionGuard, awaited, now};
 use crate::raw;
 
 const SQL: SqlText<'_> = SqlText::Fixed("SELECT $1");
-
-/// A unique violation whose message quotes the refused value.
-#[derive(Debug, thiserror::Error)]
-#[error("Key (email)=(ada@example.org) already exists")]
-struct Refused;
-
-impl From<ResultError> for Refused {
-    fn from(_: ResultError) -> Self {
-        Self
-    }
-}
-
-impl ExecError for Refused {
-    fn result_error(&self) -> Option<&ResultError> {
-        None
-    }
-
-    fn kind(&self) -> ErrorKind {
-        ErrorKind::Constraint(ConstraintKind::Unique)
-    }
-}
-
-fn info(sql: SqlText<'_>) -> StatementInfo<'_> {
-    let query = raw().sql("SELECT 1").rows::<i64>();
-
-    StatementInfo::new(DialectId::Postgres, query.statement(), sql)
-}
-
-fn poll<F: Future>(future: Pin<&mut F>) -> Poll<F::Output> {
-    future.poll(&mut Context::from_waker(Waker::noop()))
-}
 
 #[test]
 fn a_statement_has_a_span_and_an_event_inside_it() {
@@ -78,6 +46,32 @@ fn a_statement_has_a_span_and_an_event_inside_it() {
 
     assert!(event.field("elapsed_seconds").is_some());
     assert_eq!(event.field("slow"), Some("false"));
+}
+
+#[test]
+fn a_statement_reported_as_unobserved_only_runs() {
+    let capture = Capture::new(Level::TRACE);
+    let slow = Slow::from(Some(Duration::ZERO));
+
+    capture.during(|| {
+        for report in [Report::Unobserved, Report::Observed] {
+            let sync = report.now(info(SQL), slow, || Ok::<_, Refused>(1));
+            let asynchronous = poll(pin!(
+                report.awaited(info(SQL), slow, async { Err::<(), _>(Refused) })
+            ));
+
+            assert!(matches!(sync, Ok(1)));
+            assert!(matches!(asynchronous, Poll::Ready(Err(Refused))));
+        }
+    });
+
+    let log = capture.log();
+
+    assert_eq!(
+        (log.spans.len(), log.events.len()),
+        (2, 2),
+        "the observed ones"
+    );
 }
 
 #[test]

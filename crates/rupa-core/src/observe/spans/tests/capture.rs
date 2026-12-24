@@ -54,6 +54,10 @@ pub(super) struct Log {
     pub(super) entered: Vec<usize>,
 }
 
+/// While a second dispatcher lives, `tracing` asks all of them about a
+/// callsite, not only the one of the thread that reaches it first.
+static OTHER: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(Capture::new(Level::TRACE)));
+
 /// Takes everything up to `max`.
 #[derive(Clone)]
 pub(super) struct Capture {
@@ -75,11 +79,6 @@ impl Capture {
 
     /// This as a dispatcher, to make the default of a thread or a future.
     pub(super) fn dispatch(&self) -> Dispatch {
-        /// While a second dispatcher lives, `tracing` asks all of them about a
-        /// callsite, not only the one of the thread that reaches it first.
-        static OTHER: LazyLock<Dispatch> =
-            LazyLock::new(|| Dispatch::new(Capture::new(Level::TRACE)));
-
         LazyLock::force(&OTHER);
 
         Dispatch::new(self.clone())

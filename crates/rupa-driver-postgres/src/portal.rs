@@ -12,6 +12,7 @@ use rupa_core::DialectId;
 use rupa_core::error::TxError;
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
+use rupa_core::observe::Report;
 use rupa_core::query::Expect;
 use rupa_core::row::RowCursor;
 use rupa_core::sync::{Portal, begin_snapshot};
@@ -202,7 +203,7 @@ impl PgExecutor {
     ) -> Result<Outcome, PgError> {
         let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
-        let result = self.observed(statement, rendered.reported(), || {
+        let result = self.reporting(Report::Observed, statement, rendered.reported(), || {
             let prepared = self.prepare(client, &rendered.sql, rendered.keep)?;
 
             query(client, &prepared, &params, expect)
@@ -286,7 +287,7 @@ impl Portal for PgExecutor {
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
         let params = &rendered.params;
         let size = server_batch(DialectId::Postgres, &statement, batch, self.slot.is_open());
-        let rows = self.observed(&statement, rendered.reported(), || {
+        let rows = self.reporting(Report::Observed, &statement, rendered.reported(), || {
             let prepared = self.prepare(&mut client, &rendered.sql, rendered.keep)?;
             let rows = match size {
                 None => self.lazy(client, &prepared, params).map(Rows::Lazy),

@@ -2,17 +2,19 @@
 
 use std::future;
 use std::panic::resume_unwind;
-use std::pin::{Pin, pin};
+use std::pin::pin;
 use std::sync::mpsc::{self, Sender};
-use std::task::{Context, Poll, Waker};
+use std::task::Poll;
 use std::thread;
 use std::time::Duration;
 
-use super::recorder::{Recorder, Refused, Written, info};
+use super::recorder::{Recorder, Written};
+use crate::config::PoolConfig;
 use crate::ir::Statement;
 use crate::observe::clock::READS;
 use crate::observe::event::{Event, Level, StatementEnd};
 use crate::observe::statement::{Observed, run_now};
+use crate::observe::test_support::{Refused, info, poll};
 use crate::observe::{Operation, Slow, SqlText};
 use crate::security::SecurityContext;
 
@@ -29,10 +31,6 @@ fn written(level: Level, text: &str) -> Written {
 
 fn observed<F>(run: F) -> Observed<'static, F, Recorder> {
     Observed::new(info(SQL), Slow::default(), run)
-}
-
-fn poll<F: Future>(future: Pin<&mut F>) -> Poll<F::Output> {
-    future.poll(&mut Context::from_waker(Waker::noop()))
 }
 
 #[test]
@@ -81,6 +79,16 @@ fn a_statement_that_reaches_the_threshold_is_a_warning() {
             written(Level::Warn, "slow raw on postgresql took <time>: SELECT $1"),
         ]
     );
+}
+
+#[test]
+fn a_pool_config_replaces_the_managers_threshold_only_when_it_sets_one() {
+    let own = Slow::from(Some(Duration::from_secs(1)));
+    let threshold = Some(Duration::from_secs(2));
+    let set = PoolConfig::default().slow_statement(threshold);
+
+    assert_eq!(own.in_pool(&PoolConfig::default()), own);
+    assert_eq!(own.in_pool(&set), Slow::from(threshold));
 }
 
 #[test]

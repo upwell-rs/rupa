@@ -68,14 +68,6 @@ impl MySqlManager {
 
         self
     }
-
-    /// Takes `config`'s slow-statement threshold, if it sets one.
-    fn configured(self, config: &PoolConfig) -> Self {
-        match config.slow_statement {
-            Some(threshold) => self.slow_statement(Some(threshold)),
-            None => self,
-        }
-    }
 }
 
 impl fmt::Debug for MySqlManager {
@@ -124,8 +116,10 @@ rupa_core::r2d2_pool! {
 impl MySqlPool {
     /// Builds a pool from `manager` with `config`'s sizing and timeouts,
     /// opening the first connection (so bad credentials fail here).
-    pub fn new(manager: MySqlManager, config: &PoolConfig) -> Result<Self, MySqlError> {
-        Self::build(manager.configured(config), glue::builder(config))
+    pub fn new(mut manager: MySqlManager, config: &PoolConfig) -> Result<Self, MySqlError> {
+        manager.slow = manager.slow.in_pool(config);
+
+        Self::build(manager, glue::builder(config))
     }
 
     /// Builds a pool for a `mysql:` URL with the config's [`MySqlOptions`].
@@ -152,7 +146,8 @@ impl Connect for MySqlPool {
 fn manager(config: &DbConfig) -> Result<MySqlManager, ConnectError> {
     let opts = mysql::Opts::from_url(&config.url).map_err(ConnectError::invalid_url)?;
 
-    Ok(MySqlManager::with_options(opts, config.driver.mysql()?).configured(&config.pool))
+    Ok(MySqlManager::with_options(opts, config.driver.mysql()?)
+        .slow_statement(config.pool.slow_statement))
 }
 
 /// Whether a migration run left state on `conn`, so the pool must discard it

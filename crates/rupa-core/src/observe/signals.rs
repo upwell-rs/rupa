@@ -1,15 +1,12 @@
 //! [`Signals`]: who listens to observations, and [`emit`], the one way out.
 
-#[cfg(not(feature = "tracing"))]
-use std::marker::PhantomData;
-
 use super::StatementInfo;
 use super::event::{Event, Level};
 use crate::dialect::DialectId;
 
 /// The signals this build reports to.
 #[cfg(not(feature = "tracing"))]
-pub(super) type Active = Silent;
+pub(super) type Active = super::silent::Silent;
 /// The signals this build reports to.
 #[cfg(feature = "tracing")]
 pub(super) type Active = super::spans::Spans;
@@ -54,6 +51,9 @@ pub(super) fn emit<S: Signals>(event: &Event<'_>) {
 
 /// What an observation kept, if it kept anything.
 pub(super) trait Held<T> {
+    /// Nothing, whoever listens.
+    fn none() -> Self;
+
     /// The kept state.
     fn get(&self) -> Option<&T>;
 
@@ -65,6 +65,10 @@ pub(super) trait Held<T> {
 }
 
 impl<T> Held<T> for Option<T> {
+    fn none() -> Self {
+        None
+    }
+
     fn get(&self) -> Option<&T> {
         self.as_ref()
     }
@@ -76,49 +80,4 @@ impl<T> Held<T> for Option<T> {
     fn take(&mut self) -> Option<T> {
         self.take()
     }
-}
-
-/// Keeps nothing and takes no space.
-#[cfg(not(feature = "tracing"))]
-pub(super) struct Nothing<T>(PhantomData<fn() -> T>);
-
-#[cfg(not(feature = "tracing"))]
-impl<T> Held<T> for Nothing<T> {
-    fn get(&self) -> Option<&T> {
-        None
-    }
-
-    fn get_mut(&mut self) -> Option<&mut T> {
-        None
-    }
-
-    fn take(&mut self) -> Option<T> {
-        None
-    }
-}
-
-/// Nothing listens: observations keep nothing and only run what they wrap.
-#[cfg(not(feature = "tracing"))]
-pub(super) struct Silent;
-
-#[cfg(not(feature = "tracing"))]
-impl Signals for Silent {
-    type Held<T> = Nothing<T>;
-    type Span = ();
-
-    fn hold<T>(_open: impl FnOnce() -> T) -> Nothing<T> {
-        Nothing(PhantomData)
-    }
-
-    fn statement_span(_info: &StatementInfo<'_>) {}
-
-    fn transaction_span(_dialect: DialectId, _depth: u32) {}
-
-    fn within<T>(_span: &(), run: impl FnOnce() -> T) -> T {
-        run()
-    }
-
-    fn record(_span: &(), _event: &Event<'_>) {}
-
-    fn write(_level: Level, _target: &'static str, _event: &Event<'_>) {}
 }

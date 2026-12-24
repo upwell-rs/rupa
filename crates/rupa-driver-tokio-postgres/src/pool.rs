@@ -63,7 +63,7 @@ pub struct PgManager {
     connect: Arc<ConnectFn>,
     statement_cache_size: Option<usize>,
     expiry: Expiry,
-    slow_statement: Option<Duration>,
+    slow: Slow,
 }
 
 impl PgManager {
@@ -98,7 +98,7 @@ impl PgManager {
             statement_cache_size: None,
             connect: Arc::new(connect),
             expiry: Expiry::default(),
-            slow_statement: None,
+            slow: Slow::default(),
         }
     }
 
@@ -120,12 +120,12 @@ impl PgManager {
     /// replaces this one. It has effect only with a feature that reports
     /// statements (`tracing`).
     pub fn slow_statement(mut self, threshold: Option<Duration>) -> Self {
-        self.slow_statement = threshold;
+        self.slow = Slow::from(threshold);
         self
     }
 
     fn wrap(&self, mut conn: PgExecutor) -> PgExecutor {
-        conn.slow = Slow::from(self.slow_statement);
+        conn.slow = self.slow;
 
         match self.statement_cache_size {
             Some(size) => conn.with_statement_cache_size(size),
@@ -146,7 +146,7 @@ impl fmt::Debug for PgManager {
             .field("dbname", &self.config.get_dbname())
             .field("user", &self.config.get_user())
             .field("expiry", &self.expiry)
-            .field("slow_statement", &self.slow_statement)
+            .field("slow_statement", &self.slow)
             .finish_non_exhaustive()
     }
 }
@@ -190,11 +190,10 @@ pub struct PgPool {
 impl PgPool {
     /// Builds a pool from `manager` with `config`'s sizing and timeouts, and
     /// opens the first connection (so bad credentials fail here).
-    pub async fn new(manager: PgManager, config: &PoolConfig) -> Result<Self, PgError> {
-        let threshold = config.slow_statement.or(manager.slow_statement);
-        let manager = manager
-            .expiry(Expiry::from_config(config))
-            .slow_statement(threshold);
+    pub async fn new(mut manager: PgManager, config: &PoolConfig) -> Result<Self, PgError> {
+        manager.slow = manager.slow.in_pool(config);
+
+        let manager = manager.expiry(Expiry::from_config(config));
         let pool = glue::builder(manager, config, config.max_size)
             .build()
             .map_err(|e| PgError::Pool(Box::new(e)))?;

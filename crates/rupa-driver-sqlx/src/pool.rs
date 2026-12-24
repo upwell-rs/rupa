@@ -66,7 +66,7 @@ pub struct SqlxManager<DB: Backend> {
     max_connections: Option<u32>,
     retention: Retention,
     expiry: Expiry,
-    slow_statement: Option<Duration>,
+    slow: Slow,
 }
 
 impl<DB: Backend> SqlxManager<DB> {
@@ -80,7 +80,7 @@ impl<DB: Backend> SqlxManager<DB> {
             max_connections: None,
             retention: Retention::Close,
             expiry: Expiry::default(),
-            slow_statement: None,
+            slow: Slow::default(),
         }
     }
 
@@ -126,7 +126,7 @@ impl<DB: Backend> SqlxManager<DB> {
     /// reports statements (`tracing`). [`SqlxPool::new`] replaces it when
     /// its [`PoolConfig::slow_statement`] is set.
     pub fn slow_statement(mut self, threshold: Option<Duration>) -> Self {
-        self.slow_statement = threshold;
+        self.slow = Slow::from(threshold);
 
         self
     }
@@ -150,7 +150,7 @@ impl<DB: Backend> SqlxManager<DB> {
         };
         let mut conn = SqlxExecutor::new(conn);
 
-        conn.slow = Slow::from(self.slow_statement);
+        conn.slow = self.slow;
 
         for statement in self.init.iter() {
             conn.script(statement).await?;
@@ -176,7 +176,7 @@ impl<DB: Backend> Clone for SqlxManager<DB> {
             max_connections: self.max_connections,
             retention: self.retention,
             expiry: self.expiry,
-            slow_statement: self.slow_statement,
+            slow: self.slow,
         }
     }
 }
@@ -191,7 +191,7 @@ impl<DB: Backend> fmt::Debug for SqlxManager<DB> {
             .field("max_connections", &self.max_connections)
             .field("retention", &self.retention)
             .field("expiry", &self.expiry)
-            .field("slow_statement", &self.slow_statement)
+            .field("slow_statement", &self.slow)
             .finish()
     }
 }
@@ -239,14 +239,14 @@ pub struct SqlxPool<DB: Backend> {
 impl<DB: Backend> SqlxPool<DB> {
     /// Builds a pool from `manager` with `config`'s sizing and timeouts, and
     /// opens the first connection (so bad credentials fail here).
-    pub async fn new(manager: SqlxManager<DB>, config: &PoolConfig) -> Result<Self, SqlxError> {
+    pub async fn new(mut manager: SqlxManager<DB>, config: &PoolConfig) -> Result<Self, SqlxError> {
         let max_size = manager
             .max_connections
             .map_or(config.max_size, |cap| cap.min(config.max_size));
-        let slow_statement = config.slow_statement.or(manager.slow_statement);
-        let manager = manager
-            .expiry(Expiry::from_config(config))
-            .slow_statement(slow_statement);
+
+        manager.slow = manager.slow.in_pool(config);
+
+        let manager = manager.expiry(Expiry::from_config(config));
         let pool = glue::builder(manager, config, max_size)
             .build()
             .map_err(|e| SqlxError::Pool(Box::new(e)))?;

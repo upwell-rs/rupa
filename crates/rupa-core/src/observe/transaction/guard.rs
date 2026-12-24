@@ -1,26 +1,16 @@
-//! Observing a transaction or savepoint from its opening to its end:
-//! [`TransactionGuard`].
+//! [`TransactionGuard`]: a transaction or savepoint from its opening to its
+//! end.
 
-#[cfg(feature = "async")]
-use std::future::Future;
-#[cfg(feature = "async")]
-use std::pin::Pin;
-#[cfg(feature = "async")]
-use std::task::{Context, Poll};
-
-#[cfg(feature = "async")]
-use pin_project_lite::pin_project;
-
-use super::event::{Event, TransactionEnd};
-use super::running::Running;
-use super::signals::{Active, Held, Signals};
 use crate::dialect::DialectId;
+use crate::observe::event::{Event, TransactionEnd};
+use crate::observe::running::Running;
+use crate::observe::signals::{Active, Held, Signals};
 
 /// An open transaction or savepoint being observed. Dropped without being
 /// marked [`committed`](Self::committed) or
 /// [`rolled_back`](Self::rolled_back), it is reported as dropped.
 #[must_use = "a guard dropped at once reports the transaction as dropped"]
-pub struct TransactionGuard(Observation<Active>);
+pub struct TransactionGuard(pub(super) Observation<Active>);
 
 impl TransactionGuard {
     /// Observes a transaction (`depth == 0`) or savepoint that just opened. A
@@ -29,15 +19,14 @@ impl TransactionGuard {
         Self(Observation::open(dialect, depth))
     }
 
+    /// Observes no transaction: it only runs what it is given.
+    pub fn none() -> Self {
+        Self(Observation(<Active as Signals>::Held::none()))
+    }
+
     /// Runs `run`, whose statements belong to the transaction.
     pub fn within<T>(&self, run: impl FnOnce() -> T) -> T {
         self.0.within(run)
-    }
-
-    /// Awaits `run`, whose statements belong to the transaction.
-    #[cfg(feature = "async")]
-    pub fn awaited<F: Future>(&self, run: F) -> impl Future<Output = F::Output> {
-        self.0.awaited(run)
     }
 
     /// Reports that the transaction was committed or the savepoint released.
@@ -52,10 +41,10 @@ impl TransactionGuard {
 }
 
 /// The state of a [`TransactionGuard`], reporting to `S`.
-pub(super) struct Observation<S: Signals>(S::Held<Open<S>>);
+pub(in crate::observe) struct Observation<S: Signals>(S::Held<Open<S>>);
 
 /// What an [`Observation`] keeps while something listens.
-pub(super) struct Open<S: Signals> {
+pub(in crate::observe) struct Open<S: Signals> {
     dialect: DialectId,
     depth: u32,
     running: Running<S>,
@@ -63,7 +52,7 @@ pub(super) struct Open<S: Signals> {
 
 impl<S: Signals> Observation<S> {
     /// See [`TransactionGuard::open`].
-    pub(super) fn open(dialect: DialectId, depth: u32) -> Self {
+    pub(in crate::observe) fn open(dialect: DialectId, depth: u32) -> Self {
         Self(S::hold(|| Open {
             dialect,
             depth,
@@ -72,24 +61,15 @@ impl<S: Signals> Observation<S> {
     }
 
     /// See [`TransactionGuard::within`].
-    pub(super) fn within<T>(&self, run: impl FnOnce() -> T) -> T {
+    pub(in crate::observe) fn within<T>(&self, run: impl FnOnce() -> T) -> T {
         match self.0.get() {
             Some(open) => open.running.within(run),
             None => run(),
         }
     }
 
-    /// See [`TransactionGuard::awaited`].
-    #[cfg(feature = "async")]
-    pub(super) fn awaited<F: Future>(&self, run: F) -> Within<'_, F, S> {
-        Within {
-            run,
-            transaction: self,
-        }
-    }
-
     /// Reports the transaction if it was not reported yet.
-    pub(super) fn finish(&mut self, end: TransactionEnd) {
+    pub(in crate::observe) fn finish(&mut self, end: TransactionEnd) {
         let Some(Open {
             dialect,
             depth,
@@ -111,30 +91,5 @@ impl<S: Signals> Observation<S> {
 impl<S: Signals> Drop for Observation<S> {
     fn drop(&mut self) {
         self.finish(TransactionEnd::Dropped);
-    }
-}
-
-#[cfg(feature = "async")]
-pin_project! {
-    /// A future whose polls run inside a transaction's span.
-    #[must_use = "futures do nothing unless polled"]
-    pub(super) struct Within<'g, F, S>
-    where
-        S: Signals,
-    {
-        #[pin]
-        run: F,
-        transaction: &'g Observation<S>,
-    }
-}
-
-#[cfg(feature = "async")]
-impl<F: Future, S: Signals> Future for Within<'_, F, S> {
-    type Output = F::Output;
-
-    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
-        let this = self.project();
-
-        this.transaction.within(|| this.run.poll(cx))
     }
 }

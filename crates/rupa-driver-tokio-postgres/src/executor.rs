@@ -9,7 +9,7 @@ use rupa_core::asynchronous::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::exec::{Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
-use rupa_core::observe::Slow;
+use rupa_core::observe::{Report, Slow};
 use rupa_core::prepared::Bound;
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::tx::{Gate, PendingRollback, TxOptions, TxSlot};
@@ -17,7 +17,6 @@ use rupa_core::{DialectId, DynPortal, Postgres};
 use rupa_sql::cursor::{CursorIds, OpenCursor};
 
 use crate::shared::{Param, PgError, StatementCache};
-use crate::statement::Report;
 
 /// A transaction (or savepoint) on a [`PgExecutor`]. Dropped while open, it
 /// leaves the rollback to the executor (see the crate docs).

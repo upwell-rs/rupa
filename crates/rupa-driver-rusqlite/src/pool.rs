@@ -119,14 +119,6 @@ impl SqliteManager {
         self
     }
 
-    /// Takes `config`'s slow-statement threshold, if it sets one.
-    fn configured(self, config: &PoolConfig) -> Self {
-        match config.slow_statement {
-            Some(threshold) => self.slow_statement(Some(threshold)),
-            None => self,
-        }
-    }
-
     /// The database it connects to.
     pub fn target(&self) -> &SqliteTarget {
         &self.target
@@ -220,8 +212,7 @@ impl SqlitePool {
     /// An in-memory database is private to its connection, so for
     /// [`SqliteTarget::Memory`] the pool keeps exactly one connection open
     /// and never recycles it, whatever `config` says.
-    pub fn new(manager: SqliteManager, config: &PoolConfig) -> Result<Self, SqliteError> {
-        let manager = manager.configured(config);
+    pub fn new(mut manager: SqliteManager, config: &PoolConfig) -> Result<Self, SqliteError> {
         let builder = glue::builder(config);
         let builder = match manager.target {
             SqliteTarget::Memory => builder
@@ -231,6 +222,8 @@ impl SqlitePool {
                 .max_lifetime(None),
             SqliteTarget::File { .. } => builder,
         };
+
+        manager.slow = manager.slow.in_pool(config);
 
         Self::build(manager, builder)
     }
@@ -259,7 +252,8 @@ impl Connect for SqlitePool {
 fn manager(config: &DbConfig) -> Result<SqliteManager, ConnectError> {
     let target = SqliteTarget::parse(&config.url).map_err(ConnectError::invalid_url)?;
 
-    Ok(SqliteManager::with_options(target, config.driver.sqlite()?).configured(&config.pool))
+    Ok(SqliteManager::with_options(target, config.driver.sqlite()?)
+        .slow_statement(config.pool.slow_statement))
 }
 
 /// Whether a migration run left state on `conn`, so the pool must discard it

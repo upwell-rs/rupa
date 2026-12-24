@@ -11,6 +11,7 @@ use mysql::{Binary, Conn, QueryResult};
 use rupa_core::error::TxError;
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
+use rupa_core::observe::Report;
 use rupa_core::query::Expect;
 use rupa_core::row::RowCursor;
 use rupa_core::sync::{Portal, begin_snapshot};
@@ -18,7 +19,6 @@ use rupa_core::tx::Reading;
 use rupa_core::{RowError, SqlType, Value};
 use self_cell::{MutBorrow, self_cell};
 
-use crate::executor::Report;
 use crate::statement::prepare_once;
 use crate::value::{from_mysql, params};
 use crate::{MySqlError, MySqlExecutor, MySqlTx};
@@ -214,7 +214,7 @@ impl Portal for MySqlExecutor {
 
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
         let params = params(&rendered.params)?;
-        let rows = self.observed(&statement, &rendered, || {
+        let rows = self.reporting(Report::Observed, &statement, &rendered, || {
             Ok(Lazy::try_new(MutBorrow::new(Held::new(conn)), |held| {
                 let Held { conn, once } = held.borrow_mut();
 

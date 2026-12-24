@@ -9,7 +9,7 @@ use rupa_core::error::ResultError;
 use rupa_core::exec::{Engine, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
-use rupa_core::observe::{Slow, SqlText, StatementInfo};
+use rupa_core::observe::{Report, Slow, SqlText, StatementInfo};
 use rupa_core::prepared::Bound;
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
@@ -24,15 +24,6 @@ use crate::{PgError, StatementCache};
 /// A transaction (or savepoint) on a [`PgExecutor`]. Rolled back when dropped
 /// without `commit`.
 pub type PgTx<'t> = Tx<&'t PgExecutor>;
-
-/// Whether a statement is reported.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Report {
-    Observed,
-    /// A migration's statements are not.
-    #[cfg(feature = "migrations")]
-    Unobserved,
-}
 
 /// Executes queries on a `postgres::Client`, one statement at a time.
 pub struct PgExecutor {
@@ -158,32 +149,18 @@ impl PgExecutor {
         Ok(statement)
     }
 
-    /// Runs `send`, which prepares and sends `statement`, and reports it.
-    /// `sql` is its text, if that may be reported.
-    pub(crate) fn observed<T>(
-        &self,
-        statement: &Statement,
-        sql: Option<&str>,
-        send: impl FnOnce() -> Result<T, PgError>,
-    ) -> Result<T, PgError> {
-        let info = StatementInfo::new(DialectId::Postgres, statement, SqlText::from(sql));
-
-        rupa_core::observe::now(info, self.slow, send)
-    }
-
-    /// Runs `send`, [`observed`](Self::observed) unless `report` says not to.
-    fn reporting<T>(
+    /// Runs `send`, which prepares and sends `statement`, and reports it if
+    /// `report` says so. `sql` is its text, if that may be reported.
+    pub(crate) fn reporting<T>(
         &self,
         report: Report,
         statement: &Statement,
         sql: Option<&str>,
         send: impl FnOnce() -> Result<T, PgError>,
     ) -> Result<T, PgError> {
-        match report {
-            Report::Observed => self.observed(statement, sql, send),
-            #[cfg(feature = "migrations")]
-            Report::Unobserved => send(),
-        }
+        let info = StatementInfo::new(DialectId::Postgres, statement, SqlText::from(sql));
+
+        report.now(info, self.slow, send)
     }
 
     /// Rendered SQL is cached by statement shape, prepared statements by
@@ -233,14 +210,19 @@ impl PgExecutor {
 
         self.clean_on(&mut client)?;
 
-        let result = self.observed(bound.statement(), rendered.reported(), || {
-            let prepared = self.prepare(&mut client, rendered.sql(), Keep::Cached)?;
+        let result = self.reporting(
+            Report::Observed,
+            bound.statement(),
+            rendered.reported(),
+            || {
+                let prepared = self.prepare(&mut client, rendered.sql(), Keep::Cached)?;
 
-            lock_timed_out(
-                bound.statement(),
-                query(&mut client, &prepared, &params, expect),
-            )
-        });
+                lock_timed_out(
+                    bound.statement(),
+                    query(&mut client, &prepared, &params, expect),
+                )
+            },
+        );
 
         if result.is_err() {
             self.statements.evict(rendered.sql());

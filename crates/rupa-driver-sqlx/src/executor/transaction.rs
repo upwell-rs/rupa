@@ -8,10 +8,11 @@ use rupa_core::asynchronous::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::exec::{Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
+use rupa_core::observe::Report;
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::tx::{TxOptions, TxSlot};
 
-use super::{Report, SqlxExecutor, SqlxTx};
+use super::{SqlxExecutor, SqlxTx};
 #[cfg(feature = "migrations")]
 use crate::migrations;
 use crate::{Backend, SqlxError};

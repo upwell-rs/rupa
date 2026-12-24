@@ -9,23 +9,13 @@ use rupa_core::DialectId;
 use rupa_core::error::ResultError;
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
-use rupa_core::observe::{SqlText, StatementInfo, awaited};
+use rupa_core::observe::{Report, SqlText, StatementInfo, awaited};
 use rupa_core::prepared::Bound;
 use rupa_core::query::Expect;
 use rupa_sql::{CachedSql, Keep};
 
 use crate::PgExecutor;
 use crate::shared::{Param, ParamRef, PgError, PgRows, lock_timed_out};
-
-/// Whether [`PgExecutor::dispatch`] reports its statement.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Report {
-    /// A statement of the application.
-    Observed,
-    /// A statement of a migration, which is not reported.
-    #[cfg(feature = "migrations")]
-    Unobserved,
-}
 
 /// What is reported about `statement`, sent as `sql`.
 pub(crate) fn info<'a>(statement: &Statement, sql: SqlText<'a>) -> StatementInfo<'a> {
@@ -96,11 +86,7 @@ impl PgExecutor {
             sending.after(result)
         };
 
-        match report {
-            Report::Observed => self.observed(info, run).await,
-            #[cfg(feature = "migrations")]
-            Report::Unobserved => run.await,
-        }
+        report.awaited(info, self.slow, run).await
     }
 
     /// A statement built once, rendered once and prepared by its SQL text,

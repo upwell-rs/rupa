@@ -19,6 +19,7 @@ use postgres::{NoTls, Socket};
 use rupa_core::Postgres;
 use rupa_core::config::{DbConfig, PoolConfig};
 use rupa_core::error::{ConnectError, DatabaseError};
+use rupa_core::observe::Slow;
 use rupa_core::pool::Pooled;
 use rupa_core::pool::r2d2 as glue;
 use rupa_core::sync::{Connect, OwnedTx, TxConnection};
@@ -40,7 +41,7 @@ pub struct PgManager {
     config: postgres::Config,
     connect: Arc<ConnectFn>,
     statement_cache_size: Option<usize>,
-    slow_statement: Option<Duration>,
+    slow: Slow,
 }
 
 impl PgManager {
@@ -60,7 +61,7 @@ impl PgManager {
         Self {
             config,
             statement_cache_size: None,
-            slow_statement: None,
+            slow: Slow::default(),
             connect: Arc::new(move |config: &postgres::Config| config.connect(tls.clone())),
         }
     }
@@ -76,18 +77,15 @@ impl PgManager {
     /// with a feature that reports statements (`tracing`). A [`PgPool`] built
     /// from a config that sets `slow_statement` uses the config's threshold.
     pub fn slow_statement(mut self, threshold: Option<Duration>) -> Self {
-        self.slow_statement = threshold;
+        self.slow = Slow::from(threshold);
         self
     }
 
-    fn wrap(&self, conn: PgExecutor) -> PgExecutor {
-        let conn = match self.statement_cache_size {
-            Some(size) => conn.with_statement_cache_size(size),
-            None => conn,
-        };
+    fn wrap(&self, mut conn: PgExecutor) -> PgExecutor {
+        conn.slow = self.slow;
 
-        match self.slow_statement {
-            Some(threshold) => conn.with_slow_statement(threshold),
+        match self.statement_cache_size {
+            Some(size) => conn.with_statement_cache_size(size),
             None => conn,
         }
     }
@@ -142,7 +140,7 @@ impl PgPool {
     /// Builds a pool from `manager` with `config`'s sizing and timeouts,
     /// opening the first connection (so bad credentials fail here).
     pub fn new(mut manager: PgManager, config: &PoolConfig) -> Result<Self, PgError> {
-        manager.slow_statement = config.slow_statement.or(manager.slow_statement);
+        manager.slow = manager.slow.in_pool(config);
 
         Self::build(manager, glue::builder(config))
     }

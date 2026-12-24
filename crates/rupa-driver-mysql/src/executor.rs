@@ -6,7 +6,7 @@ use std::time::Duration;
 use rupa_core::exec::{Engine, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
-use rupa_core::observe::{self, Slow, SqlText, StatementInfo};
+use rupa_core::observe::{Report, Slow, SqlText, StatementInfo};
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
@@ -28,16 +28,6 @@ pub fn found_rows(opts: impl Into<mysql::Opts>) -> mysql::OptsBuilder {
     let flags =
         opts.get_additional_capabilities() | mysql::consts::CapabilityFlags::CLIENT_FOUND_ROWS;
     mysql::OptsBuilder::from_opts(opts).additional_capabilities(flags)
-}
-
-/// Whether a statement sent for the executor is reported to the
-/// application.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum Report {
-    /// The application's own statement.
-    Observed,
-    /// Housekeeping and migrations, which are not reported.
-    Silent,
 }
 
 /// Executes queries on a `mysql::Conn`, one statement at a time.
@@ -130,9 +120,10 @@ impl MySqlExecutor {
     }
 
     /// Runs `run`, which prepares and sends `statement` as `rendered`, and
-    /// reports it.
-    pub(crate) fn observed<T>(
+    /// reports it if `report` says so.
+    pub(crate) fn reporting<T>(
         &self,
+        report: Report,
         statement: &Statement,
         rendered: &CachedSql,
         run: impl FnOnce() -> Result<T, MySqlError>,
@@ -143,7 +134,7 @@ impl MySqlExecutor {
             SqlText::from(rendered.reported()),
         );
 
-        observe::now(info, self.slow, run)
+        report.now(info, self.slow, run)
     }
 
     /// The connection, for one statement; `Err(TxError::Busy)` while a
@@ -174,7 +165,7 @@ impl MySqlExecutor {
     pub(crate) fn clean_on(&self, conn: &mut mysql::Conn) -> Result<(), MySqlError> {
         self.rollback_owed(conn)?;
         self.locks.flush(|release| {
-            self.run_on(conn, release, Expect::Exists, Report::Silent)
+            self.run_on(conn, release, Expect::Exists, Report::Unobserved)
                 .map(drop)
         })
     }
@@ -240,10 +231,7 @@ impl MySqlExecutor {
             })
         };
 
-        match report {
-            Report::Observed => self.observed(statement, &rendered, send),
-            Report::Silent => send(),
-        }
+        self.reporting(report, statement, &rendered, send)
     }
 }
 
@@ -304,7 +292,7 @@ impl TxConnection for MySqlExecutor {
         script(&mut conn, &sql)?;
         self.locks.after_control(&statement);
         self.locks.flush_after_control(|release| {
-            self.run_on(&mut conn, release, Expect::Exists, Report::Silent)
+            self.run_on(&mut conn, release, Expect::Exists, Report::Unobserved)
                 .map(drop)
         });
 

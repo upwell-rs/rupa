@@ -18,9 +18,13 @@ mod clock;
 mod event;
 mod running;
 mod signals;
+#[cfg(not(feature = "tracing"))]
+mod silent;
 #[cfg(feature = "tracing")]
 mod spans;
 mod statement;
+#[cfg(all(test, feature = "sync", feature = "async"))]
+mod test_support;
 #[cfg(all(test, feature = "sync", feature = "async"))]
 mod tests;
 mod transaction;
@@ -29,5 +33,5 @@ mod transaction;
 pub use statement::awaited;
 #[cfg(feature = "sync")]
 pub use statement::now;
-pub use statement::{Operation, Slow, SqlText, StatementInfo};
+pub use statement::{Operation, Report, Slow, SqlText, StatementInfo};
 pub use transaction::TransactionGuard;

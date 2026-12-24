@@ -1,12 +1,13 @@
 //! Transactions: how each end is reported, and what runs inside them.
 
 use std::pin::pin;
-use std::task::{Context, Poll, Waker};
+use std::task::Poll;
 
-use super::recorder::{Recorder, Refused, Written, info};
+use super::recorder::{Recorder, Written};
 use crate::dialect::DialectId;
 use crate::observe::event::{Level, TransactionEnd};
 use crate::observe::statement::run_now;
+use crate::observe::test_support::{Refused, info, poll};
 use crate::observe::transaction::Observation;
 use crate::observe::{Slow, SqlText};
 
@@ -71,9 +72,7 @@ fn statements_and_savepoints_run_inside_the_transactions_span() {
 #[test]
 fn an_awaited_call_is_polled_inside_the_transactions_span() {
     let transaction = open(0);
-    let mut call = pin!(transaction.awaited(async { Recorder::entered() }));
-
-    let entered = call.as_mut().poll(&mut Context::from_waker(Waker::noop()));
+    let entered = poll(pin!(transaction.awaited(async { Recorder::entered() })));
 
     assert_eq!(entered, Poll::Ready(vec!["tx 0".to_owned()]));
     assert!(Recorder::entered().is_empty());

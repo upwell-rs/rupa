@@ -5,6 +5,7 @@ use std::time::Duration;
 use libsqlite3_sys::{SQLITE_DENY, SQLITE_OK, sqlite3_get_autocommit, sqlite3_set_authorizer};
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
+use rupa_core::observe::Report;
 use rupa_core::query::Expect;
 use rupa_migrate::StateError;
 use rupa_migrate::protocol::asynchronous::SqliteIo;
@@ -12,7 +13,6 @@ use rupa_migrate::protocol::sqlite::{self, State, authorize};
 use sqlx::Connection as _;
 
 use super::Engine;
-use crate::executor::Report;
 use crate::{SqlxError, SqlxExecutor};
 
 rupa_migrate::__session!(async, sqlite, SqlxExecutor<sqlx::Sqlite>);

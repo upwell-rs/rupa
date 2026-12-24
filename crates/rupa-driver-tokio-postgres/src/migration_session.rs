@@ -5,13 +5,13 @@ use postgres_types::ToSql;
 use rupa_core::asynchronous::TxConnection;
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
+use rupa_core::observe::Report;
 use rupa_core::query::Expect;
 use rupa_core::{SqlType, Value};
 use rupa_migrate::protocol::asynchronous::Io;
 use rupa_migrate::protocol::postgres::State;
 
 use crate::protocol::{params, values};
-use crate::statement::Report;
 use crate::{PgError, PgExecutor};
 
 rupa_migrate::__session!(async, postgres, PgExecutor);

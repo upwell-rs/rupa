@@ -1,15 +1,11 @@
-//! Signals that record what they are told, per thread, and a refusal whose
-//! message holds a value.
+//! Signals that record what they are told, per thread.
 
 use std::cell::RefCell;
 
 use crate::dialect::DialectId;
-use crate::error::{ConstraintKind, ErrorKind, ResultError};
-use crate::exec::ExecError;
+use crate::observe::StatementInfo;
 use crate::observe::event::{Event, Level};
 use crate::observe::signals::Signals;
-use crate::observe::{SqlText, StatementInfo};
-use crate::raw;
 
 /// An event as it was written.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,6 +18,7 @@ pub(super) struct Written {
     pub spans: Vec<String>,
 }
 
+/// What this thread's recorder was told.
 #[derive(Default)]
 struct Recorded {
     entered: Vec<String>,
@@ -107,33 +104,4 @@ impl Signals for Recorder {
             });
         });
     }
-}
-
-/// A unique violation whose message quotes the refused value, as
-/// PostgreSQL's does.
-#[derive(Debug, thiserror::Error)]
-#[error("Key (email)=(ada@example.org) already exists")]
-pub(super) struct Refused;
-
-impl From<ResultError> for Refused {
-    fn from(_: ResultError) -> Self {
-        Self
-    }
-}
-
-impl ExecError for Refused {
-    fn result_error(&self) -> Option<&ResultError> {
-        None
-    }
-
-    fn kind(&self) -> ErrorKind {
-        ErrorKind::Constraint(ConstraintKind::Unique)
-    }
-}
-
-/// A raw statement sent as `sql`.
-pub(super) fn info(sql: SqlText<'_>) -> StatementInfo<'_> {
-    let query = raw().sql("SELECT 1").rows::<i64>();
-
-    StatementInfo::new(DialectId::Postgres, query.statement(), sql)
 }

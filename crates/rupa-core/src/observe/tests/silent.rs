@@ -3,26 +3,27 @@
 
 use std::future;
 use std::pin::pin;
-use std::task::{Context, Poll, Waker};
+use std::task::Poll;
 use std::time::Duration;
 
-use super::recorder::{Refused, info};
 use crate::dialect::DialectId;
+use crate::observe::test_support::{Refused, info, poll};
 use crate::observe::{Slow, SqlText, TransactionGuard, awaited, now};
 
 const SLOW: Option<Duration> = Some(Duration::ZERO);
 
 #[test]
 fn results_pass_through() {
-    let mut cx = Context::from_waker(Waker::noop());
     let info = info(SqlText::Fixed("SELECT 1"));
 
     let done = now(info, SLOW.into(), || Ok::<_, Refused>(1));
     let refused = now(info, SLOW.into(), || Err::<(), _>(Refused));
-    let ready = pin!(awaited(info, SLOW.into(), async { Ok::<_, Refused>(2) })).poll(&mut cx);
+    let ready = poll(pin!(awaited(info, SLOW.into(), async {
+        Ok::<_, Refused>(2)
+    })));
     let mut guard = TransactionGuard::open(DialectId::Postgres, 0);
     let inside = guard.within(|| 3);
-    let inside_too = pin!(guard.awaited(async { 4 })).poll(&mut cx);
+    let inside_too = poll(pin!(guard.awaited(async { 4 })));
 
     guard.committed();
     drop(TransactionGuard::open(DialectId::Postgres, 0));
@@ -34,7 +35,7 @@ fn results_pass_through() {
             future::pending::<Result<(), Refused>>()
         ));
 
-        assert!(cancelled.as_mut().poll(&mut cx).is_pending());
+        assert!(poll(cancelled.as_mut()).is_pending());
     }
 
     assert!(matches!(done, Ok(1)));

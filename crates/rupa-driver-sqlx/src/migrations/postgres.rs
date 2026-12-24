@@ -2,12 +2,12 @@ use std::time::Duration;
 
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
+use rupa_core::observe::Report;
 use rupa_core::query::Expect;
 use rupa_migrate::StateError;
 use rupa_migrate::protocol::postgres::State;
 
 use super::Engine;
-use crate::executor::Report;
 use crate::{SqlxError, SqlxExecutor};
 
 rupa_migrate::__session!(async, postgres, SqlxExecutor<sqlx::Postgres>);
