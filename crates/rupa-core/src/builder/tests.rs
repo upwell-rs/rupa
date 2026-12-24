@@ -53,7 +53,8 @@ impl Updatable<Orders> for Refused {
     }
 }
 
-/// The insert shape of an order: its id, if the application supplies one.
+/// The insert shape of an order's id. Without one it breaks the contract of
+/// [`Insertable`]: it gives no value for its column.
 struct NewOrder(Option<i64>);
 
 impl Insertable<Orders> for NewOrder {
@@ -246,6 +247,12 @@ fn a_shape_gives_back_a_supplied_id_without_reading_it() {
     });
 
     assert_eq!((id, sent), (3, vec!["INSERT orders".to_owned()]));
+}
+
+#[test]
+#[should_panic(expected = "one value per column of `INSERT_COLUMNS`")]
+fn a_shape_with_another_number_of_values_than_columns_is_a_bug() {
+    let _ = insert::<Orders>().value(&NewOrder(None)).returning_id();
 }
 
 #[test]
