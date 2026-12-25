@@ -96,6 +96,6 @@ pub(super) fn recorded_during(run: impl FnOnce()) -> Recorded {
 }
 
 /// The series of `recorded`, in the order they were added to.
-pub(super) fn series(recorded: &Recorded) -> Vec<&str> {
+pub(super) fn series(recorded: &[(String, f64)]) -> Vec<&str> {
     recorded.iter().map(|(series, _)| series.as_str()).collect()
 }

@@ -6,8 +6,6 @@ use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{Context, Poll, Waker};
 
-use deadpool::managed::RecycleResult;
-
 use super::*;
 use crate::asynchronous::{Executor, Transaction as _, Transactional as _};
 use crate::dialect::Postgres;
@@ -15,6 +13,7 @@ use crate::error::{ResultError, TxError};
 use crate::exec::{Awaited, Engine, ExecError, Outcome};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::{LockKey, LockNamespace};
+use crate::pool::test_support::{Fakes, pool_of_one};
 use crate::query::Expect;
 use crate::tx::TxSlot;
 
@@ -107,22 +106,6 @@ impl TxConnection for Conn {
     }
 }
 
-/// Opens fake connections; recycling cleans them, as drivers do.
-struct Fakes;
-
-impl Manager for Fakes {
-    type Type = Conn;
-    type Error = Fake;
-
-    async fn create(&self) -> Result<Conn, Fake> {
-        Ok(Conn::default())
-    }
-
-    async fn recycle(&self, conn: &mut Conn, _metrics: &Metrics) -> RecycleResult<Fake> {
-        conn.clean().await.map_err(RecycleError::Backend)
-    }
-}
-
 /// Polls `future` to its output; nothing here waits.
 fn now<F: Future>(future: F) -> F::Output {
     let mut cx = Context::from_waker(Waker::noop());
@@ -133,21 +116,14 @@ fn now<F: Future>(future: F) -> F::Output {
     }
 }
 
-fn pool() -> Pool<Fakes> {
-    Pool::builder(Fakes)
-        .max_size(1)
-        .build()
-        .expect("no runtime is needed without timeouts")
-}
-
-fn checkout(pool: &Pool<Fakes>, retention: Retention) -> Pooled<Checkout<Fakes>> {
+fn checkout(pool: &Pool<Fakes<Conn>>, retention: Retention) -> Pooled<Checkout<Fakes<Conn>>> {
     now(get_with(pool, retention, |_| Fake::Tx(TxError::Closed))).expect("checked out")
 }
 
 /// The pool's open connections after `prepare` ran on one checked out with
 /// `retention` and it was returned.
-fn size_after(retention: Retention, prepare: impl FnOnce(&Pooled<Checkout<Fakes>>)) -> usize {
-    let pool = pool();
+fn size_after(retention: Retention, prepare: impl FnOnce(&Pooled<Checkout<Fakes<Conn>>>)) -> usize {
+    let pool = pool_of_one(None);
     let conn = checkout(&pool, retention);
 
     prepare(&conn);
@@ -156,7 +132,7 @@ fn size_after(retention: Retention, prepare: impl FnOnce(&Pooled<Checkout<Fakes>
     pool.status().size
 }
 
-fn drop_open_tx(conn: &Pooled<Checkout<Fakes>>) {
+fn drop_open_tx(conn: &Pooled<Checkout<Fakes<Conn>>>) {
     drop(now(conn.begin()).expect("begun"));
 }
 
@@ -181,7 +157,7 @@ fn a_dropped_open_transaction_closes_the_connection() {
 
 #[test]
 fn a_single_connection_database_keeps_it_for_the_next_checkout() {
-    let pool = pool();
+    let pool = pool_of_one(None);
     let conn = checkout(&pool, Retention::Keep);
 
     drop_open_tx(&conn);

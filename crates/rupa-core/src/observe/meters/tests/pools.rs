@@ -7,8 +7,7 @@ use std::task::Poll;
 use std::thread;
 use std::time::Duration;
 
-use deadpool::Runtime;
-use deadpool::managed::{Manager, Metrics, Pool, RecycleResult};
+use deadpool::managed::Pool;
 
 use super::capture::{recorded_during, series};
 use crate::asynchronous::{Pool as _, SingleConnection};
@@ -16,6 +15,7 @@ use crate::config::PoolConfig;
 use crate::dialect::{DialectId, Postgres};
 use crate::observe::Work;
 use crate::observe::test_support::poll;
+use crate::pool::test_support::{Fakes, pool_of_one};
 use crate::pool::{deadpool as glue, r2d2 as sync_glue};
 use crate::sync::{Pool as _, Transaction as _, Transactional as _, TxConnection as _};
 use crate::tx::test_support::Fake;
@@ -33,10 +33,7 @@ const TIMED_OUT: &str = r#"counter rupa_pool_timeouts_total{dialect="postgresql"
 /// How long these tests wait for a connection.
 const WAIT: Duration = Duration::from_millis(20);
 
-/// Opens fake connections, for both kinds of pool.
-struct Fakes;
-
-impl r2d2::ManageConnection for Fakes {
+impl r2d2::ManageConnection for Fakes<Conn> {
     type Connection = Conn;
     type Error = Fake;
 
@@ -53,23 +50,10 @@ impl r2d2::ManageConnection for Fakes {
     }
 }
 
-impl Manager for Fakes {
-    type Type = HeldConn;
-    type Error = Fake;
-
-    async fn create(&self) -> Result<HeldConn, Fake> {
-        Ok(HeldConn::new())
-    }
-
-    async fn recycle(&self, _: &mut HeldConn, _: &Metrics) -> RecycleResult<Fake> {
-        Ok(())
-    }
-}
-
 crate::r2d2_pool! {
     /// A sync pool, declared as the drivers declare theirs.
     struct SyncPool {
-        manager: Fakes,
+        manager: Fakes<Conn>,
         dialect: Postgres,
         error: Fake,
     }
@@ -80,27 +64,17 @@ fn sync_pool() -> SyncPool {
     let config = PoolConfig::default()
         .max_size(1)
         .acquire_timeout(Some(WAIT));
-    let pool = SyncPool::build(Fakes, sync_glue::builder(&config)).expect("a pool");
+    let pool = SyncPool::build(Fakes::new(), sync_glue::builder(&config)).expect("a pool");
 
     assert_eq!(pool.r2d2().max_size(), 1);
 
     pool
 }
 
-/// An async pool of one connection. Without a `timeout` it waits for ever.
-fn async_pool(timeout: Option<Duration>) -> Pool<Fakes> {
-    Pool::builder(Fakes)
-        .max_size(1)
-        .wait_timeout(timeout)
-        .runtime(Runtime::Tokio1)
-        .build()
-        .expect("a pool")
-}
-
 /// Checks a connection out as the async drivers do.
 fn checkout(
-    pool: &Pool<Fakes>,
-) -> impl Future<Output = Result<crate::pool::Pooled<glue::Checkout<Fakes>>, Fake>> {
+    pool: &Pool<Fakes<HeldConn>>,
+) -> impl Future<Output = Result<crate::pool::Pooled<glue::Checkout<Fakes<HeldConn>>>, Fake>> {
     Work::Checkout(DialectId::Postgres).awaited(glue::get(pool, Fake::Pool))
 }
 
@@ -134,7 +108,7 @@ fn a_transaction_on_a_pool_checks_out_once() {
 
 #[test]
 fn an_async_checkout_is_timed_until_a_connection_is_free() {
-    let pool = async_pool(None);
+    let pool = pool_of_one(None);
     let held = now(checkout(&pool)).expect("a connection");
     let recorded = recorded_during(|| {
         let mut waiting = pin!(checkout(&pool));
@@ -151,7 +125,7 @@ fn an_async_checkout_is_timed_until_a_connection_is_free() {
 
 #[test]
 fn an_async_checkout_counts_a_timeout_apart_from_a_closed_pool() {
-    let pool = async_pool(Some(Duration::ZERO));
+    let pool = pool_of_one(Some(Duration::ZERO));
     let held = now(checkout(&pool)).expect("a connection");
     let timed_out = recorded_during(|| assert!(now(checkout(&pool)).is_err()));
 
@@ -166,7 +140,7 @@ fn an_async_checkout_counts_a_timeout_apart_from_a_closed_pool() {
 
 #[test]
 fn an_async_checkout_dropped_while_it_waits_is_cancelled() {
-    let pool = async_pool(None);
+    let pool = pool_of_one(None);
     let _held = now(checkout(&pool)).expect("a connection");
     let recorded = recorded_during(|| {
         let mut waiting = Box::pin(checkout(&pool));

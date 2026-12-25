@@ -83,6 +83,12 @@ impl HeldConn {
     }
 }
 
+impl Default for HeldConn {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// A transaction-control statement: sent on its first poll, then answered
 /// once the connection is no longer held.
 struct Control<'c> {
