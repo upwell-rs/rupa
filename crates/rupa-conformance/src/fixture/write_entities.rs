@@ -111,6 +111,8 @@ pub struct CartCode {
     #[column(references = Cart)]
     pub cart_id: i64,
     pub amount: i32,
+    #[column(references = CartBuyer)]
+    pub buyer_id: Option<i64>,
 }
 
 /// Where a [`CartBuyer`] lives.

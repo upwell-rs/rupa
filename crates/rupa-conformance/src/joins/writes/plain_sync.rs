@@ -63,8 +63,8 @@ pub fn loaded_writes_sync<E: Transactional>(e: &E) {
     assert_eq!(load(e, 1), cart);
 }
 
-/// Inserts an order with the rows it joins, over two levels, then saves it, on
-/// the freshly reset `e`. A save of a row that is not referred to leaves
+/// Inserts an order with the rows it joins, over two levels, then saves it,
+/// also with a new one, on the freshly reset `e`. A save of a row that is not referred to leaves
 /// everything as it was.
 pub fn joined_writes_sync<E: Transactional>(e: &E) {
     let id = insert::<CartOrder>()
@@ -89,6 +89,17 @@ pub fn joined_writes_sync<E: Transactional>(e: &E) {
         .one(&order)
         .execute(e)
         .expect("saves the order");
+
+    assert_eq!(load_order(e, id), order);
+
+    order.payer = Some(buyer(None, "Cid", None));
+
+    update::<CartOrder>()
+        .one(&order)
+        .execute(e)
+        .expect("saves the order");
+
+    order.payer = Some(buyer(2, "Cid", None));
 
     assert_eq!(load_order(e, id), order);
 
