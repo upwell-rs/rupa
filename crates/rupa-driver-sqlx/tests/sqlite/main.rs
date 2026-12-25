@@ -265,7 +265,7 @@ async fn statement_cache_size_is_configurable() {
     .unwrap();
     let pool = SqlitePool::new(initialized(&config), &config.pool)
         .await
-        .unwrap();
+        .expect("a pool");
     let mut conn = pool.get().await.unwrap();
     for n in 1..=4i64 {
         let ids: Vec<i64> = (0..n).collect();
