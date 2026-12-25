@@ -17,8 +17,10 @@ use crate::ir::TableRef;
 #[must_use]
 pub enum WriteError {
     /// A model to update has no key: its `#[id]` field is `None`, so its
-    /// row is not stored yet. Raised before anything is sent, except for a
-    /// row joined to one of a list that the save has to look for first.
+    /// row is not stored yet. So is the row of a joined field with `update`
+    /// alone, while one with `insert` too is inserted. Raised before anything
+    /// is sent, except for a row joined to one of a list that the save has to
+    /// look for first.
     #[error("a row of `{table}` to update has no key: its `#[id]` field is `None`")]
     NoKey {
         /// The table.

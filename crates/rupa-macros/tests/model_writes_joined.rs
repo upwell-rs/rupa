@@ -7,26 +7,12 @@ mod joined_models;
 use joined_models::{
     Above, AnyOrder, Category, CategoryEdit, CityEdit, Customer, CustomerEdit, NewPointer, Order,
     OrderEdit, Placed, Pointer, PointerEdit, Reassigned, Setting, SettingEdit, customer, database,
-    names, order,
+    names, order, refused, row, stored,
 };
-use rupa::core::error::{ResultError, WriteError};
+use rupa::core::error::WriteError;
 use rupa::core::ir::TableRef;
 use rupa::prelude::*;
 use rupa_driver_memory::{MemoryDb, MemoryError};
-
-/// A database holding [`order`], and the order as it is stored.
-fn stored() -> (MemoryDb, OrderEdit) {
-    let db = database();
-
-    insert::<Order>()
-        .value(&order())
-        .execute(&db)
-        .expect("inserts");
-
-    let stored = load(&db);
-
-    (db, stored)
-}
 
 fn load(db: &MemoryDb) -> OrderEdit {
     select::<OrderEdit>()
@@ -35,26 +21,8 @@ fn load(db: &MemoryDb) -> OrderEdit {
         .expect("the one order")
 }
 
-fn row(db: &MemoryDb) -> Order {
-    select::<Order>().one().execute(db).expect("the one order")
-}
-
-/// Why saving `$model`, a row of `$entity`, is refused.
-macro_rules! refused {
-    ($db:expr, $entity:ty, $model:expr) => {
-        match update::<$entity>().one($model).execute($db) {
-            Err(MemoryError::Result(ResultError::Write(error))) => error,
-            result => panic!("expected a write error, got {result:?}"),
-        }
-    };
-}
-
 fn not_linked(table: TableRef) -> WriteError {
     WriteError::NotLinked { table }
-}
-
-fn no_key(table: TableRef) -> WriteError {
-    WriteError::NoKey { table }
 }
 
 #[test]
@@ -141,17 +109,12 @@ fn a_joined_row_must_be_the_one_the_order_refers_to() {
         reviewer: Some(customer(Some(1), "Eve")),
         ..before.clone()
     };
-    let new = OrderEdit {
-        customer: customer(None, "Eve"),
-        ..before.clone()
-    };
 
     assert_eq!(refused!(&db, Order, &foreign), not_linked(Customer::TABLE));
     assert_eq!(
         refused!(&db, Order, &unreferred),
         not_linked(Customer::TABLE)
     );
-    assert_eq!(refused!(&db, Order, &new), no_key(Customer::TABLE));
     assert_eq!(load(&db), before);
 }
 
@@ -209,7 +172,7 @@ fn update_alone_inserts_the_order_with_the_columns_it_holds() {
 }
 
 #[test]
-fn insert_alone_leaves_a_stored_joined_row_and_refuses_another() {
+fn insert_alone_adds_a_new_row_leaves_a_stored_one_and_refuses_another() {
     let (db, _) = stored();
     let placed = Placed {
         id: Some(1),
@@ -231,7 +194,11 @@ fn insert_alone_leaves_a_stored_joined_row_and_refuses_another() {
     assert_eq!(row(&db).note, "second");
     assert_eq!(names(&db), ["Ada"]);
     assert_eq!(refused!(&db, Order, &other), not_linked(Customer::TABLE));
-    assert_eq!(refused!(&db, Order, &new), no_key(Customer::TABLE));
+
+    update::<Order>().one(&new).execute(&db).expect("saves");
+
+    assert_eq!(names(&db), ["Ada", "Eve"]);
+    assert_eq!(row(&db).customer_id, 2);
 }
 
 #[test]

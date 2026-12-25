@@ -312,16 +312,19 @@ struct CustomerEdit { #[id] id: Option<i64>, name: String }
 
 insert::<Order>().value(&order).execute(&db)?;   // the customer, then the order
 update::<Order>().one(&order).execute(&db)?;     // the order, then its customer
+
+order.reviewer = Some(CustomerEdit { id: None, name: "Grace".into() });
+update::<Order>().one(&order).execute(&db)?;     // adds Grace, and the order refers to her
 ```
 
 | Options | on insert | on update | `None` |
 |---|---|---|---|
-| `insert` | a new row, before the model's own, which refers to it | nothing, but the row must be the one referred to | insert: `NULL` in the columns that refer to it; update: nothing |
-| `update` | nothing | the row, which must be the one referred to | nothing |
-| `insert, update` | as `insert` | as `update` | as `insert` |
+| `insert` | a new row, before the model's own, which refers to it | without a key: a new row, which the model's own then refers to; with one: nothing, but the row must be the one referred to | insert: `NULL` in the columns that refer to it; update: nothing |
+| `update` | nothing | the row, which must be the one referred to and have a key | nothing |
+| `insert, update` | as `insert` | without a key: as `insert`; with one: as `update` | as `insert` |
 
-- `insert` always adds a row: a generated key the field holds is ignored,
-  so inserting a model that was read copies its joined row, and a key the
+- An insert of the model always adds a row for `insert`: a generated key the
+  field holds is ignored, so inserting a model that was read copies its joined row, and a key the
   application supplies is a unique violation when the row exists. Every
   model of `.values(..)` adds a joined row of its own. To refer to a row
   that is stored, hold the column instead, without `insert`.
@@ -329,23 +332,34 @@ update::<Order>().one(&order).execute(&db)?;     // the order, then its customer
   part of a composite key. The model can't write them another way: a field
   of its own, `insert(parent = ..)`, and a second `insert` through the same
   columns are compile errors.
-- A written list with `insert` can't hold a model that inserts a joined row
-  through a column the list fills: a compile error at the list's `insert`. A
+- A list with `insert` or `update` can't hold a model that inserts a joined
+  row through a column the list fills: a compile error at that option. A
   join with `update` only, or through another column, is fine.
-- `insert` on an `Option` needs columns that can be `NULL`, or it is a
-  compile error, since `None` has to be stored as something.
-- An update never changes which row is referred to. After the model's own
-  row is updated, it has to refer to the row the field holds, or the save
-  is `WriteError::NotLinked` and changes nothing: for another row, and for
-  any row where the columns are `NULL`. A joined row whose key is `None`
-  is not stored yet, and is `WriteError::NoKey`: an update doesn't insert
-  it, also with `insert`.
-- To refer to another row, or to none, give the model a field for the
+- `insert` on an `Option` needs columns that can be `NULL` if the model is
+  inserted, or it is a compile error, since `None` has to be stored as
+  something.
+- An update inserts a joined row only if its key is `None`, which means not
+  stored yet. The model's own row is updated first, so that nothing is
+  added when it doesn't exist, then the new rows are inserted, and one more
+  update sets the columns that refer to them. A key that the application
+  supplies is never `None`, so such a row is not added.
+- The row referred to before is neither changed nor deleted by that. Only a
+  list of the same table with `delete` that lacks it deletes it, as any
+  other row the list lacks.
+- A column of the model's key can't refer to a row that an update inserts,
+  since an update never changes the key: a compile error at the key's
+  field. An `insert` alone may fill it.
+- Any other joined row has to be the one the model's row refers to after
+  that, or the save is `WriteError::NotLinked` and changes nothing: for
+  another row, and for any row where the columns are `NULL`.
+- With `update` alone, a joined row whose key is `None` is
+  `WriteError::NoKey`: an update doesn't insert it.
+- To refer to another stored row, or to none, give the model a field for the
   column, and the join only `update`. The update sets the column, and the
   joined row has to be the one it then refers to. `None` in the join does
   not clear the column.
 - A model without such a field has the columns read, one statement for
-  each joined row it checks.
+  each stored joined row it checks.
 - With `update` alone, an insert leaves the joined row as it is, edits
   included. The model has to hold the columns that refer to it, or it is a
   compile error, as the insert would lose which row that is.
@@ -356,10 +370,12 @@ update::<Order>().one(&order).execute(&db)?;     // the order, then its customer
 - A table can join itself: a joined row is written as any other. One that
   is the model's own row is written after it, so the joined copy wins.
 - `delete` on a list of the model keeps the rows that its joined fields
-  with write options hold, whichever way they refer to each other.
+  with write options hold, whichever way they refer to each other, and also
+  those the same save inserted.
 - Compile errors at the option: `delete`, since other rows may refer to the
   joined one; any option beside `on`, which names no columns to fill; one
-  that the model's own options never run; and one that the joined model
+  that the model's own options never run (`insert` runs with the model's
+  `insert` and with its `update`); and one that the joined model
   lacks, or that inserts a model which needs a parent.
 - What a written list changes about `.value(&m)` and `.one(&m)`, above,
   holds for a written join as well.

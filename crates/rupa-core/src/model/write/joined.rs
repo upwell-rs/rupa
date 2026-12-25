@@ -3,12 +3,22 @@
 //! code's; not public API.
 //!
 //! `E` is the joined table, and `link` the columns by which the model's own
-//! row, the base, refers to the joined one. The base refers to it, so a new
-//! joined row is written first and supplies those columns
-//! ([`insert_joined`]). An update never changes them for a joined row: the
-//! base is updated first, and then has to refer to the row the field holds,
-//! which is updated too ([`update_joined`]) or left as it is
-//! ([`check_joined`]).
+//! row, the base, refers to the joined one. The base refers to it, so an
+//! insert writes the joined row first, and that supplies those columns
+//! ([`insert_joined`]).
+//!
+//! An update writes in this order, so that nothing is added for a base that
+//! turns out not to be stored:
+//!
+//! 1. the base, without those columns;
+//! 2. [`insert_new_joined`], for every field with `insert`: only a row whose
+//!    generated key is `None` is new;
+//! 3. the base again if there was such a row, now referring to it
+//!    ([`Graph::refer`]). What it referred to before stays stored;
+//! 4. for every field, [`update_joined`] or, without `update`,
+//!    [`check_joined`]. Both take a stored row, which has to be the one the
+//!    base refers to, and with `insert` only those that are not new
+//!    ([`stored_joined`]).
 
 use crate::capability::CanInsert;
 use crate::column::column_named;
@@ -56,6 +66,50 @@ where
     Ok(())
 }
 
+/// Inserts `row` as [`insert_joined`] does, if it is new: its key is not set.
+/// Any other row, and none, adds nothing to `links`, so the updated row of `B`
+/// keeps the columns that refer to it.
+///
+/// # Errors
+///
+/// A key that identifies no row, and why the row can't be written.
+///
+/// # Panics
+///
+/// As [`insert_joined`].
+pub fn insert_new_joined<E, B, J>(
+    graph: &mut Graph,
+    links: &mut Vec<Link>,
+    link: &Joined,
+    row: Option<&J>,
+) -> Result<(), ResultError>
+where
+    E: Relation + CanInsert,
+    B: Relation,
+    J: NestedInsert<E> + KeyedModel<E>,
+{
+    match row {
+        Some(new) if key_of(new)?.is_none() => insert_joined::<E, B, J>(graph, links, link, row),
+        _ => Ok(()),
+    }
+}
+
+/// `row`, unless [`insert_new_joined`] inserts it.
+///
+/// # Errors
+///
+/// [`ResultError::Key`] for a key that identifies no row.
+pub fn stored_joined<E, J>(row: Option<&J>) -> Result<Option<&J>, ResultError>
+where
+    E: Relation,
+    J: KeyedModel<E>,
+{
+    match row {
+        Some(new) if key_of(new)?.is_none() => Ok(None),
+        _ => Ok(row),
+    }
+}
+
 /// Updates `row`, to which the updated row `base` must refer. Without a row
 /// it changes nothing, whatever `base` refers to.
 ///
@@ -87,7 +141,7 @@ where
 }
 
 /// Checks that the updated row `base` refers to `row`, which stays as it is:
-/// one that is new or another one would be lost without a trace.
+/// another one would be lost without a trace.
 ///
 /// # Errors
 ///
@@ -108,25 +162,28 @@ where
     }
 }
 
-/// The stored row that a joined field holds, for
+/// The row that a joined field holds, for
 /// [`delete_children`](super::delete_children) on a list of the model that
-/// holds rows of `D`: none of another table's.
+/// holds rows of `D`: none of another table's. One without a key is the row
+/// that the same save inserted, to which the model's own row refers by `link`.
 ///
 /// # Errors
 ///
 /// [`ResultError::Key`] for a key that identifies no row.
-pub fn joined_beside<D, E, J>(row: Option<&J>) -> Result<Listed, ResultError>
+pub fn joined_beside<D, E, J>(link: &Joined, row: Option<&J>) -> Result<Listed, ResultError>
 where
     D: Relation,
     E: Relation,
     J: KeyedModel<E>,
 {
-    let key = match row.filter(|_| D::TABLE == E::TABLE) {
-        Some(row) => key_of(row)?,
-        None => None,
+    let Some(row) = row.filter(|_| D::TABLE == E::TABLE) else {
+        return Ok(Listed::unlinked::<E>(Vec::new()));
     };
 
-    Ok(Listed::unlinked::<E>(key.into_iter().collect()))
+    Ok(match key_of(row)? {
+        Some(key) => Listed::unlinked::<E>(vec![key]),
+        None => Listed::referred::<E>(link),
+    })
 }
 
 /// Whether a joined row has a key.

@@ -53,14 +53,8 @@ impl ReadModel {
         let generics = self.written_bounds(fields, WriteKind::Insert);
         let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
         let written = match inserted {
-            InsertAs::Own
-                if self
-                    .written_joins()
-                    .all(|join| join.writes.insert.is_none()) =>
-            {
-                Some(self.written_check(WriteKind::Insert, span))
-            }
-            InsertAs::Own | InsertAs::Nested => None,
+            InsertAs::Own => self.written_check(WriteKind::Insert, span),
+            InsertAs::Nested => None,
         };
         let shape = match inserted {
             InsertAs::Own if !self.writes_children() => {
@@ -106,7 +100,7 @@ impl ReadModel {
         let mut values = quote!(::core::iter::Iterator::map(#values, #ms::Option::Some));
         let generics = self.written_bounds(fields, WriteKind::Update);
         let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
-        let checks = self.update_checks();
+        let checks = self.update_checks(fields);
         let shape = if self.writes_children() {
             self.update_value(&generics)
         } else {
@@ -171,8 +165,9 @@ impl ReadModel {
 
     /// The const check beside [`written_columns`](Self::written_columns),
     /// reported at `span`, the option, that a shape for `kind` writes a
-    /// column: no database takes a statement without one.
-    fn written_check(&self, kind: WriteKind, span: Span) -> TokenStream {
+    /// column: no database takes a statement without one. A model that inserts
+    /// joined rows writes the columns that refer to them.
+    fn written_check(&self, kind: WriteKind, span: Span) -> Option<TokenStream> {
         let ms = &self.ms;
         let message = match kind {
             WriteKind::Insert => {
@@ -185,9 +180,11 @@ impl ReadModel {
             }
         };
 
-        quote_spanned! {span=>
-            const _: () = ::core::assert!(#ms::count_written(&__RUPA_WRITTEN) != 0, #message);
-        }
+        (!self.inserts_joined()).then(|| {
+            quote_spanned! {span=>
+                const _: () = ::core::assert!(#ms::count_written(&__RUPA_WRITTEN) != 0, #message);
+            }
+        })
     }
 
     /// An iterator over the values of the written ones of `fields`, encoded

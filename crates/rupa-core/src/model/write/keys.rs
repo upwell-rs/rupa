@@ -9,6 +9,7 @@ use crate::model::LoadField;
 use crate::value::Value;
 
 use super::KeyedModel;
+use super::links::Joined;
 
 /// The columns of a relation, paired: the parent's first.
 pub(super) type Pairs = [(&'static str, &'static str)];
@@ -56,6 +57,19 @@ impl Listed {
             id_columns: E::ID_COLUMNS,
             linked: Vec::new(),
             keys,
+        }
+    }
+
+    /// The one row of `E` that the parent refers to by `link`, which gives
+    /// its whole key.
+    pub(super) fn referred<E: Relation>(link: &Joined) -> Self {
+        Self {
+            id_columns: E::ID_COLUMNS,
+            linked: link
+                .iter()
+                .map(|&(joined, column)| (column, joined))
+                .collect(),
+            keys: vec![Vec::new()],
         }
     }
 
