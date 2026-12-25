@@ -3,7 +3,12 @@
 use super::*;
 
 /// A category's row, with the columns that refer within the table.
-fn row(id: i64, name: &str, parent_id: Option<i64>, pinned_id: Option<i64>) -> CartCategory {
+pub(super) fn row(
+    id: i64,
+    name: &str,
+    parent_id: Option<i64>,
+    pinned_id: Option<i64>,
+) -> CartCategory {
     CartCategory {
         id,
         name: name.into(),
@@ -12,7 +17,7 @@ fn row(id: i64, name: &str, parent_id: Option<i64>, pinned_id: Option<i64>) -> C
     }
 }
 
-async fn categories<E: Executor>(e: &E) -> Vec<CartCategory> {
+pub(super) async fn categories<E: Executor>(e: &E) -> Vec<CartCategory> {
     select::<CartCategory>()
         .order_by(CartCategory::ID.asc())
         .all()

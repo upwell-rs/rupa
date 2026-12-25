@@ -127,9 +127,10 @@ CREATE TABLE conformance.cart_options (
     PRIMARY KEY (cart_id, kind, code)
 );
 CREATE TABLE conformance.cart_codes (
-    code    TEXT PRIMARY KEY,
-    cart_id INTEGER NOT NULL,
-    amount  INTEGER NOT NULL
+    code     TEXT PRIMARY KEY,
+    cart_id  INTEGER NOT NULL,
+    amount   INTEGER NOT NULL,
+    buyer_id INTEGER
 );
 CREATE TABLE conformance.cart_addresses (
     id      INTEGER PRIMARY KEY,

@@ -108,9 +108,10 @@ CREATE TABLE conformance.cart_options (
     PRIMARY KEY (cart_id, kind, code)
 );
 CREATE TABLE conformance.cart_codes (
-    code    VARCHAR(64) PRIMARY KEY,
-    cart_id BIGINT NOT NULL,
-    amount  INT NOT NULL
+    code     VARCHAR(64) PRIMARY KEY,
+    cart_id  BIGINT NOT NULL,
+    amount   INT NOT NULL,
+    buyer_id BIGINT
 );
 CREATE TABLE conformance.cart_addresses (
     id      BIGINT AUTO_INCREMENT PRIMARY KEY,
