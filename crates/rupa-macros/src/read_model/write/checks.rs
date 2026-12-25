@@ -12,7 +12,108 @@ use super::field::{BaseField, may_be_base};
 
 /// Const checks of a model. An item can't name a type parameter, so a check
 /// that does is made inside the method that writes the model, where the
-/// parameter is known.
+/// parameter is known. `cargo build` reports one that fails, and `cargo check`
+/// does not.
+///
+/// A model of any customer, which its insert and its update both add:
+///
+/// ```
+/// # use rupa::core::model::Part;
+/// # use rupa::prelude::*;
+/// # use rupa_driver_memory::MemoryDb;
+/// # #[derive(Entity)]
+/// # #[entity(table = "customers", insert)]
+/// # struct Customer { #[id(generated)] id: i64, region: String }
+/// # #[derive(Entity)]
+/// # #[entity(table = "orders", insert)]
+/// # struct Order { #[id(generated)] id: i64, #[column(references = Customer)] customer_id: i64 }
+/// #[derive(Model)]
+/// #[model(entity = Customer, insert, update)]
+/// struct Whole { #[id] id: Option<i64>, region: String }
+///
+/// #[derive(Model)]
+/// #[model(entity = Customer, insert(parent = region))]
+/// struct Regional { #[id] id: Option<i64> }
+///
+/// #[derive(Model)]
+/// #[model(entity = Order, insert, update)]
+/// struct AnyOrder<C: Part<Base = Customer>> {
+///     #[id] id: Option<i64>,
+///     #[inner_join(via = Order::customer, insert)] customer: C,
+/// }
+///
+/// let mut db = MemoryDb::new();
+/// db.register::<Customer>();
+/// db.register::<Order>();
+/// let new = || Whole { id: None, region: "north".into() };
+/// let mut order = AnyOrder { id: None, customer: new() };
+/// order.id = Some(insert::<Order>().value(&order).execute(&db).expect("inserts"));
+/// order.customer = new();
+/// update::<Order>().one(&order).execute(&db).expect("updates");
+/// ```
+///
+/// The same model of a customer that needs a parent fails to build, for the
+/// insert:
+///
+/// ```compile_fail,E0080
+/// # use rupa::core::model::Part;
+/// # use rupa::prelude::*;
+/// # use rupa_driver_memory::MemoryDb;
+/// # #[derive(Entity)]
+/// # #[entity(table = "customers", insert)]
+/// # struct Customer { #[id(generated)] id: i64, region: String }
+/// # #[derive(Entity)]
+/// # #[entity(table = "orders", insert)]
+/// # struct Order { #[id(generated)] id: i64, #[column(references = Customer)] customer_id: i64 }
+/// #[derive(Model)]
+/// #[model(entity = Customer, insert, update)]
+/// struct Whole { #[id] id: Option<i64>, region: String }
+///
+/// #[derive(Model)]
+/// #[model(entity = Customer, insert(parent = region))]
+/// struct Regional { #[id] id: Option<i64> }
+///
+/// #[derive(Model)]
+/// #[model(entity = Order, insert, update)]
+/// struct AnyOrder<C: Part<Base = Customer>> {
+///     #[id] id: Option<i64>,
+///     #[inner_join(via = Order::customer, insert)] customer: C,
+/// }
+///
+/// let order = AnyOrder { id: None, customer: Regional { id: None } };
+/// let _ = insert::<Order>().value(&order).execute(&MemoryDb::new());
+/// ```
+///
+/// and for the update:
+///
+/// ```compile_fail,E0080
+/// # use rupa::core::model::Part;
+/// # use rupa::prelude::*;
+/// # use rupa_driver_memory::MemoryDb;
+/// # #[derive(Entity)]
+/// # #[entity(table = "customers", insert)]
+/// # struct Customer { #[id(generated)] id: i64, region: String }
+/// # #[derive(Entity)]
+/// # #[entity(table = "orders", insert)]
+/// # struct Order { #[id(generated)] id: i64, #[column(references = Customer)] customer_id: i64 }
+/// #[derive(Model)]
+/// #[model(entity = Customer, insert, update)]
+/// struct Whole { #[id] id: Option<i64>, region: String }
+///
+/// #[derive(Model)]
+/// #[model(entity = Customer, insert(parent = region))]
+/// struct Regional { #[id] id: Option<i64> }
+///
+/// #[derive(Model)]
+/// #[model(entity = Order, insert, update)]
+/// struct AnyOrder<C: Part<Base = Customer>> {
+///     #[id] id: Option<i64>,
+///     #[inner_join(via = Order::customer, insert)] customer: C,
+/// }
+///
+/// let order = AnyOrder { id: Some(1), customer: Regional { id: None } };
+/// let _ = update::<Order>().one(&order).execute(&MemoryDb::new());
+/// ```
 #[derive(Default)]
 pub(super) struct Checks {
     pub(super) items: TokenStream,

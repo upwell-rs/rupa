@@ -3,6 +3,8 @@
 
 #[path = "support/write_models.rs"]
 mod write_models;
+#[path = "support/write_shapes.rs"]
+mod write_shapes;
 
 use rupa::core::error::{ResultError, WriteError};
 use rupa::core::exec::graph::{Graph, Input, Link};
@@ -10,9 +12,8 @@ use rupa::core::model::NestedInsert;
 use rupa::core::{SqlType, Value};
 use rupa::prelude::*;
 use rupa::{DialectId, Postgres};
-use write_models::{
-    ChildLine, Country, CountryEdit, Inserts, Line, LineEdit, Otherwise, line, text,
-};
+use write_models::{ChildLine, Country, CountryEdit, Line, LineEdit, line, text};
+use write_shapes::{Inserts, Otherwise};
 
 /// [`ChildLine`], its stock unit a type of the caller's choice.
 #[derive(Model)]

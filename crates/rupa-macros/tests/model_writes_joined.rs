@@ -3,16 +3,19 @@
 
 #[path = "support/joined_models.rs"]
 mod joined_models;
+#[path = "support/write_shapes.rs"]
+mod write_shapes;
 
 use joined_models::{
-    Above, AnyOrder, Category, CategoryEdit, CityEdit, Customer, CustomerEdit, NewPointer, Order,
-    OrderEdit, Placed, Pointer, PointerEdit, Reassigned, Setting, SettingEdit, customer, database,
-    names, order, refused, row, stored,
+    Above, AnyOrder, Category, CategoryEdit, City, CityEdit, Customer, CustomerEdit, NewPointer,
+    Order, OrderEdit, Placed, Pointer, PointerEdit, Reassigned, Setting, SettingEdit, customer,
+    database, names, order, refused, row, stored,
 };
 use rupa::core::error::WriteError;
 use rupa::core::ir::TableRef;
 use rupa::prelude::*;
 use rupa_driver_memory::{MemoryDb, MemoryError};
+use write_shapes::{Inserts, Otherwise, Updates};
 
 fn load(db: &MemoryDb) -> OrderEdit {
     select::<OrderEdit>()
@@ -312,4 +315,14 @@ fn a_joined_row_of_any_type_is_written() {
     update::<Order>().one(&order).execute(&db).expect("saves");
 
     assert_eq!(names(&db), ["Ada L"]);
+}
+
+#[test]
+fn a_model_that_writes_a_join_is_no_write_shape() {
+    const { assert!(!Inserts::<OrderEdit, Order>::ANSWER) };
+    const { assert!(!Updates::<OrderEdit, Order>::ANSWER) };
+    const { assert!(!Inserts::<NewPointer, Pointer>::ANSWER) };
+    const { assert!(!Updates::<PointerEdit, Pointer>::ANSWER) };
+    const { assert!(Inserts::<CityEdit, City>::ANSWER) };
+    const { assert!(Updates::<CityEdit, City>::ANSWER) };
 }

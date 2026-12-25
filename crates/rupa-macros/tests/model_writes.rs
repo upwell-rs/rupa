@@ -5,14 +5,15 @@
 
 #[path = "support/write_models.rs"]
 mod write_models;
+#[path = "support/write_shapes.rs"]
+mod write_shapes;
 
 use rupa::KeyError;
 use rupa::core::capability::shape_key;
 use rupa::core::{SqlType, Value, ValueRef};
 use rupa::prelude::*;
-use write_models::{
-    ChildLine, Country, CountryEdit, Inserts, Line, LineEdit, Otherwise, line, text,
-};
+use write_models::{ChildLine, Country, CountryEdit, Line, LineEdit, line, text};
+use write_shapes::{Inserts, Otherwise};
 
 /// The `type` column of a line under another name.
 #[derive(Model)]
