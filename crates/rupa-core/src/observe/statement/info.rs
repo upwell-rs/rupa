@@ -133,6 +133,10 @@ impl<'a> SqlText<'a> {
 
 /// `None` stands for text that may not be reported.
 impl<'a> From<Option<&'a str>> for SqlText<'a> {
+    #[cfg_attr(
+        not(any(feature = "tracing", feature = "log", feature = "metrics")),
+        inline
+    )]
     fn from(sql: Option<&'a str>) -> Self {
         sql.map_or(Self::Runtime, Self::Fixed)
     }
