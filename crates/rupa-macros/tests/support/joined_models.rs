@@ -311,3 +311,38 @@ pub fn order() -> OrderEdit {
         reviewer: None,
     }
 }
+
+/// A database holding [`order`], and the order as it is stored.
+pub fn stored() -> (MemoryDb, OrderEdit) {
+    let db = database();
+
+    insert::<Order>()
+        .value(&order())
+        .execute(&db)
+        .expect("inserts");
+
+    let stored = select::<OrderEdit>().one().execute(&db);
+
+    (db, stored.expect("the one order"))
+}
+
+/// The one stored order.
+pub fn row(db: &MemoryDb) -> Order {
+    select::<Order>().one().execute(db).expect("the one order")
+}
+
+/// Why saving `$model`, a row of `$entity`, is refused.
+#[allow(unused_macros, reason = "each test binary uses a part of it")]
+macro_rules! refused {
+    ($db:expr, $entity:ty, $model:expr) => {
+        match rupa::prelude::update::<$entity>().one($model).execute($db) {
+            Err(rupa_driver_memory::MemoryError::Result(
+                rupa::core::error::ResultError::Write(error),
+            )) => error,
+            result => panic!("expected a write error, got {result:?}"),
+        }
+    };
+}
+
+#[allow(unused_imports, reason = "each test binary uses a part of it")]
+pub(crate) use refused;

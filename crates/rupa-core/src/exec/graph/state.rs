@@ -191,7 +191,7 @@ impl Graph {
         }
     }
 
-    fn push(&mut self, row: Row) -> NodeId {
+    pub(super) fn push(&mut self, row: Row) -> NodeId {
         self.steps.push(Step::from(Op::Row(row)));
 
         NodeId(self.steps.len() - 1)

@@ -12,6 +12,7 @@ use crate::model::mentions_param;
 use crate::read_model::parse::{FieldKind, FieldWrites, ReadModel, WriteKeyword};
 
 use super::checks::{Checks, assertion};
+use super::field::BaseField;
 use super::flat::WriteKind;
 
 /// A `#[loaded]` field whose rows are written; `at` is its place in
@@ -57,29 +58,38 @@ impl ReadModel {
     /// Refuses a field's option that the model's own options never run.
     pub(super) fn options_run(&self) -> syn::Result<()> {
         let lists = self.written_lists();
-        let lists = lists.iter().map(|list| (list.ident, list.writes));
-        let joins = self.written_joins().map(|join| (join.ident, join.writes));
+        let lists = lists
+            .iter()
+            .map(|list| (list.ident, list.writes, &[WriteKeyword::Insert][..]));
+        let either = &[WriteKeyword::Insert, WriteKeyword::Update][..];
+        let joins = self
+            .written_joins()
+            .map(|join| (join.ident, join.writes, either));
 
-        for (ident, writes) in lists.chain(joins) {
+        for (ident, writes, inserting) in lists.chain(joins) {
             let FieldWrites {
                 insert,
                 update,
                 delete,
             } = *writes;
             let options = [
-                ("insert", insert, WriteKeyword::Insert),
-                ("update", update, WriteKeyword::Update),
-                ("delete", delete, WriteKeyword::Update),
+                ("insert", insert, inserting),
+                ("update", update, &[WriteKeyword::Update]),
+                ("delete", delete, &[WriteKeyword::Update]),
             ];
 
             for (option, span, needed) in options {
-                if let Some(span) = span.filter(|_| !self.writes.has(needed)) {
+                let runs = needed.iter().any(|keyword| self.writes.has(*keyword));
+
+                if let Some(span) = span.filter(|_| !runs) {
+                    let needed: Vec<_> = needed.iter().map(|k| format!("`{k}`")).collect();
+
                     return Err(syn::Error::new(
                         span,
                         format!(
-                            "`{option}` of `{}` never runs without `{needed}` on the model: add it \
-                             to `#[model(..)]`",
-                            ident,
+                            "`{option}` of `{ident}` never runs without {} on the model: add it to \
+                             `#[model(..)]`",
+                            needed.join(" or "),
                         ),
                     ));
                 }
@@ -129,16 +139,17 @@ impl ReadModel {
         quote!(#(#deletes)* #(#rest)*)
     }
 
-    /// The checks of an update of the model's lists with `insert`: the
-    /// [`new_key_check`](Self::new_key_check) of each, and the
-    /// [`filled_check`](Self::filled_check) of a child that mentions a type
-    /// parameter. The other children's is an item of the model's insert.
-    pub(super) fn update_checks(&self) -> Checks {
-        let mut checks = Checks::default();
+    /// The checks of an update of the model, which holds `fields`: those of
+    /// its new joined rows, the [`new_key_check`](Self::new_key_check) of each
+    /// list with `insert`, and the [`filled_check`](Self::filled_check) of
+    /// each list whose check is no item of the model's insert.
+    pub(super) fn update_checks(&self, fields: &[BaseField<'_>]) -> Checks {
+        let mut checks = self.new_row_checks(fields);
 
         for list in self.written_lists() {
             let is_generic = mentions_param(list.child, &self.params);
-            let filled = self.filled_check(&list).filter(|_| is_generic);
+            let is_left = is_generic || list.writes.insert.is_none();
+            let filled = self.filled_check(&list).filter(|_| is_left);
 
             for check in self.new_key_check(&list).into_iter().chain(filled) {
                 checks.add(is_generic, check);
@@ -152,7 +163,7 @@ impl ReadModel {
     /// `insert` to `checks`.
     pub(super) fn filled_checks(&self, checks: &mut Checks) {
         for list in self.written_lists() {
-            if let Some(check) = self.filled_check(&list) {
+            if let (Some(_), Some(check)) = (list.writes.insert, self.filled_check(&list)) {
                 checks.add(mentions_param(list.child, &self.params), check);
             }
         }
@@ -293,11 +304,12 @@ impl ReadModel {
         Some(assertion(span, &marks_new, &message))
     }
 
-    /// The assertion, located at `insert`, that no row the child model of
-    /// `list` inserts through a join supplies a column the list fills: the
-    /// child's row would be inserted with two values for it.
+    /// The assertion, located at `insert` or else `update`, that no row the
+    /// child model of `list` inserts through a join supplies a column the
+    /// list fills: the child's row would be inserted with two values for it,
+    /// or moved to another parent by an update.
     fn filled_check(&self, list: &WrittenList<'_>) -> Option<TokenStream> {
-        let span = list.writes.insert?;
+        let span = list.writes.insert.or(list.writes.update)?;
         let (ms, base, child) = (&self.ms, &self.base, list.child);
         let child_base = self.base_of(child, span);
         let link = match list.via {
@@ -306,13 +318,21 @@ impl ReadModel {
             },
             None => quote_spanned!(span=> #ms::list_link::<#child_base, #base, _>()),
         };
+        let (ident, model) = (list.ident, child.to_token_stream());
+        let conflict = match list.writes.insert {
+            Some(_) => format!(
+                "`insert` of `{ident}` fills the columns that refer to this row, and `{model}` \
+                 fills one of them too, with the row it inserts through a join, so an insert has \
+                 two values for it",
+            ),
+            None => format!(
+                "`update` of `{ident}` never changes the columns that refer to this row, but \
+                 `{model}` changes one of them, with the row it inserts through a join",
+            ),
+        };
         let message = format!(
-            "`insert` of `{}` fills the columns that refer to this row, and `{}` fills one of them \
-             too, with the row it inserts through a join, so an insert has two values for it: give \
-             the list a child model whose join has no `insert`, such as one with `update` only or \
-             none",
-            list.ident,
-            child.to_token_stream(),
+            "{conflict}: give the list a child model whose join has no `insert`, such as one with \
+             `update` only or none",
         );
         let is_free = quote_spanned! {span=>
             !#ms::joins_fill(#link, <#child as #ms::Part>::JOINED_LINKS)

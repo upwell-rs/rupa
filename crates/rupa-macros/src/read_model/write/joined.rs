@@ -55,23 +55,38 @@ impl ReadModel {
         }
     }
 
-    /// What inserts the joined rows before the model's own, and the links
-    /// that one is then inserted with.
-    pub(super) fn joined_inserts(&self) -> (TokenStream, TokenStream) {
+    /// Whether a write of the model adds rows through its joins, and so has
+    /// the columns that refer to them to write.
+    pub(super) fn inserts_joined(&self) -> bool {
+        self.written_joins()
+            .any(|join| join.writes.insert.is_some())
+    }
+
+    /// The call of `function` for each joined field with `insert`, which adds
+    /// what then refers to the row to `links`.
+    fn insert_calls(&self, function: &str) -> Vec<TokenStream> {
         let (ms, base) = (&self.ms, &self.base);
-        let inserts: Vec<_> = self
-            .written_joins()
+
+        self.written_joins()
             .filter_map(|join| {
                 let span = join.writes.insert?;
+                let function = Ident::new(function, span);
                 let (joined, link) = (self.base_of(join.part, span), self.link(&join, span));
                 let (graph, links) = (local("graph", span), local("links", span));
                 let row = join.row();
 
                 Some(quote_spanned! {span=>
-                    #ms::insert_joined::<#joined, #base, _>(#graph, &mut #links, #link, #row)?;
+                    #ms::#function::<#joined, #base, _>(#graph, &mut #links, #link, #row)?;
                 })
             })
-            .collect();
+            .collect()
+    }
+
+    /// What inserts the joined rows before the model's own, and the links
+    /// that one is then inserted with.
+    pub(super) fn joined_inserts(&self) -> (TokenStream, TokenStream) {
+        let ms = &self.ms;
+        let inserts = self.insert_calls("insert_joined");
 
         match inserts.is_empty() {
             true => (TokenStream::new(), quote!(links)),
@@ -80,6 +95,21 @@ impl ReadModel {
                 quote!(&links),
             ),
         }
+    }
+
+    /// What inserts the new joined rows of the model's stored row, `node`, and
+    /// has it refer to them, which `node` then is.
+    fn joined_additions(&self) -> Option<TokenStream> {
+        let ms = &self.ms;
+        let inserts = self.insert_calls("insert_new_joined");
+
+        (!inserts.is_empty()).then(|| {
+            quote! {
+                let mut links = #ms::Vec::new();
+                #(#inserts)*
+                let node = graph.refer(node, &links);
+            }
+        })
     }
 
     /// The `Part::JOINED_LINKS` of a model that inserts joined rows; nothing
@@ -98,7 +128,9 @@ impl ReadModel {
         })
     }
 
-    /// What writes the joined rows of the model's stored row, `node`.
+    /// What writes the joined rows of the model's stored row, `node`: the new
+    /// ones first, so that the others are checked against what the row refers
+    /// to in the end. `node` is then the row as it is after that.
     pub(super) fn joined_updates(&self) -> TokenStream {
         let ms = &self.ms;
         let updates = self.written_joins().filter_map(|join| {
@@ -110,14 +142,19 @@ impl ReadModel {
             let function = Ident::new(function, span);
             let (joined, link) = (self.base_of(join.part, span), self.link(&join, span));
             let (graph, node) = (local("graph", span), local("node", span));
-            let row = join.row();
+            let row = match (join.row(), join.writes.insert) {
+                (row, Some(_)) => {
+                    quote_spanned!(span=> #ms::stored_joined::<#joined, _>(#row)?)
+                }
+                (row, None) => row,
+            };
 
             Some(quote_spanned! {span=>
                 #ms::#function::<#joined, _>(#graph, #node, #link, #row)?;
             })
         });
 
-        updates.collect()
+        self.joined_additions().into_iter().chain(updates).collect()
     }
 
     /// The rows the joined fields hold, each for a deletion of rows of
@@ -128,9 +165,12 @@ impl ReadModel {
         self.written_joins()
             .filter_map(|join| {
                 let span = join.writes.span()?;
-                let (joined, row) = (self.base_of(join.part, span), join.row());
+                let (joined, link) = (self.base_of(join.part, span), self.link(&join, span));
+                let row = join.row();
 
-                Some(quote_spanned!(span=> #ms::joined_beside::<#deleted, #joined, _>(#row)?))
+                Some(quote_spanned! {span=>
+                    #ms::joined_beside::<#deleted, #joined, _>(#link, #row)?
+                })
             })
             .collect()
     }
@@ -146,16 +186,14 @@ impl ReadModel {
                 let part = join.part;
                 let base = quote!(<#part as #ms::Part>::Base);
                 let FieldWrites { insert, update, .. } = *join.writes;
+                let inserted = insert.into_iter().flat_map(|span| {
+                    [
+                        bound_at(span, quote!(#part: #ms::NestedInsert<#base>)),
+                        bound_at(span, quote!(#base: #ms::CanInsert)),
+                    ]
+                });
                 let bounds: Vec<_> = match kind {
-                    WriteKind::Insert => insert
-                        .into_iter()
-                        .flat_map(|span| {
-                            [
-                                bound_at(span, quote!(#part: #ms::NestedInsert<#base>)),
-                                bound_at(span, quote!(#base: #ms::CanInsert)),
-                            ]
-                        })
-                        .collect(),
+                    WriteKind::Insert => inserted.collect(),
                     WriteKind::Update => {
                         let keyed = |span| bound_at(span, quote!(#part: #ms::KeyedModel<#base>));
                         let updated =
@@ -166,6 +204,7 @@ impl ReadModel {
                             .map(keyed)
                             .into_iter()
                             .chain(update.map(updated))
+                            .chain(inserted)
                             .collect()
                     }
                 };

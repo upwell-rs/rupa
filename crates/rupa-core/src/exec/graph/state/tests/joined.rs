@@ -170,7 +170,7 @@ fn no_joined_row_updates_only_the_base() {
 }
 
 #[test]
-fn a_new_joined_row_is_refused_before_anything_is_sent() {
+fn a_new_row_to_update_is_refused_before_anything_is_sent() {
     let mut graph = updating(None, Some(&joined(None)));
 
     assert!(graph.ensure_runnable(DialectId::Sqlite).is_err());
@@ -219,17 +219,16 @@ fn deleted_beside(beside: Result<Listed, ResultError>) -> Vec<String> {
 }
 
 #[test]
-fn only_a_stored_row_of_the_deleted_table_is_kept() {
+fn only_a_joined_row_of_the_deleted_table_is_kept() {
     let joined_parcel =
-        |row: Option<&Parcel>| deleted_beside(joined_beside::<Parcels, Parcels, _>(row));
+        |row: Option<&Parcel>| deleted_beside(joined_beside::<Parcels, Parcels, _>(LINK, row));
     let every = ["DELETE parcels WHERE order_id = 7"];
-    let another_table = joined_beside::<Parcels, Orders, _>(Some(&joined(Some(3))));
+    let another_table = joined_beside::<Parcels, Orders, _>(LINK, Some(&joined(Some(3))));
 
     assert_eq!(
         joined_parcel(Some(&parcel(Some(3), "a"))),
         ["DELETE parcels WHERE order_id = 7 AND NOT id IN (3)"]
     );
-    assert_eq!(joined_parcel(Some(&parcel(None, "new"))), every);
     assert_eq!(joined_parcel(None), every);
     assert_eq!(deleted_beside(another_table), every);
 }

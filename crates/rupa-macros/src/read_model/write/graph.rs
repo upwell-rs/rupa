@@ -172,16 +172,17 @@ impl ReadModel {
                         #ms::with_values(__RUPA_COLUMNS, #values),
                         |(column, value)| #ms::Option::map(value, |value| (column, value)),
                     );
-                    let node = graph.update::<#base>(
+                    let updated = graph.update::<#base>(
                         |key| <Self as #ms::KeyedModel<#base>>::write_key(self, key),
                         set,
                         links,
                     )?;
+                    let node = updated;
 
                     #joined
                     #children
 
-                    #ms::Result::Ok(node)
+                    #ms::Result::Ok(updated)
                 }
             }
         }

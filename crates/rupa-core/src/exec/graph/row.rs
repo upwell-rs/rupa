@@ -85,11 +85,40 @@ impl Row {
         })
     }
 
+    /// Sets the columns of `links` on the row that this update finds.
+    pub(super) fn referring(&self, links: &[Link]) -> Self {
+        let RowWrite::Update { filter, .. } = &self.write else {
+            panic!("expected an updated row to change what it refers to");
+        };
+
+        assert!(
+            !filter.iter().any(|(column, _)| is_linked(links, column)),
+            "expected no change to a column that `{}` finds its row by",
+            self.table.name
+        );
+
+        let write = RowWrite::Update {
+            set: linked(links).collect(),
+            filter: filter.clone(),
+        };
+
+        Self::of(self.table, self.columns, self.key, write)
+    }
+
     fn new<E: Relation>(write: RowWrite) -> Self {
+        Self::of(E::TABLE, E::COLUMNS, E::ID_COLUMNS, write)
+    }
+
+    fn of(
+        table: TableRef,
+        columns: &'static [ColumnMeta],
+        key: &'static [&'static str],
+        write: RowWrite,
+    ) -> Self {
         Self {
-            table: E::TABLE,
-            columns: E::COLUMNS,
-            key: E::ID_COLUMNS,
+            table,
+            columns,
+            key,
             write,
             wanted: Vec::new(),
             found: Vec::new(),

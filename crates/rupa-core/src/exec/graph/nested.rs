@@ -74,6 +74,27 @@ impl Graph {
         Ok(node)
     }
 
+    /// Has the row that the update `node` writes refer to other rows, by the
+    /// columns of `links`, and returns the row as it is from then on. Without
+    /// links that is `node`, and nothing more is written.
+    ///
+    /// # Panics
+    ///
+    /// If `node` is no update, or if `links` has a column that `node` finds
+    /// its row by: a part of the key, or a column that refers to a parent.
+    pub fn refer(&mut self, node: NodeId, links: &[Link]) -> NodeId {
+        if links.is_empty() {
+            return node;
+        }
+
+        let Some(Op::Row(row)) = self.steps.get(node.0).map(|step| &step.op) else {
+            panic!("a node is a row of the graph that returned it");
+        };
+        let row = row.referring(links);
+
+        self.push(row)
+    }
+
     /// Adds the deletion of the rows of `E` that `loaded` selects and that
     /// have the values of `links`, except those of `kept`.
     pub(crate) fn delete_except<E: Relation>(

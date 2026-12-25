@@ -26,10 +26,6 @@ pub struct CustomerEdit { #[id] id: Option<i64>, name: String }
 pub struct ReadOnly { note: String, #[inner_join(via = Order::customer, insert)] customer: CustomerEdit }
 
 #[derive(Model)]
-#[model(entity = Order, update)]
-pub struct NoInsert { #[id] id: Option<i64>, note: String, #[inner_join(via = Order::customer, update, insert)] customer: CustomerEdit }
-
-#[derive(Model)]
 #[model(entity = Order, insert)]
 pub struct NoUpdate { note: String, #[left_join(via = Order::reviewer, insert, update)] reviewer: Option<CustomerEdit> }
 

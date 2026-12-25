@@ -7,6 +7,7 @@ pub(in crate::exec::graph) mod fixtures;
 mod identities;
 mod inserts;
 mod joined;
+mod joined_new;
 mod nested;
 mod returns;
 mod runs;
