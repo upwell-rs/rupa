@@ -26,9 +26,10 @@ impl<S: Signals> Running<S> {
         S::within(&self.span, run)
     }
 
-    /// Ends the work and reports the event `describe` makes of its duration,
-    /// inside the span. Metrics count it outside, so that nothing the span
-    /// holds can end up in a label.
+    /// Ends the work and reports the event `describe` makes of its duration:
+    /// emitted inside the span, counted outside it, so that no label rupa
+    /// sets holds anything of the span. A recorder that adds the fields of
+    /// entered spans as labels still adds those of the spans around this one.
     pub(super) fn end<'a>(self, describe: impl FnOnce(Duration) -> Event<'a>) {
         let event = describe(clock::read().duration_since(self.since));
 

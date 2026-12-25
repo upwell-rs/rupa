@@ -251,9 +251,16 @@ happened.
 | `command` | `apply`, `revert`, `recover`, `adopt`, `inspect` or `read_schema` |
 | `direction` | `apply` or `undo` |
 
-A label never holds text made at run time. So no metric has SQL text, a
-migration's stream or version, or an error kind. There is no label for slow
-statements.
+The labels rupa sets never hold text made at run time. So none of them has SQL
+text, a migration's stream or version, or an error kind. There is no label for
+slow statements.
+
+Some recorders also add the fields of `tracing` spans as labels, such as the one
+of the `metrics-tracing-context` crate. With `tracing` on, rupa counts work that
+is part of other rupa work while the spans around it are still entered. Such a
+recorder then adds their fields too, such as `stream`, `version` and `depth`.
+Set its label filter to leave them out: a migration's `version` would make one
+series for each migration.
 
 rupa registers no descriptions or units. Set them in the application if the
 recorder should show them.
