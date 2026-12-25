@@ -324,8 +324,9 @@ update::<Order>().one(&order).execute(&db)?;     // adds Grace, and the order re
 | `insert, update` | as `insert` | without a key: as `insert`; with one: as `update` | as `insert` |
 
 - An insert of the model always adds a row for `insert`: a generated key the
-  field holds is ignored, so inserting a model that was read copies its joined row, and a key the
-  application supplies is a unique violation when the row exists. Every
+  field holds is ignored, so inserting a model that was read copies its
+  joined row, and a key the application supplies is a unique violation when
+  the row exists. Every
   model of `.values(..)` adds a joined row of its own. To refer to a row
   that is stored, hold the column instead, without `insert`.
 - The key of the inserted row fills the columns that refer to it, one per
@@ -375,8 +376,8 @@ update::<Order>().one(&order).execute(&db)?;     // adds Grace, and the order re
 - Compile errors at the option: `delete`, since other rows may refer to the
   joined one; any option beside `on`, which names no columns to fill; one
   that the model's own options never run (`insert` runs with the model's
-  `insert` and with its `update`); and one that the joined model
-  lacks, or that inserts a model which needs a parent.
+  `insert` and with its `update`); and one that the joined model lacks, or
+  that inserts a model which needs a parent.
 - What a written list changes about `.value(&m)` and `.one(&m)`, above,
   holds for a written join as well.
 
