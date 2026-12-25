@@ -6,8 +6,8 @@
 //! statements they send, [`Report`] where a statement may belong to a
 //! migration, and [`Fetches`] for the later rows of a stream; `Tx` holds a
 //! [`TransactionGuard`]. None of them knows who listens: `signals` is the only
-//! module that does, and everything that is said goes through its `emit`, once
-//! per event.
+//! module that does, and everything that is said goes through its `report`,
+//! once per event.
 //!
 //! Three features listen. `tracing` reports spans and events, `log` reports
 //! records, and `metrics` counts and times. With `tracing` and `log`, rupa
@@ -31,6 +31,7 @@ mod event;
 mod failure;
 #[cfg(any(feature = "tracing", feature = "log"))]
 mod fields;
+mod inline;
 #[cfg(all(feature = "metrics", not(any(feature = "tracing", feature = "log"))))]
 mod measured;
 #[cfg(feature = "metrics")]

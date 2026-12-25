@@ -6,9 +6,7 @@ use super::info::{Operation, SqlText, StatementInfo};
 use crate::dialect::DialectId;
 use crate::observe::Failure;
 use crate::observe::event::Event;
-#[cfg(feature = "metrics")]
-use crate::observe::meters;
-use crate::observe::signals::{Active, Held, Signals, emit};
+use crate::observe::signals::{Active, Held, Signals, report};
 
 /// The later rows of a stream. Reading them is reported only when it fails:
 /// the statement's own observation ends with its first row or batch.
@@ -57,8 +55,6 @@ impl Fetches {
             kind: error.failure_kind(),
         };
 
-        emit::<Active>(&event);
-        #[cfg(feature = "metrics")]
-        meters::count(&event);
+        report::<Active>(None, &event);
     }
 }

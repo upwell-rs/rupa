@@ -1,4 +1,4 @@
-//! [`Signals`]: who listens to observations, and [`emit`], the one way out.
+//! [`Signals`]: who listens to observations, and [`report`], the one way out.
 
 use super::Work;
 use super::event::{Event, Level};
@@ -53,6 +53,19 @@ pub(super) trait Signals {
 
     /// Writes `event` to the active crate, once. Called by [`emit`] only.
     fn write(level: Level, target: &'static str, event: &Event<'_>);
+}
+
+/// Reports `event`: the entry point of everything that is said, whatever it
+/// is about. It is emitted inside `span`, if there is one, and then counted
+/// outside it.
+pub(super) fn report<S: Signals>(span: Option<&S::Span>, event: &Event<'_>) {
+    match span {
+        Some(span) => S::within(span, || emit::<S>(event)),
+        None => emit::<S>(event),
+    }
+
+    #[cfg(feature = "metrics")]
+    super::meters::count(event);
 }
 
 /// Emits `event`, if it is one to write: the entry point of all log output,

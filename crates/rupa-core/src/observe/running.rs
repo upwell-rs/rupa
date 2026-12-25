@@ -4,9 +4,7 @@ use std::time::{Duration, Instant};
 
 use super::clock;
 use super::event::Event;
-#[cfg(feature = "metrics")]
-use super::meters;
-use super::signals::{Signals, emit};
+use super::signals::{Signals, report};
 
 /// Work in progress: when it started, and its span.
 pub(super) struct Running<S: Signals> {
@@ -35,8 +33,6 @@ impl<S: Signals> Running<S> {
         let event = describe(clock::read().duration_since(self.since));
 
         S::record(&self.span, &event);
-        self.within(|| emit::<S>(&event));
-        #[cfg(feature = "metrics")]
-        meters::count(&event);
+        report::<S>(Some(&self.span), &event);
     }
 }
