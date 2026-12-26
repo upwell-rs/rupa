@@ -1,29 +1,27 @@
 //! The rows of the `#[loaded]` fields with `insert`, `update` or `delete`:
-//! what a model adds to the write graph after its own row, the bounds that
-//! needs, and the checks of the options.
+//! what a model adds to the write graph after its own row, and the checks of
+//! the options.
 
 use proc_macro2::{Span, TokenStream, TokenTree};
 use quote::{ToTokens, quote, quote_spanned};
 use syn::spanned::Spanned;
-use syn::{Generics, Ident, Index, Path, Type, WherePredicate};
+use syn::{Ident, Index, Path, Type};
 
-use crate::column::bound_at;
 use crate::model::mentions_param;
 use crate::read_model::parse::{FieldKind, FieldWrites, ReadModel, WriteKeyword};
 
 use super::checks::{Checks, assertion};
 use super::field::BaseField;
-use super::flat::WriteKind;
 
 /// A `#[loaded]` field whose rows are written; `at` is its place in
 /// `Part::LOADS`, among all `#[loaded]` fields.
-struct WrittenList<'m> {
+pub(super) struct WrittenList<'m> {
     at: Index,
     ident: &'m Ident,
-    child: &'m Type,
+    pub(super) child: &'m Type,
     /// The relation the field names, when the child has several to the model.
     via: Option<&'m Path>,
-    writes: &'m FieldWrites,
+    pub(super) writes: &'m FieldWrites,
 }
 
 /// The function of the runtime that writes a list, each with the option that
@@ -169,88 +167,7 @@ impl ReadModel {
         }
     }
 
-    /// The struct's generics as its `Part` impl bounds them, and what writing
-    /// the lists of children that mention a type parameter, and such joined
-    /// rows, needs for `kind`.
-    pub(super) fn child_bounds(&self, kind: WriteKind) -> Generics {
-        let ms = &self.ms;
-        let mut generics = self.bounded();
-        let lists = self.written_lists();
-        let predicates = lists
-            .iter()
-            .filter(|list| mentions_param(list.child, &self.params))
-            .flat_map(|list| {
-                let child = list.child;
-                let FieldWrites {
-                    insert,
-                    update,
-                    delete,
-                } = *list.writes;
-                let inserts = insert
-                    .into_iter()
-                    .flat_map(|span| self.insert_bounds(child, span));
-                let keyed = |span| self.keyed_bound(child, span);
-                let bounds: Vec<WherePredicate> = match kind {
-                    WriteKind::Insert => inserts.collect(),
-                    WriteKind::Update => {
-                        let base = quote!(<#child as #ms::Part>::Base);
-
-                        inserts
-                            .chain(insert.map(keyed))
-                            .chain(update.map(|span| self.update_bound(child, span)))
-                            .chain(update.map(keyed))
-                            .chain(delete.map(keyed))
-                            .chain(delete.map(|span| bound_at(span, quote!(#base: #ms::CanDelete))))
-                            .collect()
-                    }
-                };
-
-                bounds
-            });
-
-        generics
-            .make_where_clause()
-            .predicates
-            .extend(predicates.chain(self.joined_bounds(kind)));
-
-        generics
-    }
-
-    /// What inserting the rows that the model `nested` reads needs, located
-    /// at the option `span`.
-    pub(super) fn insert_bounds(&self, nested: &Type, span: Span) -> [WherePredicate; 2] {
-        let ms = &self.ms;
-        let base = quote!(<#nested as #ms::Part>::Base);
-
-        [
-            bound_at(span, quote!(#nested: #ms::NestedInsert<#base>)),
-            bound_at(span, quote!(#base: #ms::CanInsert)),
-        ]
-    }
-
-    /// What telling the rows of the model `nested` apart by their keys needs,
-    /// located at the option `span`.
-    pub(super) fn keyed_bound(&self, nested: &Type, span: Span) -> WherePredicate {
-        let ms = &self.ms;
-
-        bound_at(
-            span,
-            quote!(#nested: #ms::KeyedModel<<#nested as #ms::Part>::Base>),
-        )
-    }
-
-    /// What updating the rows that the model `nested` reads needs, located
-    /// at the option `span`.
-    pub(super) fn update_bound(&self, nested: &Type, span: Span) -> WherePredicate {
-        let ms = &self.ms;
-
-        bound_at(
-            span,
-            quote!(#nested: #ms::NestedUpdate<<#nested as #ms::Part>::Base>),
-        )
-    }
-
-    fn written_lists(&self) -> Vec<WrittenList<'_>> {
+    pub(super) fn written_lists(&self) -> Vec<WrittenList<'_>> {
         self.fields
             .iter()
             .filter_map(|field| match &field.kind {

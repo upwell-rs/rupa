@@ -1,18 +1,16 @@
 //! The rows of the `#[inner_join]` and `#[left_join]` fields with `insert` or
-//! `update`: what a model adds to the write graph around its own row, and the
-//! bounds that needs.
+//! `update`: what a model adds to the write graph around its own row.
 
 use proc_macro2::{Span, TokenStream};
 use quote::{quote, quote_spanned};
 use syn::spanned::Spanned;
-use syn::{Ident, Type, WherePredicate};
+use syn::{Ident, Type};
 
-use crate::model::{mentions_param, option_inner};
+use crate::model::option_inner;
 use crate::query::JoinOn;
 use crate::read_model::parse::{FieldKind, FieldWrites, ReadModel};
 
 use super::children::local;
-use super::flat::WriteKind;
 
 /// A joined field whose row is written.
 pub(super) struct WrittenJoin<'m> {
@@ -170,34 +168,6 @@ impl ReadModel {
                 Some(quote_spanned! {span=>
                     #ms::joined_beside::<#deleted, #joined, _>(#link, #row)?
                 })
-            })
-            .collect()
-    }
-
-    /// What writing the joined rows whose model mentions a type parameter
-    /// needs for `kind`.
-    pub(super) fn joined_bounds(&self, kind: WriteKind) -> Vec<WherePredicate> {
-        self.written_joins()
-            .filter(|join| mentions_param(join.part, &self.params))
-            .flat_map(|join| {
-                let part = join.part;
-                let FieldWrites { insert, update, .. } = *join.writes;
-                let inserted = insert
-                    .into_iter()
-                    .flat_map(|span| self.insert_bounds(part, span));
-                let bounds: Vec<_> = match kind {
-                    WriteKind::Insert => inserted.collect(),
-                    WriteKind::Update => join
-                        .writes
-                        .span()
-                        .map(|span| self.keyed_bound(part, span))
-                        .into_iter()
-                        .chain(update.map(|span| self.update_bound(part, span)))
-                        .chain(inserted)
-                        .collect(),
-                };
-
-                bounds
             })
             .collect()
     }
