@@ -871,7 +871,8 @@ keys of the models' rows; after the last one, `ReadModels` selects the models
 by those keys and runs their load hooks as any query does. That is part of
 the same transaction, so a read that fails undoes the write, and
 `WriteError::NotReadBack` is a model that its own inner join hides, or whose
-key the database changed unseen. An insert therefore reads by the key that
+key the database changed unseen. `WriteError::SameRow` is several updated
+models that name one row. An insert therefore reads by the key that
 `RETURNING` gives, also when the application supplied one. A shape that is
 also a model has `.returning_model()` on an insert: it goes through
 `returning_id` and reads the row or rows back. `update::<E>().values(..)` of

@@ -247,7 +247,8 @@ write, so when the read fails nothing is written. A model that its own joins
 leave out, such as one whose `#[inner_join]` finds no row, is
 `WriteError::NotReadBack`. So is one whose supplied key the database changed
 as it stored the row, where it does not say so: MySQL never does, and
-SQLite's `RETURNING` leaves out what triggers change.
+SQLite's `RETURNING` leaves out what triggers change. Several updated models
+of which two or more name the same row are `WriteError::SameRow`.
 
 MySQL can't read back a key that a default or trigger generates. An id, row
 or model that needs such a key is `WriteError::KeyNotReturned`, raised

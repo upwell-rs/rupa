@@ -61,11 +61,11 @@ pub async fn case_write_several_generated_keys<E: Transactional>(e: &E) {
     assert_eq!(
         tables(e).await.carts,
         notes
-            .iter()
-            .zip(&ids)
+            .into_iter()
+            .zip(ids)
             .map(|(cart, id)| CartNote {
-                id: Some(*id),
-                ..cart.clone()
+                id: Some(id),
+                ..cart
             })
             .collect::<Vec<_>>()
     );
@@ -223,7 +223,7 @@ pub async fn case_write_several_nested_updates<E: Transactional>(e: &E) {
         .await
         .expect("saves the carts");
 
-    assert_eq!(saved, [second.clone(), first.clone()]);
+    assert_eq!(saved.iter().collect::<Vec<_>>(), [&second, &first]);
     assert_eq!(load(e, 1).await, first);
 
     let before = tables(e).await;
@@ -240,6 +240,28 @@ pub async fn case_write_several_nested_updates<E: Transactional>(e: &E) {
     assert_eq!(tables(e).await, before);
 }
 
+/// Several updated models that name the same row can't each be read back,
+/// and the write is undone.
+pub async fn case_write_several_naming_one_row_keeps_nothing<E: Transactional>(e: &E) {
+    let mut cart = stored(e, new_cart("welcome")).await;
+    let before = tables(e).await;
+
+    cart.note = "changed".into();
+    cart.lines.remove(0);
+
+    let refused = update()
+        .values([&cart, &cart])
+        .returning_model()
+        .execute(e)
+        .await;
+
+    assert!(matches!(
+        result_error(refused),
+        ResultError::Write(WriteError::SameRow { .. })
+    ));
+    assert_eq!(tables(e).await, before);
+}
+
 /// Carts and lines, several at once.
 #[repository]
 pub trait WrittenCarts {
@@ -248,6 +270,9 @@ pub trait WrittenCarts {
 
     #[query(update)]
     async fn change_all(&self, lines: &[ChangedSku]) -> Result<u64, DatabaseError>;
+
+    #[query(update)]
+    async fn change_any(&self, lines: &[ChangedSku]) -> Result<bool, DatabaseError>;
 
     #[query(update)]
     async fn save_all(&self, carts: &[CartEdit]) -> Result<(), DatabaseError>;
@@ -267,13 +292,27 @@ pub async fn case_write_several_through_a_repository<E: Transactional>(e: &E) {
         .add_all(&[note("a"), note("b")])
         .await
         .expect("inserts the carts");
+
     assert_eq!(ids, [2, 3]);
+
     let changed = repo
         .change_all(&[change(1, "screw"), change(99, "none")])
         .await
         .expect("changes the line");
 
     assert_eq!(changed, 1);
+
+    let found = dynamic
+        .change_any(&[change(2, "washer"), change(99, "none")])
+        .await
+        .expect("changes the line");
+    let missing = dynamic
+        .change_any(&[change(98, "none"), change(99, "none")])
+        .await
+        .expect("changes nothing");
+
+    assert!(found);
+    assert!(!missing);
 
     let mut cart = load(e, 1).await;
 

@@ -2,7 +2,7 @@
 //! their joined and `#[loaded]` rows, before the write is committed.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::marker::PhantomData;
 use std::mem;
 
@@ -68,8 +68,8 @@ where
     /// A row that does not exist is still [`WriteError::NotFound`]. A model
     /// that its own joins leave out, such as one whose `inner_join` finds no
     /// row, or whose key a trigger changed, can't be read back:
-    /// [`WriteError::NotReadBack`]. Nor can several that name the same row
-    /// twice.
+    /// [`WriteError::NotReadBack`]. Several models of which two or more name
+    /// the same row are [`WriteError::SameRow`].
     pub fn returning_model(self) -> Write<N::Of<M>> {
         self.reading_back::<M, N>()
     }
@@ -186,14 +186,18 @@ impl<M: Part + Send, N: Arity> ReadBack<N::Of<M>> for ReadModels<M, N> {
     /// compared the key. Several rows are told apart by the keys they hold.
     fn finish(self: Box<Self>) -> Result<N::Of<M>, ResultError> {
         let Self { keys, found, .. } = *self;
-        let not_read = || {
-            ResultError::from(WriteError::NotReadBack {
-                table: M::Base::TABLE,
+        let unread = || {
+            let table = M::Base::TABLE;
+            let mut seen = HashSet::with_capacity(keys.len());
+
+            ResultError::from(match keys.iter().all(|key| seen.insert(key)) {
+                true => WriteError::NotReadBack { table },
+                false => WriteError::SameRow { table },
             })
         };
 
         match found.rows.len().cmp(&keys.len()) {
-            Ordering::Less => return Err(not_read()),
+            Ordering::Less => return Err(unread()),
             Ordering::Greater => return Err(ResultError::TooManyRows),
             Ordering::Equal if keys.len() == 1 => return N::of(found.rows),
             Ordering::Equal => {}
@@ -202,6 +206,6 @@ impl<M: Part + Send, N: Arity> ReadBack<N::Of<M>> for ReadModels<M, N> {
         let mut rows: HashMap<Key, M> = found.keys.into_iter().zip(found.rows).collect();
         let models: Option<Vec<M>> = keys.iter().map(|key| rows.remove(key)).collect();
 
-        N::of(models.ok_or_else(not_read)?)
+        N::of(models.ok_or_else(unread)?)
     }
 }

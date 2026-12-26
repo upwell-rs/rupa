@@ -149,6 +149,23 @@ pub async fn nested_inserts_return_their_ids_rows_or_count<E: Transactional>(e: 
     assert_eq!(items(e).await.len(), 6);
 }
 
+pub async fn nested_an_insert_of_several_rows_for_one_keeps_nothing<E: Transactional>(e: &E) {
+    let two = [
+        PackedConsignment::new("a", &["pen"]),
+        PackedConsignment::new("b", &["ink"]),
+    ];
+
+    let refused = insert::<Consignment>()
+        .values(&two)
+        .returning::<Consignment>()
+        .execute(e)
+        .await;
+
+    assert!(matches!(result_error(refused), ResultError::TooManyRows));
+    assert_eq!(consignments(e).await, []);
+    assert_eq!(items(e).await, []);
+}
+
 pub async fn nested_an_update_writes_every_row<E: Transactional>(e: &E) {
     let edited = PackedConsignment {
         id: Some(1),
