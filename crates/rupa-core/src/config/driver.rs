@@ -2,13 +2,14 @@
 
 use std::collections::BTreeMap;
 
-use super::{MySqlOptions, PostgresOptions, SqliteOptions};
+use super::{MySqlOptions, PostgresOptions, SqliteOptions, option_values, redact_url};
 use crate::DialectId;
 use crate::error::ConnectError;
 
 /// Options [`DriverConfig::from_parts`] cannot build a driver's
 /// configuration from.
 #[derive(Debug, thiserror::Error)]
+#[must_use]
 #[non_exhaustive]
 pub enum DriverOptionsError {
     /// The options do not deserialize into the driver's typed options.
@@ -16,7 +17,7 @@ pub enum DriverOptionsError {
     Invalid {
         /// The driver's name.
         driver: String,
-        /// The deserializer's error.
+        /// The deserializer's error, without the refused value.
         #[source]
         source: serde_json::Error,
     },
@@ -106,7 +107,8 @@ impl DriverConfig {
         })
     }
 
-    /// Builds the variant tagged `name` from its serialized options.
+    /// Builds the variant tagged `name` from its serialized options. An error
+    /// names the option and what it takes, never the value given.
     pub fn from_parts(
         name: &str,
         options: serde_json::Map<String, serde_json::Value>,
@@ -115,11 +117,9 @@ impl DriverConfig {
             name: &str,
             options: serde_json::Map<String, serde_json::Value>,
         ) -> Result<T, DriverOptionsError> {
-            serde_json::from_value(serde_json::Value::Object(options)).map_err(|source| {
-                DriverOptionsError::Invalid {
-                    driver: name.to_owned(),
-                    source,
-                }
+            option_values::read(options).map_err(|source| DriverOptionsError::Invalid {
+                driver: name.to_owned(),
+                source,
             })
         }
 
@@ -200,7 +200,7 @@ impl DriverConfig {
             key: "driver".into(),
             message: format!(
                 "a `{expected}` driver was given options for `{}`",
-                self.name().unwrap_or("auto")
+                redact_url(self.name().unwrap_or("auto"))
             ),
         }
     }

@@ -184,6 +184,25 @@ async fn registry_builds_a_pool_from_config() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn every_journal_mode_is_one_sqlx_knows() {
+    use rupa::JournalMode;
+
+    for mode in [
+        JournalMode::Delete,
+        JournalMode::Truncate,
+        JournalMode::Persist,
+        JournalMode::Memory,
+        JournalMode::Wal,
+        JournalMode::Off,
+    ] {
+        let config =
+            DbConfig::new("sqlite::memory:").driver(SqliteOptions::default().journal_mode(mode));
+
+        assert!(SqliteManager::from_config(&config).is_ok(), "{mode:?}");
+    }
+}
+
 #[tokio::test]
 async fn statement_cache_size_is_configurable() {
     use rupa::ExprOps as _;

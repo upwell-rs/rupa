@@ -26,7 +26,7 @@ mod tests;
 
 use rupa_core::Sqlite;
 use rupa_core::config::{DbConfig, PoolConfig, SqliteOptions};
-pub use rupa_core::config::{OpenMode, SqliteTarget, SqliteUrlError};
+pub use rupa_core::config::{JournalMode, OpenMode, SqliteTarget, SqliteUrlError};
 use rupa_core::error::{ConnectError, DatabaseError};
 use rupa_core::pool::Pooled;
 use rupa_core::pool::r2d2 as glue;
@@ -55,7 +55,7 @@ pub struct SqliteManager {
     target: SqliteTarget,
     busy_timeout: Option<Duration>,
     foreign_keys: bool,
-    journal_mode: Option<String>,
+    journal_mode: Option<JournalMode>,
     statement_cache_size: Option<usize>,
     on_connect: Option<Arc<InitFn>>,
 }
@@ -90,9 +90,9 @@ impl SqliteManager {
         self
     }
 
-    /// Sets `PRAGMA journal_mode` (e.g. `"wal"`).
-    pub fn journal_mode(mut self, mode: impl Into<String>) -> Self {
-        self.journal_mode = Some(mode.into());
+    /// Sets `PRAGMA journal_mode`.
+    pub fn journal_mode(mut self, mode: JournalMode) -> Self {
+        self.journal_mode = Some(mode);
         self
     }
 
@@ -129,8 +129,8 @@ impl SqliteManager {
         };
         conn.busy_timeout(self.busy_timeout.unwrap_or_default())?;
         conn.pragma_update(None, "foreign_keys", self.foreign_keys)?;
-        if let Some(mode) = &self.journal_mode {
-            conn.pragma_update_and_check(None, "journal_mode", mode, |_| Ok(()))?;
+        if let Some(mode) = self.journal_mode {
+            conn.pragma_update_and_check(None, "journal_mode", mode.as_str(), |_| Ok(()))?;
         }
 
         if let Some(init) = &self.on_connect {

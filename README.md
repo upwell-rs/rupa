@@ -277,6 +277,7 @@ cargo feature of `rupa`:
 | `migration-commands` | operator commands over the migration engine, with human/JSON reports, exit statuses and redaction ([guide](docs/migrations.md#operator-commands), [runbooks](docs/migrations-runbooks.md)) |
 | `migration-cli` | `migration-commands` plus an embeddable clap command line |
 | `full` | every driver, plus `dynamic` and `migrations` |
+| `aquifer` | the config structs as `aquifer::Config` types, with a schema and defaults; unstable; not part of `full` |
 
 Most applications know their database: use its pool directly
 (`rupa::drivers::sqlite::SqlitePool`, `rupa::drivers::postgres::PgPool`), which
@@ -368,6 +369,30 @@ tx.commit().await?;
 Each driver's pool (`SqlitePool`, `PgPool`, ..) takes the same `DbConfig`
 and is used directly, statically typed: `SqlitePool::connect(&config)`. See
 [static and dynamic](docs/architecture.md#static-and-dynamic).
+
+With the `aquifer` feature, `DbConfig`, `PoolConfig` and the driver option structs are
+`aquifer::Config` types, so an application can nest them in its own configuration, with a schema and
+defaults. `${KEY:default}` placeholders suit the URL, the qualifier and `[pool]`, for example
+`url = "${DATABASE_URL}"`. A placeholder or a variable of aquifer's environment layer gives text,
+which a driver option takes only if it is text or a duration: neither can set a boolean or a number
+such as `foreign_keys` or `statement_cache_size`.
+
+The `aquifer` feature is unstable until aquifer itself is stable. It follows aquifer's
+pre-releases, so any rupa release may move to an incompatible aquifer version. The application has to
+use aquifer `0.1.0-pre.2`.
+
+```rust,ignore
+use aquifer::ConfigManager;
+
+#[derive(serde::Deserialize, aquifer::Config)]
+struct App {
+    #[config(nested)]
+    database: DbConfig,
+}
+
+let manager = ConfigManager::builder().file("app.toml").load()?;
+let app: App = manager.get_config("")?;
+```
 
 ## Tests
 

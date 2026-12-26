@@ -14,7 +14,7 @@ use rupa::core::query::{Expect, QueryResult};
 use rupa::core::{Dialect, DialectId};
 use rupa::prelude::*;
 use rupa::sync::{Executor, Pool, TxConnection};
-use rupa::{Database, DbConfig, DriverConfig, PoolConfig, Registry, SqliteOptions};
+use rupa::{Database, DbConfig, DriverConfig, JournalMode, PoolConfig, Registry, SqliteOptions};
 use rupa_conformance::{NewNote, Note, SQLITE_ATTACH, SQLITE_DDL};
 use rupa_driver_rusqlite::SqliteError;
 use rupa_driver_rusqlite::{SqliteDriver, SqliteManager, SqlitePool, SqliteTarget};
@@ -281,7 +281,7 @@ impl TempDb {
     fn pool(&self, size: u32) -> SqlitePool {
         let attach = format!("ATTACH DATABASE '{}' AS conformance", self.schema.display());
         let manager = SqliteManager::new(SqliteTarget::parse(&self.url()).unwrap())
-            .journal_mode("wal")
+            .journal_mode(JournalMode::Wal)
             .busy_timeout(Some(Duration::from_secs(60)))
             .on_connect(move |c| {
                 c.execute_batch(&attach)?;
@@ -397,12 +397,11 @@ fn registry_builds_a_pool_from_config() {
     .unwrap();
     assert_eq!(
         config.driver,
-        DriverConfig::Sqlite(SqliteOptions {
-            busy_timeout: Some(Duration::from_millis(250)),
-            foreign_keys: true,
-            journal_mode: Some("wal".into()),
-            statement_cache_size: None,
-        })
+        DriverConfig::Sqlite(
+            SqliteOptions::default()
+                .busy_timeout(Some(Duration::from_millis(250)))
+                .journal_mode(JournalMode::Wal),
+        )
     );
     let db = pollster::block_on(Registry::new().with(SqliteDriver).connect(&config)).unwrap();
     assert_eq!(db.status().max_size, 3);

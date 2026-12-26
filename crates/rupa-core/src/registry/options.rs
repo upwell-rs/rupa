@@ -17,6 +17,7 @@ use crate::error::ConnectError;
 /// opts.finish()?; // errors on any key not read above
 /// ```
 #[derive(Debug)]
+#[non_exhaustive]
 pub struct DriverOptions<'a> {
     remaining: BTreeMap<&'a str, &'a str>,
 }
@@ -45,7 +46,8 @@ impl<'a> DriverOptions<'a> {
         self.parse(key, parse_duration)
     }
 
-    /// Takes a boolean option (`true`/`false`/`on`/`off`/`1`/`0`).
+    /// Takes a boolean option (`true`/`false`, `on`/`off`, `yes`/`no`,
+    /// `1`/`0`).
     pub fn bool(&mut self, key: &str) -> Result<Option<bool>, ConnectError> {
         let Some(value) = self.string(key) else {
             return Ok(None);
@@ -63,12 +65,15 @@ impl<'a> DriverOptions<'a> {
 
         Err(ConnectError::InvalidOption {
             key: key.to_owned(),
-            message: format!("expected a boolean, got `{value}`"),
+            message: "expected a boolean (`true`/`false`, `on`/`off`, `yes`/`no`, `1`/`0`)".into(),
         })
     }
 
     /// Takes an option and parses it with `parse`, whose error becomes the
     /// [`ConnectError::InvalidOptionValue`] source.
+    ///
+    /// The parser's error is shown as it is, so it should not quote the text,
+    /// which may be a secret that ended up in the wrong place.
     pub fn parse<T, E>(
         &mut self,
         key: &str,

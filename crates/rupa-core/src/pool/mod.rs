@@ -51,6 +51,7 @@ mod checkout;
 pub mod deadpool;
 #[cfg(feature = "r2d2")]
 pub mod r2d2;
+mod status;
 #[cfg(feature = "sync")]
 pub(crate) mod sync;
 
@@ -63,27 +64,10 @@ use crate::exec::Engine;
 #[doc(hidden)]
 pub use asynchronous::{begin_async, execute_async, execute_bound_async, run_async};
 pub use checkout::CheckoutError;
+pub use status::PoolStatus;
 #[cfg(feature = "sync")]
 #[doc(hidden)]
 pub use sync::{begin, execute, execute_bound, run};
-
-/// A snapshot of a pool's occupancy.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct PoolStatus {
-    /// The most connections the pool will open.
-    pub max_size: u32,
-    /// Connections currently open (idle or in use).
-    pub size: u32,
-    /// Open connections not in use.
-    pub idle: u32,
-}
-
-impl PoolStatus {
-    /// Connections currently checked out.
-    pub fn in_use(&self) -> u32 {
-        self.size.saturating_sub(self.idle)
-    }
-}
 
 /// Implements the executor traits of a pool type through its `sync::Pool` or
 /// `asynchronous::Pool` implementation: statements run on a checked-out connection,

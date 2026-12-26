@@ -39,7 +39,7 @@ mod tests;
 use std::fmt;
 use std::sync::Arc;
 
-use crate::config::DbConfig;
+use crate::config::{DbConfig, redact_url};
 use crate::dialect::DialectId;
 use crate::error::ConnectError;
 use crate::exec::BoxFuture;
@@ -125,7 +125,7 @@ impl Registry {
                         .find(|d| d.dialect() == dialect && accepts_scheme(*d))
                 })
                 .ok_or_else(|| ConnectError::UnknownDriver {
-                    name: name.to_owned(),
+                    name: redact_url(name).into_owned(),
                     available: self.available(),
                 })?;
             if let Some(scheme) = scheme.filter(|s| !driver.schemes().contains(&s.as_str())) {

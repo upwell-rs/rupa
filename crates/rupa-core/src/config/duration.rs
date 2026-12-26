@@ -4,37 +4,33 @@
 use std::num::ParseFloatError;
 use std::time::{Duration, TryFromFloatSecsError};
 
-use serde::{Deserialize, Deserializer, Serializer, de};
+use serde::de::{self, IgnoredAny};
+use serde::{Deserialize, Deserializer, Serializer};
 
 // Durations
 // ---------------------------------------------------------------------------
 
 /// Text [`parse_duration`] cannot read.
+///
+/// The text is left out of the error, because it may be a secret that ended up
+/// in the wrong place; the caller has it.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[must_use]
 #[non_exhaustive]
 pub enum DurationError {
     /// The text does not start with a number.
-    #[error("invalid duration `{text}`: {source}")]
+    #[error("invalid duration: expected a number with an optional unit")]
     Number {
-        /// The text, trimmed.
-        text: String,
         /// Why the number was refused.
         #[source]
         source: ParseFloatError,
     },
     /// The unit is not `ms`, `s`, `m`, `min` or `h`.
-    #[error("unknown duration unit `{unit}` in `{text}`")]
-    Unit {
-        /// The text, trimmed.
-        text: String,
-        /// The unit, as written.
-        unit: String,
-    },
-    /// The number is negative, or too large for a [`Duration`].
-    #[error("invalid duration `{text}`: {source}")]
+    #[error("unknown duration unit: expected `ms`, `s`, `m`, `min` or `h`")]
+    Unit,
+    /// The number is too large for a [`Duration`].
+    #[error("invalid duration: expected a value that a `Duration` can hold")]
     Range {
-        /// The text, trimmed.
-        text: String,
         /// Why the number does not fit.
         #[source]
         source: TryFromFloatSecsError,
@@ -49,27 +45,18 @@ pub fn parse_duration(s: &str) -> Result<Duration, DurationError> {
         .find(|c: char| !(c.is_ascii_digit() || c == '.'))
         .unwrap_or(s.len());
     let (number, unit) = s.split_at(split);
-    let number: f64 = number.parse().map_err(|source| DurationError::Number {
-        text: s.to_owned(),
-        source,
-    })?;
+    let number: f64 = number
+        .parse()
+        .map_err(|source| DurationError::Number { source })?;
     let seconds = match unit.trim() {
         "" | "ms" => number / 1000.0,
         "s" => number,
         "m" | "min" => number * 60.0,
         "h" => number * 3600.0,
-        other => {
-            return Err(DurationError::Unit {
-                text: s.to_owned(),
-                unit: other.to_owned(),
-            });
-        }
+        _ => return Err(DurationError::Unit),
     };
 
-    Duration::try_from_secs_f64(seconds).map_err(|source| DurationError::Range {
-        text: s.to_owned(),
-        source,
-    })
+    Duration::try_from_secs_f64(seconds).map_err(|source| DurationError::Range { source })
 }
 
 /// Formats a duration the way [`parse_duration`] reads it.
@@ -83,7 +70,40 @@ pub fn format_duration(d: Duration) -> String {
     }
 }
 
-/// Serializes `Option<Duration>` as `"30s"` or null (serde `with`).
+/// One serde `with` module per duration option, so that the error for a
+/// refused value names the option.
+macro_rules! duration_options {
+    ($($option:ident),+ $(,)?) => {
+        $(
+            /// Reads and writes the option of this name.
+            pub(super) mod $option {
+                use std::time::Duration;
+
+                use serde::Deserializer;
+
+                use super::read;
+                pub(in crate::config) use super::serialize;
+
+                /// Reads the option; see [`read`].
+                pub(in crate::config) fn deserialize<'de, D: Deserializer<'de>>(
+                    d: D,
+                ) -> Result<Option<Duration>, D::Error> {
+                    read(d, stringify!($option))
+                }
+            }
+        )+
+    };
+}
+
+duration_options!(
+    acquire_timeout,
+    idle_timeout,
+    max_lifetime,
+    connect_timeout,
+    busy_timeout,
+);
+
+/// Serializes `Option<Duration>` as `"30s"` or null.
 pub(super) fn serialize<S: Serializer>(d: &Option<Duration>, s: S) -> Result<S::Ok, S::Error> {
     match d {
         Some(d) => s.serialize_str(&format_duration(*d)),
@@ -97,15 +117,26 @@ pub(super) fn serialize<S: Serializer>(d: &Option<Duration>, s: S) -> Result<S::
 enum Repr {
     Millis(u64),
     Text(String),
+    Other(IgnoredAny),
 }
 
-/// Deserializes `Option<Duration>` from `"30s"`, milliseconds, `"off"` or
-/// null (serde `with`).
-pub(super) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Duration>, D::Error> {
-    Ok(match Option::<Repr>::deserialize(d)? {
-        None => None,
-        Some(Repr::Millis(ms)) => Some(Duration::from_millis(ms)),
-        Some(Repr::Text(s)) if matches!(s.trim(), "off" | "none" | "never") => None,
-        Some(Repr::Text(s)) => Some(parse_duration(&s).map_err(de::Error::custom)?),
-    })
+/// Reads the duration `option` from `"30s"`, milliseconds, `"off"` or null.
+///
+/// The error names the option and everything it takes, so it replaces the
+/// parser's error, which knows neither.
+fn read<'de, D: Deserializer<'de>>(d: D, option: &str) -> Result<Option<Duration>, D::Error> {
+    let refused = || {
+        de::Error::custom(format_args!(
+            "invalid `{option}`: expected a duration such as \"500ms\", \"5s\", \"2m\", \"1h\" \
+             or \"off\", or a number of milliseconds"
+        ))
+    };
+
+    match Option::<Repr>::deserialize(d)? {
+        None => Ok(None),
+        Some(Repr::Millis(ms)) => Ok(Some(Duration::from_millis(ms))),
+        Some(Repr::Text(s)) if matches!(s.trim(), "off" | "none" | "never") => Ok(None),
+        Some(Repr::Text(s)) => parse_duration(&s).map(Some).map_err(|_| refused()),
+        Some(Repr::Other(_)) => Err(refused()),
+    }
 }

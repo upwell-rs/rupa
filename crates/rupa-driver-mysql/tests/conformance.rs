@@ -67,10 +67,11 @@ fn conformance() {
         |e| matches!(e, MySqlError::Db(mysql::Error::MySqlError(e)) if e.code == ER_LOCK_DEADLOCK),
     );
 
-    let config = DbConfig::new(url).max_connections(3).driver(MySqlOptions {
-        statement_cache_size: Some(64),
-        init: vec!["SET time_zone = '+00:00'".into()],
-    });
+    let config = DbConfig::new(url).max_connections(3).driver(
+        MySqlOptions::default()
+            .statement_cache_size(Some(64))
+            .init(vec!["SET time_zone = '+00:00'".into()]),
+    );
     let db = pollster::block_on(Registry::new().with(MySqlDriver).connect(&config)).expect("pool");
     pollster::block_on(rupa_conformance::run_database(&db, MYSQL_DDL));
 }
