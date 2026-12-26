@@ -3,13 +3,18 @@
 //! the driver's own error a stream fails with, from the query itself or
 //! from a later `FETCH`, and the busy contract across threads.
 
+#[path = "../common/mod.rs"]
 mod common;
+mod first;
 
 use std::num::NonZeroUsize;
 use std::sync::Mutex;
 use std::thread;
 
 use common::{Count, Server};
+use first::{
+    a_query_that_fails_on_its_first_row_fails_to_open, rows_around_a_statement_beside_them,
+};
 use postgres::error::SqlState;
 use rupa::core::{ResultError, Row};
 use rupa::prelude::*;
@@ -105,6 +110,8 @@ fn rows() {
     h.reset();
     a_failure_mid_stream_is_the_drivers_error(&h.0);
     a_failed_fetch_is_the_drivers_error(&h.0, &mut observer, pid);
+    a_query_that_fails_on_its_first_row_fails_to_open(&h.0, &mut observer, pid);
+    rows_around_a_statement_beside_them(&h.0);
     h.reset();
 
     let pause = Advisory {

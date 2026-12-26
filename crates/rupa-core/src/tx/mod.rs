@@ -63,14 +63,14 @@
 //! (`asynchronous::Blocking`) or the in-memory database, answer
 //! in their first poll and so cannot be cancelled midway.
 
-#[cfg(all(test, feature = "async"))]
-mod async_tests;
 #[cfg(feature = "async")]
 pub(crate) mod asynchronous;
 mod gate;
 mod state;
 #[cfg(feature = "sync")]
 pub(crate) mod sync;
+#[cfg(all(test, any(feature = "sync", feature = "async")))]
+pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
 
@@ -78,6 +78,8 @@ mod tests;
 use crate::error::TxError;
 use crate::ir::TxStatement;
 pub use crate::ir::{IsolationLevel, TxAccess, TxOptions};
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::observe::TransactionStep;
 
 #[cfg(feature = "async")]
 pub(crate) use asynchronous::InFlight;
@@ -92,12 +94,34 @@ pub fn rollback_to(depth: u32) -> TxStatement {
     }
 }
 
+/// How a transaction or savepoint ends.
 #[cfg(any(feature = "sync", feature = "async"))]
-pub(crate) fn finish_statement(commit: bool, depth: u32) -> TxStatement {
-    match (commit, depth) {
-        (true, 0) => TxStatement::Commit,
-        (true, d) => TxStatement::ReleaseSavepoint(d),
-        (false, d) => rollback_to(d),
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Finish {
+    /// `COMMIT`, or releasing the savepoint.
+    Commit,
+    /// `ROLLBACK`, or rolling back to the savepoint.
+    Rollback,
+}
+
+#[cfg(any(feature = "sync", feature = "async"))]
+impl From<Finish> for TransactionStep {
+    fn from(finish: Finish) -> Self {
+        match finish {
+            Finish::Commit => Self::Commit,
+            Finish::Rollback => Self::Rollback,
+        }
+    }
+}
+
+/// The statement that ends a transaction (`depth == 0`) or savepoint as
+/// `finish` says.
+#[cfg(any(feature = "sync", feature = "async"))]
+pub(crate) fn finish_statement(finish: Finish, depth: u32) -> TxStatement {
+    match (finish, depth) {
+        (Finish::Commit, 0) => TxStatement::Commit,
+        (Finish::Commit, d) => TxStatement::ReleaseSavepoint(d),
+        (Finish::Rollback, d) => rollback_to(d),
     }
 }
 

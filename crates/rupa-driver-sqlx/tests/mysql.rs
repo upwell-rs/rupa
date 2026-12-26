@@ -3,6 +3,8 @@
 
 mod common;
 
+use std::time::Duration;
+
 use common::MySqlServer;
 use rupa::asynchronous::{Transactional, TxConnection};
 use rupa::prelude::*;
@@ -64,6 +66,12 @@ async fn conformance() {
     rupa_conformance::cancelled_tx_control(async || server.connect().await).await;
     h.reset().await;
     rupa_conformance::concurrent_owed_rollback(&h.0).await;
+    h.reset().await;
+    let slow = server
+        .connect()
+        .await
+        .with_slow_statement(Duration::from_nanos(1));
+    common::observed(&h.0, &slow, url).await;
     scripts_split_like_the_mysql_client(&h.0).await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
     unchanged_rows_count_as_found(&h.0).await;

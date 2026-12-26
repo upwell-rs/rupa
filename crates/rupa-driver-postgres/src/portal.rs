@@ -6,40 +6,48 @@ use std::num::NonZeroUsize;
 use std::sync::MutexGuard;
 use std::vec;
 
-use postgres::fallible_iterator::FallibleIterator;
+use postgres::fallible_iterator::{FallibleIterator, Fuse, Peekable};
 use postgres::{Client, Row, RowIter};
 use rupa_core::DialectId;
 use rupa_core::error::TxError;
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
+use rupa_core::observe::{Fetches, now};
 use rupa_core::query::Expect;
 use rupa_core::row::RowCursor;
-use rupa_core::sync::{Portal, begin_snapshot};
+use rupa_core::sync::{Portal, begin_snapshot, within_snapshot};
 use rupa_core::tx::Reading;
 use rupa_driver_tokio_postgres::cursor::lend;
 use rupa_driver_tokio_postgres::shared::{Param, PgRow};
 use rupa_sql::cursor::{CursorId, server_batch};
 use self_cell::{MutBorrow, self_cell};
 
-use crate::executor::query;
+use crate::statement::info;
 use crate::{PgError, PgExecutor, PgTx};
 
 self_cell!(
-    /// Rows read from the wire as the caller iterates: `postgres`'s row
-    /// iterator, which borrows the client from the lock guard owned with it.
+    /// Rows read from the wire as the caller iterates: the rows not served
+    /// yet, which borrow the client from the lock guard owned with them.
     struct Lazy<'c> {
         owner: MutBorrow<MutexGuard<'c, Client>>,
 
-        #[covariant]
-        dependent: RowIter,
+        #[not_covariant]
+        dependent: Unread,
     }
 );
+
+/// `postgres`'s row iterator, whose first row is read when the cursor opens.
+/// It is fused, since reading past its end is an error.
+type Unread<'a> = Peekable<Fuse<RowIter<'a>>>;
 
 /// A streamed result on a [`PgExecutor`], read as the caller iterates. It
 /// holds the client's lock while it lives, and the executor's other
 /// statements fail with `TxError::Busy` on any thread, without waiting.
 /// Statements that passed their busy check before it opened finish first:
 /// it waits for them before it takes the lock.
+///
+/// Opening it reads the first row or batch, so the cursor of a query that
+/// fails that early does not open.
 ///
 /// - **Batches inside a transaction** are fetched through a server-side
 ///   cursor (`DECLARE … NO SCROLL CURSOR`, then `FETCH n` per batch), which
@@ -60,9 +68,10 @@ self_cell!(
 pub struct PgCursor<'c> {
     exec: &'c PgExecutor,
     rows: Rows<'c>,
+    fetches: Fetches,
     current: Option<PgRow>,
     _reading: Reading<'c>,
-    _snapshot: Option<PgTx<'c>>,
+    snapshot: Option<PgTx<'c>>,
 }
 
 /// How a [`PgCursor`] reads its rows.
@@ -93,9 +102,23 @@ struct Declared<'c> {
 }
 
 impl Declared<'_> {
+    /// Fetches the next batch. A failed `FETCH` aborted the transaction,
+    /// whose rollback closes the cursor.
+    fn fetch(&mut self) -> Result<(), postgres::Error> {
+        let fetched = self.client.query_typed(&self.fetch, &[]);
+
+        self.open = fetched.is_ok();
+
+        let rows = fetched?;
+
+        self.more = rows.len() == self.size;
+        self.rows = rows.into_iter();
+
+        Ok(())
+    }
+
     /// The next row, fetching the next batch when the last one is read and
-    /// closing the cursor after the last row. A failed `FETCH` aborted the
-    /// transaction, whose rollback closes the cursor.
+    /// closing the cursor after the last row.
     fn next(&mut self) -> Option<Result<Row, postgres::Error>> {
         loop {
             if let Some(row) = self.rows.next() {
@@ -112,16 +135,8 @@ impl Declared<'_> {
                 return self.client.batch_execute(&self.id.close()).err().map(Err);
             }
 
-            match self.client.query_typed(&self.fetch, &[]) {
-                Ok(rows) => {
-                    self.more = rows.len() == self.size;
-                    self.rows = rows.into_iter();
-                }
-                Err(e) => {
-                    self.open = false;
-
-                    return Some(Err(e));
-                }
+            if let Err(e) = self.fetch() {
+                return Some(Err(e));
             }
         }
     }
@@ -148,6 +163,11 @@ impl RowCursor for PgCursor<'_> {
             Rows::Buffered(buffered) => buffered.rows.next().map(Ok),
             Rows::Spent => None,
         };
+        let next = next.map(|row| row.map_err(PgError::from));
+
+        if let Some(Err(e)) = &next {
+            within_snapshot(self.snapshot.as_ref(), || self.fetches.failed(e));
+        }
 
         lend(&mut self.current, next)
     }
@@ -159,19 +179,21 @@ impl RowCursor for PgCursor<'_> {
     ) -> Option<Result<Outcome, PgError>> {
         let exec = self.exec;
 
-        Some(
-            self.client()
-                .and_then(|client| exec.beside(client, statement, expect)),
-        )
+        Some(within_snapshot(self.snapshot.as_ref(), || {
+            self.rows
+                .client()
+                .inspect_err(|e| self.fetches.failed(e))
+                .and_then(|client| exec.beside(client, statement, expect))
+        }))
     }
 }
 
-impl PgCursor<'_> {
+impl Rows<'_> {
     /// The client, free for another statement: a server-side cursor's
     /// between two `FETCH`es, a result read from the wire's once the rest
     /// of it is read. A failed read leaves no rows.
     fn client(&mut self) -> Result<&mut Client, PgError> {
-        self.rows = match mem::replace(&mut self.rows, Rows::Spent) {
+        *self = match mem::replace(self, Rows::Spent) {
             Rows::Lazy(mut lazy) => {
                 let read = lazy.with_dependent_mut(|_, rows| rows.collect::<Vec<_>>());
                 let client = lazy.into_owner().into_inner();
@@ -184,7 +206,7 @@ impl PgCursor<'_> {
             rows => rows,
         };
 
-        match &mut self.rows {
+        match self {
             Rows::Declared(declared) => Ok(&mut declared.client),
             Rows::Buffered(buffered) => Ok(&mut buffered.client),
             Rows::Lazy(_) | Rows::Spent => Err(TxError::Busy.into()),
@@ -193,26 +215,9 @@ impl PgCursor<'_> {
 }
 
 impl PgExecutor {
-    /// Runs `statement` on the locked `client` beside an open cursor.
-    fn beside(
-        &self,
-        client: &mut Client,
-        statement: &Statement,
-        expect: Expect,
-    ) -> Result<Outcome, PgError> {
-        let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
-        let prepared = self.prepare(client, &rendered.sql, rendered.keep)?;
-        let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
-        let result = query(client, &prepared, &params, expect);
-
-        if result.is_err() {
-            self.statements.evict(&rendered.sql);
-        }
-
-        result
-    }
-
-    /// Rows read from the wire as they arrive, on the locked `client`.
+    /// Rows read from the wire as they arrive, on the locked `client`. The
+    /// server answers with the first row, or the error the query failed with
+    /// before it, only once it ran that far: the row is read here.
     fn lazy<'c>(
         &self,
         client: MutexGuard<'c, Client>,
@@ -220,16 +225,23 @@ impl PgExecutor {
         params: &[rupa_core::Value],
     ) -> Result<Lazy<'c>, postgres::Error> {
         Lazy::try_new(MutBorrow::new(client), |client| {
-            client
+            let mut rows = client
                 .borrow_mut()
-                .query_raw(prepared, params.iter().map(Param))
+                .query_raw(prepared, params.iter().map(Param))?
+                .fuse()
+                .peekable();
+
+            rows.peek()?;
+
+            Ok(rows)
         })
     }
 
     /// Rows fetched `size` at a time through a server-side cursor on the
     /// locked `client`, which the transaction the stream runs in keeps.
     /// `DECLARE` binds the parameters with the types `prepared` (the query
-    /// itself) takes, in one round trip.
+    /// itself) takes, in one round trip. The query first runs in the first
+    /// `FETCH`, which is sent here.
     fn declare<'c>(
         &self,
         mut client: MutexGuard<'c, Client>,
@@ -246,7 +258,7 @@ impl PgExecutor {
 
         client.query_typed_raw(&id.declare(sql), typed)?.count()?;
 
-        Ok(Declared {
+        let mut declared = Declared {
             client,
             id,
             fetch: id.fetch(size),
@@ -254,7 +266,11 @@ impl PgExecutor {
             rows: Vec::new().into_iter(),
             more: true,
             open: true,
-        })
+        };
+
+        declared.fetch()?;
+
+        Ok(declared)
     }
 }
 
@@ -281,27 +297,34 @@ impl Portal for PgExecutor {
         self.clean_on(&mut client)?;
 
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
-        let prepared = self.prepare(&mut client, &rendered.sql, rendered.keep)?;
         let params = &rendered.params;
-        let rows = match server_batch(DialectId::Postgres, &statement, batch, self.slot.is_open()) {
-            None => self.lazy(client, &prepared, params).map(Rows::Lazy),
-            Some(size) => self
-                .declare(client, &prepared, &rendered.sql, params, size)
-                .map(Rows::Declared),
-        };
+        let size = server_batch(DialectId::Postgres, &statement, batch, self.slot.is_open());
+        let info = info(&statement, rendered.reported());
+        let rows = now(info, self.slow, || {
+            let prepared = self.prepare(&mut client, &rendered.sql, rendered.keep)?;
+            let rows = match size {
+                None => self.lazy(client, &prepared, params).map(Rows::Lazy),
+                Some(size) => self
+                    .declare(client, &prepared, &rendered.sql, params, size)
+                    .map(Rows::Declared),
+            };
+
+            Ok(rows?)
+        });
 
         match rows {
             Ok(rows) => Ok(PgCursor {
                 exec: self,
                 rows,
+                fetches: Fetches::of(info, &rendered.sql),
                 current: None,
                 _reading: reading,
-                _snapshot: None,
+                snapshot: None,
             }),
             Err(e) => {
                 self.statements.evict(&rendered.sql);
 
-                Err(e.into())
+                Err(e)
             }
         }
     }
@@ -313,11 +336,8 @@ impl Portal for PgExecutor {
         batch: Option<NonZeroUsize>,
     ) -> Result<PgCursor<'c>, PgError> {
         let snapshot = begin_snapshot(self)?;
-        let cursor = self.cursor(statement, expect, batch)?;
+        let cursor = within_snapshot(snapshot.as_ref(), || self.cursor(statement, expect, batch))?;
 
-        Ok(PgCursor {
-            _snapshot: snapshot,
-            ..cursor
-        })
+        Ok(PgCursor { snapshot, ..cursor })
     }
 }

@@ -7,7 +7,8 @@
 //! [`single`] case. [`opened`] holds the cases for repository streams
 //! opened before they are read: by awaiting them, or, in a sync
 //! repository, by calling them; [`loaded`] the cases for a model with
-//! `#[loaded]` fields, whose stream loads each batch before yielding it.
+//! `#[loaded]` fields, whose stream loads each batch before yielding it;
+//! [`beside`] the case for a cursor with a statement run beside its rows.
 //!
 //! [`SyncHarness`]: crate::SyncHarness
 //! [`Harness`]: crate::Harness
@@ -21,11 +22,12 @@ use rupa::prelude::*;
 
 use crate::fixture::Note;
 
+pub mod beside;
 mod cases;
-mod iterate;
+pub(crate) mod iterate;
 pub mod loaded;
 pub mod opened;
-mod poll;
+pub(crate) mod poll;
 pub mod run_time_text;
 mod shared;
 pub mod single;

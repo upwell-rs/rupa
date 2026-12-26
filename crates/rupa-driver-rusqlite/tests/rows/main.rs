@@ -2,20 +2,20 @@
 //! across threads, what a stream dropped early leaves behind, and the typed
 //! errors a stream fails with.
 
+#[path = "../common/mod.rs"]
 mod common;
+mod locked;
 
-use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::Duration;
 
 use common::Count;
+use locked::{Locked, TempDb, waiting};
 use rupa::core::{ResultError, Row, RowError, SqlType, Value};
 use rupa::prelude::*;
 use rupa::sync::{Pool, Transaction, Transactional, TxConnection};
 use rupa::{PoolConfig, TxError};
-use rupa_conformance::{NewNote, Note, SQLITE_ATTACH, SQLITE_DDL, SyncHarness, SyncPause};
+use rupa_conformance::{NewNote, Note, SQLITE_ATTACH, SQLITE_DDL, SyncHarness};
 use rupa_driver_rusqlite::{SqliteError, SqliteExecutor, SqliteManager, SqlitePool, SqliteTarget};
 use rusqlite::{Connection, OpenFlags};
 
@@ -113,74 +113,6 @@ fn another_thread_is_refused_while_a_stream_is_open() {
         select::<Note>().all().execute(&exec).expect("free").len(),
         2
     );
-}
-
-/// Set by [`waiting`] once a statement waits for a lock, cleared by
-/// [`Locked::hold`].
-static WAITING: AtomicBool = AtomicBool::new(false);
-
-/// A busy handler that records the wait and retries every millisecond,
-/// until the lock is released (or the case's deadline ends the process).
-fn waiting(_attempts: i32) -> bool {
-    WAITING.store(true, Ordering::SeqCst);
-    thread::sleep(Duration::from_millis(1));
-
-    true
-}
-
-/// A statement SQLite holds at the exclusive lock another connection keeps
-/// on the `conformance` file.
-struct Locked(Mutex<Connection>);
-
-impl SyncPause<SqliteExecutor> for Locked {
-    fn hold(&self) {
-        WAITING.store(false, Ordering::SeqCst);
-        self.0
-            .lock()
-            .expect("the holder")
-            .execute_batch("BEGIN EXCLUSIVE")
-            .expect("locked");
-    }
-
-    fn statement(&self, exec: &SqliteExecutor) {
-        select::<Note>()
-            .all()
-            .execute(exec)
-            .expect("reads once the lock is released");
-    }
-
-    fn wait_until_paused(&self) {
-        while !WAITING.load(Ordering::SeqCst) {
-            thread::yield_now();
-        }
-    }
-
-    fn release(&self) {
-        self.0
-            .lock()
-            .expect("the holder")
-            .execute_batch("COMMIT")
-            .expect("released");
-    }
-}
-
-/// The `conformance` database file, removed with its journal when the test
-/// ends.
-struct TempDb(PathBuf);
-
-impl TempDb {
-    fn remove(&self) {
-        for suffix in ["", "-journal"] {
-            // A file that was never created has nothing to remove.
-            let _ = std::fs::remove_file(format!("{}{suffix}", self.0.display()));
-        }
-    }
-}
-
-impl Drop for TempDb {
-    fn drop(&mut self) {
-        self.remove();
-    }
 }
 
 /// The busy contract across threads (`rupa_conformance::busy_sync`): a
@@ -325,6 +257,28 @@ fn a_failure_mid_stream_is_the_drivers_error() {
 
     assert_eq!(streamed.extended_code, expected.extended_code);
     assert_eq!(streamed.code, rusqlite::ErrorCode::Unknown, "SQLITE_ERROR");
+}
+
+/// A row SQLite fails to compute first is the stream's one item, as
+/// SQLite's own error, and leaves the connection free.
+#[test]
+fn a_failure_on_the_first_row_is_the_drivers_error() {
+    let exec = executor();
+    let items: Vec<_> = raw()
+        .sql("SELECT abs(-9223372036854775808)")
+        .rows::<Vec<Count>>()
+        .streamed()
+        .execute(&exec)
+        .collect();
+
+    assert!(
+        matches!(
+            items[..],
+            [Err(SqliteError::Db(rusqlite::Error::SqliteFailure(..)))]
+        ),
+        "{items:?}"
+    );
+    assert_eq!(every_note().execute(&exec).count(), 0);
 }
 
 /// A row with one `i16` column.

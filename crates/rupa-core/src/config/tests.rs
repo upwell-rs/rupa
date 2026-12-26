@@ -227,7 +227,7 @@ fn shared_fields_and_pool() {
     let c = parse(json!({
         "url": "sqlite::memory:",
         "qualifier": "primary",
-        "pool": { "max_size": 4, "acquire_timeout": "5s", "idle_timeout": null, "max_lifetime": "off" },
+        "pool": { "max_size": 4, "acquire_timeout": "5s", "idle_timeout": null, "max_lifetime": "off", "slow_statement": "200ms" },
     }))
     .unwrap();
     assert_eq!(c.qualifier.as_deref(), Some("primary"));
@@ -235,6 +235,7 @@ fn shared_fields_and_pool() {
     assert_eq!(c.pool.acquire_timeout, Some(Duration::from_secs(5)));
     assert_eq!(c.pool.idle_timeout, None);
     assert_eq!(c.pool.max_lifetime, None);
+    assert_eq!(c.pool.slow_statement, Some(Duration::from_millis(200)));
     assert_eq!(c.driver, DriverConfig::Auto, "no tag, no options");
     assert!(parse(json!({ "url": "x:", "pool": { "max": 1 } })).is_err());
 }
@@ -322,7 +323,8 @@ fn setters_set_every_field() {
         .min_idle(Some(1))
         .acquire_timeout(timeout)
         .idle_timeout(None)
-        .max_lifetime(None);
+        .max_lifetime(None)
+        .slow_statement(timeout);
     let postgres = PostgresOptions::default()
         .application_name("api")
         .connect_timeout(timeout)
@@ -349,6 +351,7 @@ fn setters_set_every_field() {
             acquire_timeout: timeout,
             idle_timeout: None,
             max_lifetime: None,
+            slow_statement: timeout,
         }
     );
     assert_eq!(

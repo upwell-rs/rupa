@@ -2,12 +2,12 @@
 
 use rupa_core::exec::Outcome;
 use rupa_core::query::Expect;
-use rupa_sql::Keep;
+use rupa_sql::{CachedSql, Keep};
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{CachedStatement, Connection, Statement as Prepared};
 
 use crate::SqliteError;
-use crate::value::SqliteRows;
+use crate::value::{Param, SqliteRows};
 
 /// A prepared statement: kept in the connection's cache, or, when its text was
 /// made at run time, prepared for one call or stream alone.
@@ -63,6 +63,21 @@ pub(crate) fn run<P: rusqlite::ToSql>(
     let mut stmt = prepare(conn, sql, keep)?;
 
     read(&mut stmt, params, expect)
+}
+
+/// [`run`] for a rendered statement.
+pub(crate) fn run_rendered(
+    conn: &Connection,
+    rendered: &CachedSql,
+    expect: Expect,
+) -> Result<Outcome, SqliteError> {
+    run(
+        conn,
+        &rendered.sql,
+        rendered.keep,
+        rendered.params.iter().map(Param),
+        expect,
+    )
 }
 
 /// Runs the prepared `stmt` with `params` and buffers what `expect` asks for.

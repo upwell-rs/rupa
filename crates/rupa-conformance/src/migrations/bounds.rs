@@ -10,9 +10,11 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::thread;
 use std::time::Duration;
 
-/// How long a whole suite may run before its [`Watchdog`] aborts: well
-/// inside nextest's 600 s, and several times a run on a loaded machine.
-pub const SUITE_DEADLINE: Duration = Duration::from_secs(300);
+/// How long a whole suite may run before its [`Watchdog`] aborts: inside
+/// nextest's 600 s, and well above a run on a slow CI runner (about 300 s).
+/// A hang does not wait for it: the `statement_timeout` of [`postgres_url`]
+/// bounds each statement.
+pub const SUITE_DEADLINE: Duration = Duration::from_secs(480);
 
 /// Every other client session of the database, with its state, wait event,
 /// blockers and query, one text row each.

@@ -33,11 +33,15 @@ macro_rules! context {
             /// Runs a script using the driver's native parser and migration authorization.
             pub $($async)* fn script(&mut self, sql: &str) -> Result<(), crate::Error<S::Error>> {
                 let session = self.session.get_mut();
-                let sql = crate::runner::prepare_script(sql, rupa_core::dialect::Dialect::id(session.dialect()))?;
+                let dialect = rupa_core::dialect::Dialect::id(session.dialect());
+                let sql = crate::runner::prepare_script(sql, dialect)?;
 
                 self.route.script(&sql);
 
-                session.script(&sql) $($await)*
+                $crate::runner::observed!(
+                    [$($await)*] $crate::runner::script(dialect),
+                    session.script(&sql)
+                )
             }
 
             /// Runs a schema operation, rendered for the session's dialect and
@@ -49,19 +53,33 @@ macro_rules! context {
                 &mut self,
                 op: &rupa_core::schema::SchemaOp,
             ) -> Result<(), crate::Error<S::Error>> {
-                let session = self.session.get_mut();
-                let dialect = rupa_core::dialect::Dialect::id(session.dialect());
-                let sent = self.route.sent(op, dialect).map_err(crate::Error::Validation)?;
+                let dialect = rupa_core::dialect::Dialect::id(self.session.get_mut().dialect());
+                let sent = self.route.sent(op, dialect).map_err(crate::Error::Validation);
 
-                match &sent {
-                    crate::route::Sent::Script(sql) if sql.is_empty() => {}
-                    crate::route::Sent::Script(sql) => session.schema(op, sql) $($await)* ?,
-                    crate::route::Sent::Columns(change) => session.relabel(change) $($await)* ?,
+                if !matches!(&sent, Ok(crate::route::Sent::Script(sql)) if sql.is_empty()) {
+                    $crate::runner::observed!(
+                        [$($await)*] $crate::runner::schema_change(op, dialect),
+                        self.run_schema(op, sent)
+                    )?;
                 }
 
                 self.warnings.extend(self.route.follow(self.entry.version, op, dialect));
 
                 Ok(())
+            }
+
+            /// Runs what the schema operation `op` sends.
+            $($async)* fn run_schema(
+                &mut self,
+                op: &rupa_core::schema::SchemaOp,
+                sent: Result<crate::route::Sent, crate::Error<S::Error>>,
+            ) -> Result<(), crate::Error<S::Error>> {
+                let session = self.session.get_mut();
+
+                match sent? {
+                    crate::route::Sent::Script(sql) => session.schema(op, &sql) $($await)*,
+                    crate::route::Sent::Columns(change) => session.relabel(&change) $($await)*,
+                }
             }
 
             /// Runs a native script of `engine`, refused on another engine's

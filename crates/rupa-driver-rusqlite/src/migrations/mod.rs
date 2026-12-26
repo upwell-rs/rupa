@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
+use rupa_core::observe::Report;
 use rupa_core::query::Expect;
 use rupa_core::sync::TxConnection;
 use rupa_core::{SqlType, Value};
@@ -134,7 +135,7 @@ impl SqliteExecutor {
     ) -> Result<Outcome, SqliteError> {
         sqlite::sync::user_begin(self)?;
 
-        let result = self.dispatch(statement, expect);
+        let result = self.dispatch(statement, expect, Report::WithoutText);
         let ended = sqlite::sync::user_end(self);
 
         result.and_then(|outcome| ended.map(|()| outcome))

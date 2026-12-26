@@ -16,15 +16,16 @@ macro_rules! mode {
     };
     (@emit [$($async:tt)*] [$($await:tt)*] [$($bound:tt)*]) => {
         $crate::runner::context!([$($async)*] [$($await)*] [$($bound)*]);
+        $crate::runner::entries!([$($async)*] [$($await)*] [$($bound)*]);
 
         mode!(@run [$($async)*] [$($await)*] [$($bound)*]
-            apply, apply_locked, crate::ApplyReport, &crate::ApplyOptions);
+            run_apply, apply_locked, crate::ApplyReport, &crate::ApplyOptions);
         mode!(@run [$($async)*] [$($await)*] [$($bound)*]
-            revert, revert_locked, crate::RevertReport, crate::RevertTarget);
+            run_revert, revert_locked, crate::RevertReport, crate::RevertTarget);
 
         /// Records `recovery` against `entries`, abandoning the session if the
         /// call ends without returning.
-        pub(crate) $($async)* fn recover<S: Session>(
+        $($async)* fn run_recover<S: Session>(
             session: &mut S,
             stream: &str,
             scheme: crate::VersionScheme,
@@ -41,7 +42,7 @@ macro_rules! mode {
 
         /// Records `adoption` of the catalog's incrementals through its
         /// boundary, abandoning the session if the call ends without returning.
-        pub(crate) $($async)* fn adopt<S: Session, M>(
+        $($async)* fn run_adopt<S: Session, M>(
             session: &mut S,
             catalog: &crate::Catalog<'_, M>,
             adoption: &crate::Adoption<'_>,
@@ -64,7 +65,7 @@ macro_rules! mode {
 
         /// Reads the target without exclusion, abandoning the session if the
         /// call ends without returning.
-        pub(crate) $($async)* fn inspect<S: Session>(
+        $($async)* fn run_inspect<S: Session>(
             session: &mut S,
         ) -> Result<crate::Inspection, crate::Error<S::Error>> {
             let mut guard = RunGuard { session, armed: true };
@@ -182,7 +183,7 @@ macro_rules! mode {
         /// later run can't know what its steps were. It goes on after the
         /// parts `unfinished` counts, and leaves there those it committed
         /// without completing.
-        $($async)* fn attempt<
+        $($async)* fn run_attempt<
             S: Session,
             M: Migration<S> $($bound)*,
             R: Default + std::fmt::Debug + Send,
@@ -282,7 +283,7 @@ macro_rules! mode {
         /// exclusion, which it always releases. Interrupted transactional
         /// attempts found on acquisition stop the run before anything runs,
         /// unless the journal tells how far a migration in parts got.
-        pub(crate) $($async)* fn $name<S: Session, M: Migration<S> $($bound)*>(
+        $($async)* fn $name<S: Session, M: Migration<S> $($bound)*>(
             session: &mut S,
             catalog: &crate::Catalog<'_, M>,
             request: $request,

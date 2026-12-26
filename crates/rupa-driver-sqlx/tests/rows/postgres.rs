@@ -10,18 +10,21 @@ use std::task::Poll;
 use std::time::Duration;
 
 use crate::common::PgServer;
+use crate::first_fetch::{
+    a_cancelled_first_fetch_owes_its_close, a_failed_first_fetch_owes_no_close,
+};
+use crate::observer::{Observer, open_cursors};
 use crate::{
-    Count, PG_FAILS, PG_MANY, Sqlx, TWO, add, database_code, every_note, is_busy, loads_on_a_pool,
+    PG_FAILS, PG_MANY, Sqlx, TWO, add, database_code, every_note, is_busy, loads_on_a_pool,
     notes_in_twos, on_pools, on_single, shared,
 };
 use futures_util::StreamExt;
 use rupa::TxError;
-use rupa::asynchronous::{Executor, Portal, Transaction, Transactional, TxConnection};
+use rupa::asynchronous::{Portal, Transaction, Transactional, TxConnection};
 use rupa::core::{ResultError, Row};
 use rupa::prelude::*;
 use rupa_conformance::{Harness, NewNote, Note, POSTGRES_DDL};
 use rupa_driver_sqlx::postgres::PgExecutor;
-use rupa_driver_sqlx::sqlx::{Connection as _, PgConnection};
 use rupa_driver_sqlx::{SqlxError, sqlx};
 
 #[tokio::test]
@@ -36,11 +39,7 @@ async fn rows() {
     on_pools::<sqlx::Postgres>(url, POSTGRES_DDL).await;
     loads_on_a_pool::<sqlx::Postgres>(url, POSTGRES_DDL).await;
     on_single::<sqlx::Postgres>(url, &[POSTGRES_DDL]).await;
-    let pid: i32 = sqlx_scalar(h.exec.connection(), "SELECT pg_backend_pid()").await;
-    let mut observer = Observer {
-        conn: PgConnection::connect(url).await.expect("connect"),
-        pid,
-    };
+    let mut observer = Observer::of(&mut h.exec, url).await;
 
     shared(&mut h, PG_MANY, PG_FAILS).await;
 
@@ -50,6 +49,8 @@ async fn rows() {
     a_dropped_cursor_is_closed_by_the_next_statement(&h.exec).await;
     h.reset().await;
     a_failed_fetch_is_the_drivers_error(&h.exec, &mut observer).await;
+    a_failed_first_fetch_owes_no_close(&h.exec, &mut observer).await;
+    a_cancelled_first_fetch_owes_its_close(&h.exec, &mut observer).await;
     h.reset().await;
     tokio::time::timeout(
         Duration::from_secs(30),
@@ -251,61 +252,6 @@ async fn a_failed_fetch_is_the_drivers_error(exec: &PgExecutor, observer: &mut O
         0,
         "the rollback closed the cursor"
     );
-}
-
-/// The cursors rupa declared on `e`'s session.
-async fn open_cursors(e: &impl Executor) -> i64 {
-    let counts = raw()
-        .sql("SELECT count(*)::int8 FROM pg_cursors WHERE name LIKE 'rupa\\_%'")
-        .rows::<Vec<Count>>()
-        .execute(e)
-        .await
-        .expect("counted");
-
-    counts[0].0
-}
-
-async fn sqlx_scalar(conn: &mut PgConnection, sql: &'static str) -> i32 {
-    rupa_driver_sqlx::sqlx::query_scalar(sql)
-        .fetch_one(conn)
-        .await
-        .expect("a scalar")
-}
-
-/// Another session, watching the session `pid`.
-struct Observer {
-    conn: PgConnection,
-    pid: i32,
-}
-
-impl Observer {
-    /// The statement the watched session ran last.
-    async fn last_statement(&mut self) -> String {
-        rupa_driver_sqlx::sqlx::query_scalar("SELECT query FROM pg_stat_activity WHERE pid = $1")
-            .bind(self.pid)
-            .fetch_one(&mut self.conn)
-            .await
-            .expect("the session is listed")
-    }
-
-    /// Whether the watched session waits for a lock.
-    async fn waits_for_a_lock(&mut self) -> bool {
-        rupa_driver_sqlx::sqlx::query_scalar(
-            "SELECT wait_event_type IS NOT DISTINCT FROM 'Lock' FROM pg_stat_activity WHERE pid = $1",
-        )
-        .bind(self.pid)
-        .fetch_one(&mut self.conn)
-        .await
-        .expect("the session is listed")
-    }
-
-    /// Takes or releases an advisory lock on the observer's own session.
-    async fn advisory(&mut self, sql: &'static str) {
-        rupa_driver_sqlx::sqlx::query(sql)
-            .execute(&mut self.conn)
-            .await
-            .expect("the advisory lock statement runs");
-    }
 }
 
 /// Inside a transaction, batches come from `FETCH` on a declared cursor;

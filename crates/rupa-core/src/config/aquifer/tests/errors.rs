@@ -10,6 +10,7 @@ fn a_refused_duration_names_its_option() {
         ("[db.pool]", "acquire_timeout"),
         ("[db.pool]", "idle_timeout"),
         ("[db.pool]", "max_lifetime"),
+        ("[db.pool]", "slow_statement"),
         ("[db]\ndriver = \"sqlite\"", "busy_timeout"),
         ("[db]\ndriver = \"postgres\"", "connect_timeout"),
     ] {
@@ -43,6 +44,7 @@ fn an_error_never_contains_the_urls_password() {
         "[db.pool]\nacquire_timeout = \"{url}\"",
         "[db.pool]\nidle_timeout = \"{url}\"",
         "[db.pool]\nmax_lifetime = \"{url}\"",
+        "[db.pool]\nslow_statement = \"{url}\"",
         "driver = \"{url}\"\n[db.pool]\nmax_size = \"many\"",
         "driver = \"sqlite\"\nbusy_timeout = \"{url}\"",
         "driver = \"sqlite\"\nforeign_keys = \"{url}\"",

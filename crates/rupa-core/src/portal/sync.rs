@@ -1,5 +1,5 @@
 //! Streaming on a sync executor: [`Portal`], and its forwarding through
-//! [`Tx`], [`SecureTx`] and [`Pooled`].
+//! [`SecureTx`] and [`Pooled`]; a transaction's is in [`tx`](super::tx).
 
 use std::num::NonZeroUsize;
 use std::ops::Deref;
@@ -9,6 +9,7 @@ use crate::dialect::Dialect;
 use crate::exec::{Immediate, Streams};
 use crate::fetch::{Decode, Fetch};
 use crate::ir::Statement;
+use crate::observe::TransactionGuard;
 use crate::pool::Pooled;
 use crate::query::{Expect, Query};
 use crate::row::RowCursor;
@@ -77,7 +78,9 @@ pub trait Portal: Executor {
     /// The default opens no snapshot: right for a transaction, whose
     /// statements run in it. A connection overrides it with
     /// [`begin_snapshot`](crate::sync::begin_snapshot), kept by its
-    /// cursor; a pool opens it on the connection it checks out.
+    /// cursor, and opens the cursor and runs the statements beside it
+    /// [`within_snapshot`](crate::sync::within_snapshot); a pool opens it
+    /// on the connection it checks out.
     fn snapshot_cursor<'c>(
         &'c self,
         statement: Statement,
@@ -123,6 +126,17 @@ pub fn begin_snapshot<C: TxConnection>(conn: &C) -> Result<Option<Tx<&C>>, C::Er
     Tx::begin(conn, TxOptions::default().snapshot()).map(Some)
 }
 
+/// Runs `run`, whose statements belong to the cursor's `snapshot`, if it
+/// owns one ([`begin_snapshot`]): how a driver opens the cursor and runs
+/// the statements beside its rows, so that both are reported inside the
+/// snapshot's transaction.
+pub fn within_snapshot<C: TxConnection, T>(
+    snapshot: Option<&Tx<&C>>,
+    run: impl FnOnce() -> T,
+) -> T {
+    TransactionGuard::within_any(snapshot.map(|tx| &tx.guarded().guard), run)
+}
+
 /// A sync streamed query: an `Iterator` of rows or batches, read through the
 /// executor's [`Portal::cursor`]. What `query.execute(&tx)` returns for a
 /// streamed query ([`Execute`](crate::exec::Execute)).
@@ -145,26 +159,6 @@ where
                 .and_then(|parts| engine.open(parts)),
             plan,
         )
-    }
-}
-
-/// A transaction streams on its connection, inside the transaction.
-impl<C> Portal for Tx<C>
-where
-    C: Deref<Target: TxConnection + Portal>,
-{
-    type Cursor<'c>
-        = <C::Target as Portal>::Cursor<'c>
-    where
-        Self: 'c;
-
-    fn cursor<'c>(
-        &'c self,
-        statement: Statement,
-        expect: Expect,
-        batch: Option<NonZeroUsize>,
-    ) -> Result<Self::Cursor<'c>, Self::Error> {
-        self.connection().cursor(statement, expect, batch)
     }
 }
 

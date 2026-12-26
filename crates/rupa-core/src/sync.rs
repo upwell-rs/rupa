@@ -10,7 +10,8 @@ pub use crate::exec::sync::{Executor, run_connection};
 pub use crate::lock::sync::{Locking, SessionLock, SessionLocking};
 pub use crate::pool::sync::{Connect, OwnedTx, Pool};
 pub use crate::portal::checkout::sync::PoolCursor;
-pub use crate::portal::sync::{Portal, begin_snapshot};
+pub use crate::portal::sync::{Portal, begin_snapshot, within_snapshot};
+pub use crate::portal::tx::TxCursor;
 pub use crate::security::sync::SecureTransactional;
 pub use crate::tx::sync::{Transaction, Transactional, Tx, TxConnection};
 

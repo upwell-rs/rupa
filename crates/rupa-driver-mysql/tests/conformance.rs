@@ -3,13 +3,16 @@
 
 mod common;
 
+use std::time::Duration;
+
 use common::Server;
 use rupa::asynchronous::Blocking;
-use rupa::sync::TxConnection;
-use rupa::{DbConfig, MySqlOptions, Registry};
+use rupa::prelude::*;
+use rupa::sync::{Connect as _, Transactional, TxConnection};
+use rupa::{DbConfig, DialectId, MySqlOptions, Registry};
 use rupa_conformance::scripts::{MYSQL_SCRIPT, REFUSED_MYSQL_SCRIPTS, check_script};
-use rupa_conformance::{Harness, MYSQL_DDL};
-use rupa_driver_mysql::{MySqlDriver, MySqlError, MySqlExecutor};
+use rupa_conformance::{Harness, MYSQL_DDL, NewNote, Note};
+use rupa_driver_mysql::{MySqlDriver, MySqlError, MySqlExecutor, MySqlPool};
 
 /// MySQL aborted the statement as a deadlock victim (`ER_LOCK_DEADLOCK`).
 const ER_LOCK_DEADLOCK: u16 = 1213;
@@ -40,6 +43,7 @@ fn conformance() {
     pollster::block_on(rupa_conformance::run_transactions(&mut h));
 
     scripts_split_like_the_mysql_client(&h.0);
+    a_script_follows_an_owed_rollback(&h.0.0);
 
     let other = Blocking(MySqlExecutor::connect(opts.clone()).expect("connect"));
     pollster::block_on(rupa_conformance::run_locks(&h.0, &other));
@@ -67,6 +71,8 @@ fn conformance() {
         |e| matches!(e, MySqlError::Db(mysql::Error::MySqlError(e)) if e.code == ER_LOCK_DEADLOCK),
     );
 
+    observed(&server, &mut h);
+
     let config = DbConfig::new(url).max_connections(3).driver(
         MySqlOptions::default()
             .statement_cache_size(Some(64))
@@ -74,6 +80,69 @@ fn conformance() {
     );
     let db = pollster::block_on(Registry::new().with(MySqlDriver).connect(&config)).expect("pool");
     pollster::block_on(rupa_conformance::run_database(&db, MYSQL_DDL));
+}
+
+/// What the executor and its pool report, also of connecting, and of
+/// migrations run on a database of their own.
+fn observed(server: &Server, h: &mut My) {
+    pollster::block_on(h.reset());
+    let slow = server
+        .connect()
+        .with_slow_statement(Duration::from_nanos(1));
+    rupa_conformance::run_observed_sync(&h.0.0, &slow);
+    rupa_conformance::run_observed_script_sync(&h.0.0, |sql| h.0.0.script(sql));
+
+    h.0.0
+        .script("CREATE DATABASE observed_migration")
+        .expect("create a database");
+    let url = server.url.replace("/test", "/observed_migration");
+    rupa_conformance::run_observed_migration_sync(|| {
+        MySqlExecutor::connect(mysql::Opts::from_url(&url).expect("url")).expect("connect")
+    });
+    rupa_conformance::run_observed_connection_sync(DialectId::MySql, &server.url, |url| {
+        MySqlExecutor::connect(mysql::Opts::from_url(&url).expect("url"))
+    });
+    rupa_conformance::run_observed_connection_sync(DialectId::MySql, &server.url, |url| {
+        MySqlPool::connect_one(&DbConfig::new(url))
+    });
+}
+
+/// A transaction dropped while a stream holds the connection owes its
+/// rollback: the script sent next runs after it, so only the script's row
+/// stays.
+fn a_script_follows_an_owed_rollback(exec: &MySqlExecutor) {
+    exec.script(MYSQL_DDL).expect("reset schema");
+
+    let tx = exec.begin().expect("begun");
+
+    insert::<Note>()
+        .value(&NewNote {
+            title: "dropped".into(),
+            pinned: false,
+        })
+        .affected()
+        .execute(&tx)
+        .expect("inserted in the transaction");
+
+    let stream = select::<Note>().streamed().execute(&exec);
+
+    drop(tx);
+    drop(stream);
+
+    assert!(exec.is_dirty(), "the rollback is owed");
+
+    exec.script("INSERT INTO conformance.notes (title, pinned) VALUES ('script', FALSE)")
+        .expect("the script runs");
+
+    let titles: Vec<String> = select::<Note>()
+        .all()
+        .execute(exec)
+        .expect("notes")
+        .into_iter()
+        .map(|note| note.title)
+        .collect();
+
+    assert_eq!(titles, ["script"]);
 }
 
 /// Quoted and commented semicolons and `DELIMITER` routine bodies run as

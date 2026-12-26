@@ -50,13 +50,15 @@ impl Writer<'_> {
 
     /// Renders `stmt` once for many calls: its slots become placeholders,
     /// and what each placeholder binds is returned in their order.
+    /// [`Keep`] is what [`statement_with_keep`](Self::statement_with_keep)
+    /// returns.
     pub(crate) fn prepare(
         mut self,
         stmt: &Statement,
-    ) -> Result<(String, Vec<Binding>), RenderError> {
+    ) -> Result<(String, Vec<Binding>, Keep), RenderError> {
         self.bindings = Some(Vec::new());
         self.render(stmt)
-            .map(|output| (output.rendered.sql, output.bindings))
+            .map(|output| (output.rendered.sql, output.bindings, output.keep))
     }
 
     fn render(mut self, stmt: &Statement) -> Result<Output, RenderError> {

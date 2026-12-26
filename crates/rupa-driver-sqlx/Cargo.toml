@@ -54,7 +54,7 @@ tokio = { workspace = true, optional = true, features = ["time"] }
 
 [dev-dependencies]
 rupa-driver-sqlx = { path = ".", features = ["postgres", "mysql", "sqlite", "dynamic", "migrations", "decimal"] }
-rupa-conformance = { path = "../rupa-conformance", features = ["migrations"] }
+rupa-conformance = { path = "../rupa-conformance", features = ["migrations", "observed"] }
 # `postgres`: the tokio-postgres driver, for async interop on one target.
 rupa = { path = "../rupa", features = ["dynamic", "migrations", "postgres"] }
 serde_json.workspace = true

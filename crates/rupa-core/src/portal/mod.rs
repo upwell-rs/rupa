@@ -12,6 +12,8 @@ pub(crate) mod asynchronous;
 pub(crate) mod checkout;
 #[cfg(feature = "sync")]
 pub(crate) mod sync;
+#[cfg(any(feature = "sync", feature = "async"))]
+pub(crate) mod tx;
 
 #[cfg(any(feature = "sync", feature = "async"))]
 use std::num::NonZeroUsize;

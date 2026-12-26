@@ -253,3 +253,49 @@ fn static_raw_sql_is_still_cached() {
     assert_eq!((stats.hits, stats.misses, stats.bypassed), (1, 1, 0));
     assert_eq!(stats.entries, 1);
 }
+
+#[test]
+fn only_text_fixed_at_compile_time_is_reported() {
+    let cache = RenderCache::new(64);
+    let fixed = raw()
+        .sql("SELECT 1 WHERE id = ")
+        .bind(1i64)
+        .affected()
+        .into_statement();
+    let run_time = raw()
+        .sql("SELECT 1 FROM ")
+        .ident(String::from("b"))
+        .sql(" WHERE id = ")
+        .bind(1i64)
+        .affected()
+        .into_statement();
+    let fixed_rendered = cached(&cache, &fixed, &Postgres);
+    let run_time_rendered = cached(&cache, &run_time, &Postgres);
+
+    assert_eq!(fixed_rendered.reported(), Some("SELECT 1 WHERE id = $1"));
+    assert_eq!(run_time_rendered.reported(), None);
+}
+
+#[test]
+fn prepared_text_is_reported_only_when_fixed_at_compile_time() {
+    let fixed = raw()
+        .sql("SELECT 1 WHERE id = ")
+        .bind(1i64)
+        .affected()
+        .into_statement();
+    let run_time = [
+        ids_of("b".to_owned()).into_statement(),
+        one_where("id = 1".to_owned()),
+        nested("t".to_owned()),
+    ];
+
+    let reported = prepare(&fixed, &Postgres).expect("renders");
+
+    assert_eq!(reported.reported(), Some("SELECT 1 WHERE id = $1"));
+
+    for statement in run_time {
+        let prepared = prepare(&statement, &Postgres).expect("renders");
+
+        assert_eq!(prepared.reported(), None, "{}", prepared.sql());
+    }
+}

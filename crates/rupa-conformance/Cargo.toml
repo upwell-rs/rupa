@@ -19,6 +19,10 @@ migrations = [
     "dep:pollster",
     "dep:rupa-migrate",
 ]
+# The shared check of what a SQL driver reports through `tracing`
+# (`run_observed` and `run_observed_connection`, and `run_observed_migration`
+# with `migrations`).
+observed = ["rupa/tracing", "dep:tracing"]
 
 [dependencies]
 rupa = { path = "../rupa", features = ["sync", "dynamic", "decimal", "enumset"] }
@@ -29,3 +33,4 @@ enumset.workspace = true
 serde_json.workspace = true
 chrono.workspace = true
 pollster = { workspace = true, optional = true }
+tracing = { workspace = true, optional = true }

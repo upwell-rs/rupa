@@ -1,6 +1,9 @@
 //! Why a schema could not be read.
 
 use rupa_core::DialectId;
+use rupa_core::error::ErrorKind;
+use rupa_core::exec::ExecError;
+use rupa_core::observe::Failure;
 use rupa_sql::script::SplitError;
 
 /// Reading the schema of a database failed.
@@ -38,4 +41,13 @@ pub enum ReadError<E: std::error::Error + 'static> {
         /// Why not.
         source: SplitError,
     },
+}
+
+impl<E: ExecError> Failure for ReadError<E> {
+    fn failure_kind(&self) -> ErrorKind {
+        match self {
+            Self::Database(source) => source.kind(),
+            _ => ErrorKind::Other,
+        }
+    }
 }

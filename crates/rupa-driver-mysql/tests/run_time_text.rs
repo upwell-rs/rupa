@@ -11,7 +11,7 @@ use mysql::prelude::Queryable;
 use rupa::core::{Expect, RowCursor};
 use rupa::sync::Portal;
 use rupa::{Execute as _, FromRow, Query, raw};
-use rupa_driver_mysql::MySqlExecutor;
+use rupa_driver_mysql::{MySqlError, MySqlExecutor};
 
 const OPEN_STATEMENTS: &str = "SELECT COUNT(*) FROM performance_schema.prepared_statements_instances \
      WHERE OWNER_THREAD_ID = (SELECT THREAD_ID FROM performance_schema.threads \
@@ -109,6 +109,52 @@ fn a_streamed_run_time_statement_is_closed(exec: &mut MySqlExecutor) {
     assert_eq!(open_statements(exec), before);
 }
 
+/// MySQL fails to compute the first row, once the statement is prepared
+/// and its result described: the stream yields MySQL's error, and the
+/// statement is closed.
+fn a_run_time_stream_that_fails_on_its_first_row_is_closed(exec: &mut MySqlExecutor) {
+    let before = open_statements(exec);
+    let items: Vec<_> = raw()
+        .sql("SELECT (SELECT other.id FROM notes AS other WHERE other.id <> note.id) FROM ")
+        .ident("notes")
+        .sql_unchecked(" AS note")
+        .rows::<Vec<Count>>()
+        .streamed()
+        .execute(&*exec)
+        .collect();
+
+    assert!(
+        matches!(
+            &items[..],
+            [Err(MySqlError::Db(mysql::Error::MySqlError(e)))] if e.code == 1242
+        ),
+        "ER_SUBQUERY_NO_1_ROW: {items:?}"
+    );
+    assert_eq!(open_statements(exec), before);
+}
+
+/// The one result of a stream is the first: a procedure whose first result
+/// is empty yields nothing, not the rows of its second one.
+fn an_empty_first_result_ends_the_stream(exec: &mut MySqlExecutor) {
+    exec.script(
+        "DELIMITER //\n\
+         CREATE PROCEDURE two_results() \
+         BEGIN SELECT id FROM notes WHERE id > 9; SELECT id FROM notes; END//\n\
+         DELIMITER ;",
+    )
+    .expect("create the procedure");
+
+    let items = raw()
+        .sql("CALL two_results()")
+        .rows::<Vec<Count>>()
+        .streamed()
+        .execute(&*exec)
+        .count();
+
+    assert_eq!(items, 0);
+    assert_eq!(notes().execute(&*exec).expect("its own answer").len(), 3);
+}
+
 fn tens() -> Query<Vec<Count>> {
     raw()
         .sql("SELECT id * 10 FROM ")
@@ -117,7 +163,7 @@ fn tens() -> Query<Vec<Count>> {
         .rows::<Vec<Count>>()
 }
 
-fn next_count(cursor: &mut impl RowCursor<Error = rupa_driver_mysql::MySqlError>) -> Option<Count> {
+fn next_count(cursor: &mut impl RowCursor<Error = MySqlError>) -> Option<Count> {
     let row = cursor.next_row()?.expect("it reads");
 
     Some(Count::from_row(row).expect("a count"))
@@ -162,6 +208,8 @@ fn run_time_statements() {
     a_run_time_statement_that_succeeds_is_closed(&mut exec);
     a_run_time_statement_that_fails_is_closed(&mut exec);
     a_streamed_run_time_statement_is_closed(&mut exec);
+    a_run_time_stream_that_fails_on_its_first_row_is_closed(&mut exec);
     a_statement_run_beside_a_run_time_stream_leaves_nothing_open(&mut exec);
     a_static_statement_is_kept(&mut exec);
+    an_empty_first_result_ends_the_stream(&mut exec);
 }

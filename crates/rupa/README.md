@@ -51,4 +51,8 @@ paths macro output refers to.
 | `migrations` | explicit SQL/Rust migrations, applied on every enabled SQLite, PostgreSQL and MySQL driver, native or sqlx ([guide](../../docs/migrations.md)) |
 | `migration-commands` | `migrations` plus operator commands (`rupa::migrate::commands`): typed commands, human/JSON reports, exit statuses, redaction ([guide](../../docs/migrations.md#operator-commands)) |
 | `migration-cli` | `migration-commands` plus the embeddable clap command line (`rupa::migrate::commands::cli`) |
+| `tracing` | spans and events for statements, transactions, connections and migrations, with failures and slow statements as warnings; not part of `full` |
 | `full` | every driver, plus `dynamic` and `migrations` |
+
+What `tracing` reports isn't a stable interface yet: event targets, span names
+and field names may still change until 1.0.

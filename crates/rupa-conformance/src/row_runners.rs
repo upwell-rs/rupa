@@ -50,6 +50,12 @@ macro_rules! rows_cases {
             rows_load_in_a_transaction,
             rows_load_through_a_repository,
         );
+        run_each!(
+            $h,
+            [$($await)*],
+            [rows::beside::$mode],
+            rows_around_a_statement_beside_them,
+        );
     };
 }
 

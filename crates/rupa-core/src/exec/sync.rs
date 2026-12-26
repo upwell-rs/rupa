@@ -127,7 +127,7 @@ impl<E: Executor + ?Sized, R: QueryResult> Execute<E, Buffered<Immediate>> for Q
 ///     rupa_core::sync::run_connection(self, query)
 /// }
 /// ```
-pub fn run_connection<C: TxConnection, R: QueryResult>(
+pub fn run_connection<C: TxConnection + Sync, R: QueryResult>(
     conn: &C,
     query: Query<R>,
 ) -> Result<R, C::Error> {

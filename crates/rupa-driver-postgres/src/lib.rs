@@ -46,7 +46,8 @@
 //! holds the client's lock while it lives, and the executor's other
 //! statements fail with `TxError::Busy` on any thread, without waiting;
 //! statements that passed their busy check before the stream opened finish
-//! first.
+//! first. Opening the stream reads the first row or batch, so the error of a
+//! query that fails that early is the stream's first item.
 //!
 //! - **Batches inside a transaction** (`batches(n)`, `batched::<N>()` on a
 //!   `select`) come from a server-side cursor: `DECLARE` once, `FETCH n`
@@ -78,6 +79,7 @@ mod migrations;
 #[cfg(feature = "pool")]
 pub mod pool;
 mod portal;
+mod statement;
 
 #[cfg(feature = "dynamic")]
 pub use driver::PgDriver;

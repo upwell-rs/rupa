@@ -5,6 +5,7 @@ use postgres_types::ToSql;
 use rupa_core::asynchronous::TxConnection;
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
+use rupa_core::observe::Report;
 use rupa_core::query::Expect;
 use rupa_core::{SqlType, Value};
 use rupa_migrate::protocol::asynchronous::Io;
@@ -111,6 +112,6 @@ impl PgExecutor {
 
         self.migration.user_statement(&rendered.sql)?;
 
-        self.dispatch(statement, expect).await
+        self.dispatch(statement, expect, Report::WithoutText).await
     }
 }

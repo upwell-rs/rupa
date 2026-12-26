@@ -42,6 +42,9 @@ pub mod join;
 pub mod key;
 pub mod lock;
 pub mod model;
+#[doc(hidden)]
+#[cfg(any(feature = "sync", feature = "async"))]
+pub mod observe;
 pub mod order;
 pub mod page;
 pub mod pool;

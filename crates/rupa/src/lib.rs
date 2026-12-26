@@ -14,7 +14,11 @@
 //! | `postgres`, `postgres-sync`, `sqlite`, `sqlite-unbundled`, `mysql`, `memory`, `sqlx-*` | drivers |
 //! | `tls-rustls` | TLS for every enabled networked driver |
 //! | `migrations` | explicit SQL/Rust migration catalogs and native SQLite apply |
+//! | `tracing` | spans and events for statements, transactions, connections and migrations, with failures and slow statements as warnings; not part of `full` |
 //! | `full` | every driver, plus `dynamic` and `migrations` |
+//!
+//! What `tracing` reports isn't a stable interface yet: event targets, span
+//! names and field names may still change until 1.0.
 //!
 //! # Execution modes
 //!

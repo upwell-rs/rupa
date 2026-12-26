@@ -87,6 +87,7 @@ fn the_schema_describes_each_option_as_it_is_written() {
             ("acquire_timeout", duration.clone()),
             ("idle_timeout", duration.clone()),
             ("max_lifetime", duration.clone()),
+            ("slow_statement", duration.clone()),
         ]
     );
     assert_eq!(
@@ -128,8 +129,9 @@ fn the_schema_lists_every_option() {
 fn a_duration_written_as_the_schema_says_is_accepted() {
     let second = Some(Duration::from_secs(1));
 
-    let pool: PoolConfig =
-        loaded("[db]\nacquire_timeout = \"1s\"\nidle_timeout = \"1s\"\nmax_lifetime = \"off\"");
+    let pool: PoolConfig = loaded(
+        "[db]\nacquire_timeout = \"1s\"\nidle_timeout = \"1s\"\nmax_lifetime = \"off\"\nslow_statement = \"1s\"",
+    );
     let postgres: PostgresOptions = loaded("[db]\nconnect_timeout = \"1s\"");
     let sqlite: SqliteOptions = loaded("[db]\nbusy_timeout = \"1s\"");
 
@@ -139,6 +141,7 @@ fn a_duration_written_as_the_schema_says_is_accepted() {
             .acquire_timeout(second)
             .idle_timeout(second)
             .max_lifetime(None)
+            .slow_statement(second)
     );
     assert_eq!(postgres, PostgresOptions::default().connect_timeout(second));
     assert_eq!(sqlite, SqliteOptions::default().busy_timeout(second));

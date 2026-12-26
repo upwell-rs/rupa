@@ -1,3 +1,5 @@
+//! Migration sessions on a SQLite [`SqlxExecutor`].
+
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr;
 use std::time::Duration;
@@ -5,6 +7,7 @@ use std::time::Duration;
 use libsqlite3_sys::{SQLITE_DENY, SQLITE_OK, sqlite3_get_autocommit, sqlite3_set_authorizer};
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
+use rupa_core::observe::Report;
 use rupa_core::query::Expect;
 use rupa_migrate::StateError;
 use rupa_migrate::protocol::asynchronous::SqliteIo;
@@ -41,7 +44,9 @@ impl Engine<sqlx::Sqlite> for State {
     ) -> Result<Outcome, SqlxError> {
         sqlite::asynchronous::user_begin(executor).await?;
 
-        let result = executor.dispatch(statement, expect).await;
+        let result = executor
+            .dispatch(statement, expect, Report::WithoutText)
+            .await;
         let ended = sqlite::asynchronous::user_end(executor).await;
 
         result.and_then(|outcome| ended.map(|()| outcome))

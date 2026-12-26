@@ -3,6 +3,7 @@
 
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use futures_util::lock::{Mutex, MutexGuard};
 use rupa_core::Dialect;
@@ -10,6 +11,7 @@ use rupa_core::asynchronous::{Tx, TxConnection};
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
 use rupa_core::lock::LockState;
+use rupa_core::observe::{Report, Slow, SqlText, StatementInfo, Work, awaited};
 use rupa_core::query::Expect;
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxSlot};
 use rupa_sql::cursor::{CursorIds, OpenCursor};
@@ -39,6 +41,7 @@ pub struct SqlxExecutor<DB: Backend> {
     pub(crate) cursor_ids: CursorIds,
     pub(crate) open_cursor: OpenCursor,
     pub(super) broken: AtomicBool,
+    pub(crate) slow: Slow,
     #[cfg(feature = "migrations")]
     pub(crate) migration: DB::Migration,
 }
@@ -58,6 +61,7 @@ impl<DB: Backend> SqlxExecutor<DB> {
             cursor_ids: CursorIds::default(),
             open_cursor: OpenCursor::default(),
             broken: AtomicBool::new(false),
+            slow: Slow::default(),
             #[cfg(feature = "migrations")]
             migration: DB::Migration::default(),
         }
@@ -65,7 +69,19 @@ impl<DB: Backend> SqlxExecutor<DB> {
 
     /// Connects to `url` with sqlx's defaults.
     pub async fn connect(url: &str) -> Result<Self, SqlxError> {
-        Ok(Self::new(DB::Connection::connect(url).await?))
+        Work::Connection(DB::Dialect::default().id())
+            .awaited(async { Ok(Self::new(DB::Connection::connect(url).await?)) })
+            .await
+    }
+
+    /// Reports a statement that runs for `threshold` or longer as slow. It
+    /// has effect only with a feature that reports statements (`tracing`).
+    /// A pool sets it from
+    /// [`PoolConfig::slow_statement`](rupa_core::config::PoolConfig::slow_statement).
+    pub fn with_slow_statement(mut self, threshold: Duration) -> Self {
+        self.slow = Slow::from(Some(threshold));
+
+        self
     }
 
     /// The underlying connection. Statements sent through it directly bypass
@@ -102,13 +118,24 @@ impl<DB: Backend> SqlxExecutor<DB> {
     /// what cannot be split exactly fails with [`SqlxError::Script`] before
     /// anything is sent.
     pub async fn script(&self, sql: &str) -> Result<(), SqlxError> {
-        let mut conn = self.lock().await?;
+        let mut conn = self.admitted().await?;
 
-        self.clean_on(&mut conn).await?;
+        Work::script(self.dialect.id(), self.slow)
+            .awaited(self.send_script(&mut conn, sql))
+            .await
+    }
 
-        let result = DB::script(&mut conn, sql).await;
+    /// Runs a script as [`script`](Self::script) does, without reporting it.
+    #[cfg(feature = "pool")]
+    pub(crate) async fn run_script(&self, sql: &str) -> Result<(), SqlxError> {
+        let mut conn = self.admitted().await?;
 
-        result.map_err(|e| self.failed(e))
+        self.send_script(&mut conn, sql).await
+    }
+
+    /// Sends a script on the locked `conn`.
+    async fn send_script(&self, conn: &mut DB::Connection, sql: &str) -> Result<(), SqlxError> {
+        DB::script(conn, sql).await.map_err(|e| self.failed(e))
     }
 
     /// The busy gate statements and streams share. Not part of the stable
@@ -132,6 +159,16 @@ impl<DB: Backend> SqlxExecutor<DB> {
         let running = self.gate.statement()?;
 
         Ok(running.hold(self.conn.lock().await))
+    }
+
+    /// The [locked](Self::lock) connection, with what it owes sent: ready for
+    /// one statement or script, whose report starts only after this.
+    async fn admitted(&self) -> Result<Admitted<'_, MutexGuard<'_, Connection<DB>>>, SqlxError> {
+        let mut conn = self.lock().await?;
+
+        self.clean_on(&mut conn).await?;
+
+        Ok(conn)
     }
 
     /// Sends what the connection owes on the locked `conn`: a dropped
@@ -192,8 +229,8 @@ impl<DB: Backend> SqlxExecutor<DB> {
         self.locks.usable()?;
 
         while let Some(owed) = self.locks.take() {
-            match self.run_on(conn, &owed.statement(), Expect::Exists).await {
-                Ok(_) => owed.sent(),
+            match self.release(conn, &owed.statement()).await {
+                Ok(()) => owed.sent(),
                 Err(e) => {
                     owed.failed(&e);
 
@@ -205,18 +242,44 @@ impl<DB: Backend> SqlxExecutor<DB> {
         Ok(())
     }
 
+    /// Sends an owed lock release on the locked `conn`; its answer is
+    /// irrelevant.
+    async fn release(
+        &self,
+        conn: &mut Connection<DB>,
+        statement: &Statement,
+    ) -> Result<(), SqlxError> {
+        let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
+        let info = self.info(statement, SqlText::from(rendered.reported()));
+        let run = self.run_rendered(conn, &rendered, Expect::Exists);
+
+        awaited(info, self.slow, run).await.map(drop)
+    }
+
     pub(crate) async fn dispatch(
         &self,
         statement: &Statement,
         expect: Expect,
+        report: Report,
     ) -> Result<Outcome, SqlxError> {
-        let mut conn = self.lock().await?;
-
-        self.clean_on(&mut conn).await?;
+        let mut conn = self.admitted().await?;
+        let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
         let sending = self.locks.before(statement);
-        let result = lock_timed_out(statement, self.run_on(&mut conn, statement, expect).await);
+        let info = self.info(statement, SqlText::from(rendered.reported()));
+        let send = async {
+            lock_timed_out(
+                statement,
+                self.run_rendered(&mut conn, &rendered, expect).await,
+            )
+        };
+        let result = report.awaited(info, self.slow, send).await;
 
         sending.after(result)
+    }
+
+    /// What is reported about `statement`, sent as `sql`.
+    pub(crate) fn info<'a>(&self, statement: &Statement, sql: SqlText<'a>) -> StatementInfo<'a> {
+        StatementInfo::new(self.dialect.id(), statement, sql)
     }
 
     pub(crate) fn failed(&self, e: impl Into<SqlxError>) -> SqlxError {

@@ -8,6 +8,7 @@ use rupa_core::asynchronous::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::exec::{Awaited, Engine, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
+use rupa_core::observe::Report;
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::tx::{TxOptions, TxSlot};
 
@@ -41,7 +42,7 @@ impl<DB: Backend> Executor for SqlxExecutor<DB> {
         #[cfg(feature = "migrations")]
         migrations::Engine::outside_run(&self.migration)?;
 
-        self.dispatch(statement, expect).await
+        self.dispatch(statement, expect, Report::Observed).await
     }
 
     fn portal(&self) -> Option<&dyn DynPortal<Awaited>> {

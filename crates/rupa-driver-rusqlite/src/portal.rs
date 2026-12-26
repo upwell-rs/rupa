@@ -1,21 +1,24 @@
 //! Streamed results on [`SqliteExecutor`]: its sync `Portal`, and the
 //! cursor it reads with.
 
+use std::mem;
 use std::num::NonZeroUsize;
 use std::sync::MutexGuard;
 
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
+use rupa_core::observe::{Fetches, now};
 use rupa_core::query::Expect;
 use rupa_core::row::RowCursor;
-use rupa_core::sync::{Portal, begin_snapshot};
+use rupa_core::sync::{Portal, begin_snapshot, within_snapshot};
 use rupa_core::tx::Reading;
 use rupa_core::{RowError, SqlType, Value};
 use rusqlite::fallible_streaming_iterator::FallibleStreamingIterator;
 use rusqlite::{Connection, Rows};
 use self_cell::{MutBorrow, self_cell};
 
-use crate::statement::{Source, prepare, run};
+use crate::executor::info;
+use crate::statement::{Source, prepare, run_rendered};
 use crate::value::{Param, from_sql};
 use crate::{SqliteError, SqliteExecutor, SqliteTx};
 
@@ -51,12 +54,13 @@ self_cell!(
 );
 
 /// A streamed result on a [`SqliteExecutor`], stepped as the caller
-/// iterates: SQLite runs in process, so each row is computed when it is
-/// asked for, and batches are grouped on the client. It holds the
-/// connection's lock while it lives, and the executor's other statements
-/// fail with `TxError::Busy` on any thread, without waiting. Statements
-/// that passed their busy check before it opened finish first: it waits
-/// for them before it takes the lock.
+/// iterates: SQLite runs in process, so opening the cursor computes the
+/// first row, and each later one is computed when it is asked for. Batches
+/// are grouped on the client. It holds the connection's lock while it
+/// lives, and the executor's other statements fail with `TxError::Busy` on
+/// any thread, without waiting. Statements that passed their busy check
+/// before it opened finish first: it waits for them before it takes the
+/// lock.
 ///
 /// Dropped early, it resets the statement, which ends its read at once;
 /// nothing is owed.
@@ -74,20 +78,29 @@ self_cell!(
 pub struct SqliteCursor<'c> {
     exec: &'c SqliteExecutor,
     held: Held<'c>,
+    fetches: Fetches,
+    /// Whether the statement stands on its first row, not lent yet.
+    unread: bool,
     _reading: Reading<'c>,
-    _snapshot: Option<SqliteTx<'c>>,
+    snapshot: Option<SqliteTx<'c>>,
 }
 
 impl RowCursor for SqliteCursor<'_> {
     type Error = SqliteError;
 
     fn next_row(&mut self) -> Option<Result<&dyn rupa_core::Row, SqliteError>> {
-        let advanced = self.held.with_dependent_mut(|_, running| {
-            running.rows.with_dependent_mut(|_, rows| rows.advance())
-        });
+        if !mem::take(&mut self.unread) {
+            let advanced = self.held.with_dependent_mut(|_, running| {
+                running.rows.with_dependent_mut(|_, rows| rows.advance())
+            });
 
-        if let Err(e) = advanced {
-            return Some(Err(e.into()));
+            if let Err(e) = advanced {
+                let error = SqliteError::from(e);
+
+                within_snapshot(self.snapshot.as_ref(), || self.fetches.failed(&error));
+
+                return Some(Err(error));
+            }
         }
 
         self.held
@@ -104,13 +117,13 @@ impl RowCursor for SqliteCursor<'_> {
             .map_err(SqliteError::from)
             .and_then(|rendered| {
                 self.held.with_dependent(|_, running| {
-                    run(
-                        running.conn,
-                        &rendered.sql,
-                        rendered.keep,
-                        rendered.params.iter().map(Param),
-                        expect,
-                    )
+                    let info = info(statement, rendered.reported());
+
+                    within_snapshot(self.snapshot.as_ref(), || {
+                        now(info, self.exec.slow, || {
+                            run_rendered(running.conn, &rendered, expect)
+                        })
+                    })
                 })
             });
 
@@ -150,7 +163,9 @@ impl rupa_core::Row for Held<'_> {
 }
 
 /// Every result steps lazily; the batch size is not needed. See
-/// [`SqliteCursor`].
+/// [`SqliteCursor`]. Binding the parameters runs nothing, so opening steps
+/// to the first row: the time and error of a sort or an aggregate are the
+/// statement's.
 impl Portal for SqliteExecutor {
     type Cursor<'c> = SqliteCursor<'c>;
 
@@ -172,22 +187,33 @@ impl Portal for SqliteExecutor {
         self.clean_on(&conn)?;
 
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
-        let held = Held::try_new(conn, |conn| {
-            let prepared = prepare(conn, &rendered.sql, rendered.keep)?;
-            let rows = Stepping::try_new(MutBorrow::new(prepared), |prepared| {
-                let params = rusqlite::params_from_iter(rendered.params.iter().map(Param));
+        let info = info(&statement, rendered.reported());
+        let held = now(info, self.slow, || {
+            let held = Held::try_new(conn, |conn| {
+                let prepared = prepare(conn, &rendered.sql, rendered.keep)?;
+                let rows = Stepping::try_new(MutBorrow::new(prepared), |prepared| {
+                    let params = rusqlite::params_from_iter(rendered.params.iter().map(Param));
 
-                prepared.borrow_mut().query(params)
+                    let mut rows = prepared.borrow_mut().query(params)?;
+
+                    rows.advance()?;
+
+                    Ok::<_, rusqlite::Error>(rows)
+                })?;
+
+                Ok::<_, rusqlite::Error>(Running { conn, rows })
             })?;
 
-            Ok::<_, rusqlite::Error>(Running { conn, rows })
+            Ok::<_, SqliteError>(held)
         })?;
 
         Ok(SqliteCursor {
             exec: self,
             held,
+            fetches: Fetches::of(info, &rendered.sql),
+            unread: true,
             _reading: reading,
-            _snapshot: None,
+            snapshot: None,
         })
     }
 
@@ -198,11 +224,8 @@ impl Portal for SqliteExecutor {
         batch: Option<NonZeroUsize>,
     ) -> Result<SqliteCursor<'c>, SqliteError> {
         let snapshot = begin_snapshot(self)?;
-        let cursor = self.cursor(statement, expect, batch)?;
+        let cursor = within_snapshot(snapshot.as_ref(), || self.cursor(statement, expect, batch))?;
 
-        Ok(SqliteCursor {
-            _snapshot: snapshot,
-            ..cursor
-        })
+        Ok(SqliteCursor { snapshot, ..cursor })
     }
 }
