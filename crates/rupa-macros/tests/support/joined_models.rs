@@ -321,9 +321,17 @@ pub fn stored() -> (MemoryDb, OrderEdit) {
         .execute(&db)
         .expect("inserts");
 
-    let stored = select::<OrderEdit>().one().execute(&db);
+    let stored = load(&db);
 
-    (db, stored.expect("the one order"))
+    (db, stored)
+}
+
+/// The one stored order, with the rows it joins.
+pub fn load(db: &MemoryDb) -> OrderEdit {
+    select::<OrderEdit>()
+        .one()
+        .execute(db)
+        .expect("the one order")
 }
 
 /// The one stored order.

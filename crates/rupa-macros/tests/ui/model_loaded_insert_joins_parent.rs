@@ -1,3 +1,5 @@
+//! A list that inserts rows which insert what they join through the column the list fills.
+
 use rupa::prelude::*;
 
 #[derive(Entity)]

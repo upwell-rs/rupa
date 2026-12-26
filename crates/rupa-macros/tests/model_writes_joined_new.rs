@@ -6,7 +6,7 @@ mod joined_models;
 
 use joined_models::{
     Above, AnyOrder, Category, CategoryEdit, City, CityEdit, Customer, CustomerEdit, Order,
-    OrderEdit, customer, database, names, order, refused, row, stored,
+    OrderEdit, customer, database, load, names, order, refused, row, stored,
 };
 use rupa::core::error::WriteError;
 use rupa::prelude::*;
@@ -88,10 +88,7 @@ fn new_rows_replace_stored_ones_which_stay_with_their_own_joins() {
     update::<Order>().one(&order).execute(&db).expect("saves");
 
     let cities = select::<City>().count().execute(&db).expect("counts");
-    let read = select::<OrderEdit>()
-        .one()
-        .execute(&db)
-        .expect("the one order");
+    let read = load(&db);
 
     assert_eq!(names(&db), ["Ada", "Eve", "Grace"]);
     assert_eq!(cities, 2);
@@ -106,10 +103,7 @@ fn a_stored_joined_row_gets_a_new_row_of_its_own() {
 
     update::<Order>().one(&order).execute(&db).expect("saves");
 
-    let read = select::<OrderEdit>()
-        .one()
-        .execute(&db)
-        .expect("the one order");
+    let read = load(&db);
 
     assert_eq!(read.customer.id, Some(1));
     assert_eq!(read.customer.city.expect("a city").id, Some(2));
