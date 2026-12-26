@@ -1,0 +1,11 @@
+error: a joined row is written through a declared relation, whose columns refer to it: join it with `via = Entity::relation` instead of `on = <condition>`, or drop the option
+  --> tests/ui/model_join_write_on_condition.rs:26:81
+   |
+26 | pub struct After { note: String, #[inner_join(on = customer::id == customer_id, insert)] customer: CustomerEdit }
+   |                                                                                 ^^^^^^
+
+error: a joined row is written through a declared relation, whose columns refer to it: join it with `via = Entity::relation` instead of `on = <condition>`, or drop the option
+  --> tests/ui/model_join_write_on_condition.rs:30:47
+   |
+30 | pub struct Before { note: String, #[left_join(update, on = reviewer::id == reviewer_id)] reviewer: Option<CustomerEdit> }
+   |                                               ^^^^^^

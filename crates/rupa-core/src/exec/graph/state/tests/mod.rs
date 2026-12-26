@@ -6,6 +6,8 @@ mod deletes;
 pub(in crate::exec::graph) mod fixtures;
 mod identities;
 mod inserts;
+mod joined;
+mod joined_new;
 mod nested;
 mod returns;
 mod runs;
@@ -21,6 +23,7 @@ use crate::row::ValueRows;
 use crate::value::SqlType;
 
 use fixtures::{
-    Events, Line, Lines, Order, Orders, RETURNING, Tokens, both, column, equal, insert, last_id,
-    lines, order, read, refused, row, rows, run, text, update, update_order, value,
+    Events, Line, Lines, Order, Orders, RETURNING, Tokens, both, column, equal, insert, key,
+    last_id, lines, order, read, refused, row, rows, run, text, update, update_order,
+    update_order_to, value, wrote,
 };

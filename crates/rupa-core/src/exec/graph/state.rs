@@ -167,6 +167,15 @@ impl Graph {
             .push(Step::from(Op::Linked(Linked { table, pairs })));
     }
 
+    /// Adds a row of `E` to update that has no key yet, so it is not stored:
+    /// [`WriteError::NoKey`], before anything is sent, or where a condition
+    /// of the graph lets it come to that.
+    pub(crate) fn refuse_unstored<E: Relation>(&mut self) {
+        let error = WriteError::NoKey { table: E::TABLE };
+
+        self.steps.push(Step::from(Op::Refused(error)));
+    }
+
     /// The value of `column` of the row `node`, for a row added after it.
     /// One the row is not written with is read back once it is stored, as is
     /// a zero or `NULL` that a new row is given in an identity column: the
@@ -182,7 +191,7 @@ impl Graph {
         }
     }
 
-    fn push(&mut self, row: Row) -> NodeId {
+    pub(super) fn push(&mut self, row: Row) -> NodeId {
         self.steps.push(Step::from(Op::Row(row)));
 
         NodeId(self.steps.len() - 1)
@@ -207,7 +216,8 @@ impl Graph {
             .iter()
             .try_for_each(|step| match &step.op {
                 Op::Row(row) => Ok(row.ensure_readable(target.back)?),
-                Op::Batch(_) | Op::Delete(_) | Op::Linked(_) => Ok(()),
+                Op::Refused(error) if step.when.is_none() => Err(error.clone().into()),
+                Op::Batch(_) | Op::Delete(_) | Op::Linked(_) | Op::Refused(_) => Ok(()),
             })
     }
 

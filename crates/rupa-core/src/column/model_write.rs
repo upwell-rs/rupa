@@ -41,6 +41,57 @@ const fn column_of<'c>(columns: &'c [ColumnMeta], field: &str) -> Option<&'c Col
     None
 }
 
+/// Whether `field` is one of the entity fields `fields`.
+pub const fn holds_field(fields: &[&str], field: &str) -> bool {
+    let mut i = 0;
+
+    while i < fields.len() {
+        if str_eq(fields[i], field) {
+            return true;
+        }
+
+        i += 1;
+    }
+
+    false
+}
+
+/// Whether the key of a row that one of `links` joins supplies the column of
+/// the entity field `field`. Each link pairs the joined row's columns with
+/// those of `columns` that refer to them.
+pub const fn is_supplied(links: &[&[(&str, &str)]], columns: &[ColumnMeta], field: &str) -> bool {
+    let Some(column) = column_of(columns, field) else {
+        return false;
+    };
+    let mut i = 0;
+
+    while i < links.len() {
+        if refers_with(links[i], column.name) {
+            return true;
+        }
+
+        i += 1;
+    }
+
+    false
+}
+
+/// Whether `column` is one of the referring columns of `link`, the second of
+/// each pair.
+pub(crate) const fn refers_with(link: &[(&str, &str)], column: &str) -> bool {
+    let mut i = 0;
+
+    while i < link.len() {
+        if str_eq(link[i].1, column) {
+            return true;
+        }
+
+        i += 1;
+    }
+
+    false
+}
+
 /// Whether the database generates the column of the entity field `field`. One
 /// that `columns` lacks counts as generated: the derived code names its
 /// handle, which is the error to report.

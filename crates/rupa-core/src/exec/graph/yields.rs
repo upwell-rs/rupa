@@ -40,7 +40,7 @@ impl Graph {
         let changes = |step: &Step| match &step.op {
             Op::Row(row) => row.updates(E::TABLE),
             Op::Delete(delete) => delete.deletes(E::TABLE),
-            Op::Batch(_) | Op::Linked(_) => false,
+            Op::Batch(_) | Op::Linked(_) | Op::Refused(_) => false,
         };
 
         assert!(

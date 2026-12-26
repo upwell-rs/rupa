@@ -90,6 +90,12 @@ pub trait Part: FromRow + 'static {
     /// How many columns it reads.
     const WIDTH: usize;
 
+    /// The columns by which the part's row refers to each row that writing it
+    /// can add through a join, the joined row's first in each pair: a list
+    /// that inserts or updates such parts can't fill one of them.
+    #[doc(hidden)]
+    const JOINED_LINKS: &'static [&'static [(&'static str, &'static str)]] = &[];
+
     /// How many columns tell that a left-joined part is there: see
     /// [`presence`](Self::presence).
     const PRESENCE: usize;

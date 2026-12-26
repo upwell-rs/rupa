@@ -1,0 +1,17 @@
+error[E0080]: evaluation panicked: `customer_id` refers to the row of `customer`, whose `insert` supplies it, so an insert has two values for it: drop one of them
+  --> tests/ui/model_join_insert_fk_twice.rs:29:5
+   |
+29 |     customer_id: i64,
+   |     ^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: `reviewer_id` refers to the row of `reviewer`, whose `insert` supplies it, so an insert has two values for it: drop one of them
+  --> tests/ui/model_join_insert_fk_twice.rs:36:41
+   |
+36 | #[model(entity = Order, insert(parent = reviewer_id))]
+   |                                         ^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: `buyer` and `payer` are joined by the same column, so an insert has two values for it: drop `insert` from one of them
+  --> tests/ui/model_join_insert_fk_twice.rs:52:41
+   |
+52 |     #[inner_join(via = Order::customer, insert)]
+   |                                         ^^^^^^ evaluation of `_` failed here

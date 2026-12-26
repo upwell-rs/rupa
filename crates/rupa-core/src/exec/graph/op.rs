@@ -93,6 +93,8 @@ pub(super) enum Op {
     Delete(Box<Delete>),
     /// Checks a joined row, without a statement.
     Linked(Linked),
+    /// Fails: a row that can't be written, if it comes to that.
+    Refused(WriteError),
 }
 
 impl Op {
@@ -111,6 +113,7 @@ impl Op {
 
                 None
             }
+            Op::Refused(error) => return Err(error.clone()),
         })
     }
 
@@ -138,7 +141,7 @@ impl Op {
     /// but for the one reading its row back.
     pub(super) fn is_done(&self) -> bool {
         match self {
-            Op::Row(_) | Op::Linked(_) => true,
+            Op::Row(_) | Op::Linked(_) | Op::Refused(_) => true,
             Op::Batch(batch) => batch.is_done(),
             Op::Delete(delete) => delete.is_done(),
         }

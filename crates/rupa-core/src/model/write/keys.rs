@@ -9,6 +9,7 @@ use crate::model::LoadField;
 use crate::value::Value;
 
 use super::KeyedModel;
+use super::links::Joined;
 
 /// The columns of a relation, paired: the parent's first.
 pub(super) type Pairs = [(&'static str, &'static str)];
@@ -50,6 +51,28 @@ impl Listed {
         })
     }
 
+    /// The rows of `E` with `keys`, whichever row refers to them.
+    pub(super) fn unlinked<E: Relation>(keys: Vec<Vec<Value>>) -> Self {
+        Self {
+            id_columns: E::ID_COLUMNS,
+            linked: Vec::new(),
+            keys,
+        }
+    }
+
+    /// The one row of `E` that the parent refers to by `link`, which gives
+    /// its whole key.
+    pub(super) fn referred<E: Relation>(link: &Joined) -> Self {
+        Self {
+            id_columns: E::ID_COLUMNS,
+            linked: link
+                .iter()
+                .map(|&(joined, column)| (column, joined))
+                .collect(),
+            keys: vec![Vec::new()],
+        }
+    }
+
     /// Whether equal values in the key columns that are not linked mean the
     /// same row here and in `other`: the parent supplies the same columns of
     /// both keys with the same values.
@@ -79,7 +102,7 @@ where
 {
     match D::TABLE == E::TABLE {
         true => Listed::new(&field.link(), children),
-        false => Listed::new(&[], &[] as &[C]),
+        false => Ok(Listed::unlinked::<E>(Vec::new())),
     }
 }
 

@@ -101,14 +101,18 @@ impl NestedInsert<Orders> for Order {
     }
 }
 
+impl KeyedModel<Orders> for Order {
+    fn write_key<'k>(&'k self, key: &mut KeyWriter<'k>) -> Result<(), KeyError> {
+        key.scalar(self.id.as_ref().ok_or(KeyError::Missing)?);
+
+        Ok(())
+    }
+}
+
 impl NestedUpdate<Orders> for Order {
     fn update_in(&self, graph: &mut Graph, links: &[Link]) -> Result<NodeId, ResultError> {
         graph.update::<Orders>(
-            |key| {
-                key.scalar(self.id.as_ref().ok_or(KeyError::Missing)?);
-
-                Ok(())
-            },
+            |key| self.write_key(key),
             [("note", ValueRef::Text(self.note))],
             links,
         )
@@ -199,6 +203,16 @@ pub(super) fn read(table: TableRef, columns: &[&'static str], filter: ExprNode) 
     })
 }
 
+/// The answer to a statement that wrote `rows` rows.
+pub(super) fn wrote(rows: u64) -> Outcome {
+    Outcome::Affected(rows)
+}
+
+/// The answer that reads back the one key `id`.
+pub(super) fn key(id: i64) -> Outcome {
+    row(vec![Value::I64(id)])
+}
+
 pub(super) fn rows(rows: Vec<Vec<Value>>) -> Outcome {
     Outcome::Rows(Box::new(ValueRows::new(rows)))
 }
@@ -237,6 +251,17 @@ pub(super) fn refused(graph: &mut Graph, outcomes: Vec<Outcome>) -> WriteError {
 }
 
 pub(super) fn update_order(graph: &mut Graph, set: &[&'static str], links: &[Link]) -> NodeId {
+    let set = set.iter().map(|column| (*column, ValueRef::Text("gift")));
+
+    update_order_to(graph, set, links)
+}
+
+/// [`update_order`] with a value for each column it sets.
+pub(super) fn update_order_to<'v>(
+    graph: &mut Graph,
+    set: impl IntoIterator<Item = (&'static str, ValueRef<'v>)>,
+    links: &[Link],
+) -> NodeId {
     graph
         .update::<Orders>(
             |key| {
@@ -244,7 +269,7 @@ pub(super) fn update_order(graph: &mut Graph, set: &[&'static str], links: &[Lin
 
                 Ok(())
             },
-            set.iter().map(|column| (*column, ValueRef::Text("gift"))),
+            set,
             links,
         )
         .expect("a key")

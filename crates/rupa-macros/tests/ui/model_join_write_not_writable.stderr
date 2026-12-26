@@ -1,0 +1,167 @@
+error[E0277]: `ReadCustomer` can't be inserted into `Customer`
+  --> tests/ui/model_join_write_not_writable.rs:40:15
+   |
+40 |     customer: ReadCustomer,
+   |               ^^^^^^^^^^^^ not a model that inserts `Customer` rows
+   |
+help: the trait `rupa::__macro_support::NestedInsert<Customer>` is not implemented for `ReadCustomer`
+  --> tests/ui/model_join_write_not_writable.rs:27:1
+   |
+27 | pub struct ReadCustomer { #[id] id: i64, name: String }
+   | ^^^^^^^^^^^^^^^^^^^^^^^
+   = note: add `insert` to the model's options: `#[model(entity = Customer, insert)]`, or `insert(parent = column)` where the parent supplies a column
+   = note: a `#[loaded]` or joined field with write options holds a `#[derive(Model)]` of the rows, not an entity
+help: the following other types implement trait `rupa::__macro_support::NestedInsert<E>`
+  --> tests/ui/model_join_write_not_writable.rs:34:10
+   |
+34 | #[derive(Model)]
+   |          ^^^^^ `NoInsert`
+...
+55 | #[derive(Model)]
+   |          ^^^^^ `NoCapability`
+   = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `ReadCustomer` can't be inserted into `Customer`
+  --> tests/ui/model_join_write_not_writable.rs:39:41
+   |
+39 |     #[inner_join(via = Order::customer, insert)]
+   |                                         ^^^^^^ not a model that inserts `Customer` rows
+   |
+help: the trait `rupa::__macro_support::NestedInsert<Customer>` is not implemented for `ReadCustomer`
+  --> tests/ui/model_join_write_not_writable.rs:27:1
+   |
+27 | pub struct ReadCustomer { #[id] id: i64, name: String }
+   | ^^^^^^^^^^^^^^^^^^^^^^^
+   = note: add `insert` to the model's options: `#[model(entity = Customer, insert)]`, or `insert(parent = column)` where the parent supplies a column
+   = note: a `#[loaded]` or joined field with write options holds a `#[derive(Model)]` of the rows, not an entity
+help: the following other types implement trait `rupa::__macro_support::NestedInsert<E>`
+  --> tests/ui/model_join_write_not_writable.rs:34:10
+   |
+34 | #[derive(Model)]
+   |          ^^^^^ `NoInsert`
+...
+55 | #[derive(Model)]
+   |          ^^^^^ `NoCapability`
+note: required by a bound in `insert_joined`
+  --> $WORKSPACE/crates/rupa-core/src/model/write/joined.rs
+   |
+   | pub fn insert_joined<E, B, J>(
+...
+   |     J: NestedInsert<E>,
+   |        ^^^^^^^^^^^^^^^ required by this bound in `insert_joined`
+   = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `ReadCustomer` can't update `Customer`
+  --> tests/ui/model_join_write_not_writable.rs:50:41
+   |
+50 |     #[inner_join(via = Order::customer, update)]
+   |                                         ^^^^^^ not a model that updates `Customer` rows
+   |
+help: the trait `rupa::__macro_support::NestedUpdate<Customer>` is not implemented for `ReadCustomer`
+  --> tests/ui/model_join_write_not_writable.rs:27:1
+   |
+27 | pub struct ReadCustomer { #[id] id: i64, name: String }
+   | ^^^^^^^^^^^^^^^^^^^^^^^
+   = note: add `update` to the model's options and mark its key: `#[model(entity = Customer, update)]` and `#[id]`
+   = note: a `#[loaded]` or joined field with write options holds a `#[derive(Model)]` of the rows, not an entity
+help: the following other types implement trait `rupa::__macro_support::NestedUpdate<E>`
+  --> tests/ui/model_join_write_not_writable.rs:29:10
+   |
+29 | #[derive(Model)]
+   |          ^^^^^ `CarrierEdit` implements `rupa::__macro_support::NestedUpdate<Carrier>`
+...
+44 | #[derive(Model)]
+   |          ^^^^^ `NoUpdate` implements `rupa::__macro_support::NestedUpdate<Order>`
+note: required by a bound in `update_joined`
+  --> $WORKSPACE/crates/rupa-core/src/model/write/joined.rs
+   |
+   | pub fn update_joined<E, J>(
+...
+   |     J: NestedUpdate<E> + KeyedModel<E>,
+   |        ^^^^^^^^^^^^^^^ required by this bound in `update_joined`
+   = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `CarrierEdit` can't be inserted into `Carrier`
+  --> tests/ui/model_join_write_not_writable.rs:61:14
+   |
+61 |     carrier: CarrierEdit,
+   |              ^^^^^^^^^^^ not a model that inserts `Carrier` rows
+   |
+help: the trait `rupa::__macro_support::NestedInsert<Carrier>` is not implemented for `CarrierEdit`
+  --> tests/ui/model_join_write_not_writable.rs:31:1
+   |
+31 | pub struct CarrierEdit { #[id] id: Option<i64>, name: String }
+   | ^^^^^^^^^^^^^^^^^^^^^^
+   = note: add `insert` to the model's options: `#[model(entity = Carrier, insert)]`, or `insert(parent = column)` where the parent supplies a column
+   = note: a `#[loaded]` or joined field with write options holds a `#[derive(Model)]` of the rows, not an entity
+help: the following other types implement trait `rupa::__macro_support::NestedInsert<E>`
+  --> tests/ui/model_join_write_not_writable.rs:34:10
+   |
+34 | #[derive(Model)]
+   |          ^^^^^ `NoInsert`
+...
+55 | #[derive(Model)]
+   |          ^^^^^ `NoCapability`
+   = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Carrier` cannot be inserted into
+  --> tests/ui/model_join_write_not_writable.rs:60:40
+   |
+55 | #[derive(Model)]
+   |          ----- in this derive macro expansion
+...
+60 |     #[inner_join(via = Order::carrier, insert)]
+   |                                        ^^^^^^ `Carrier` has no `insert` capability
+   |
+help: the trait `CanInsert` is not implemented for `Carrier`
+  --> tests/ui/model_join_write_not_writable.rs:11:1
+   |
+11 | pub struct Carrier { #[id(generated)] id: i64, name: String }
+   | ^^^^^^^^^^^^^^^^^^
+   = note: add `insert` to the entity's options: `#[entity(table = "..", insert)]`
+help: the following other types implement trait `CanInsert`
+  --> tests/ui/model_join_write_not_writable.rs:5:31
+   |
+ 5 | #[entity(table = "customers", insert, update)]
+   |                               ^^^^^^ `Customer`
+...
+14 | #[entity(table = "orders", insert, update)]
+   |                            ^^^^^^ `Order`
+note: required by a bound in `insert_joined`
+  --> $WORKSPACE/crates/rupa-core/src/model/write/joined.rs
+   |
+   | pub fn insert_joined<E, B, J>(
+...
+   |     E: Relation + CanInsert,
+   |                   ^^^^^^^^^ required by this bound in `insert_joined`
+   = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `CarrierEdit` can't be inserted into `Carrier`
+  --> tests/ui/model_join_write_not_writable.rs:60:40
+   |
+60 |     #[inner_join(via = Order::carrier, insert)]
+   |                                        ^^^^^^ not a model that inserts `Carrier` rows
+   |
+help: the trait `rupa::__macro_support::NestedInsert<Carrier>` is not implemented for `CarrierEdit`
+  --> tests/ui/model_join_write_not_writable.rs:31:1
+   |
+31 | pub struct CarrierEdit { #[id] id: Option<i64>, name: String }
+   | ^^^^^^^^^^^^^^^^^^^^^^
+   = note: add `insert` to the model's options: `#[model(entity = Carrier, insert)]`, or `insert(parent = column)` where the parent supplies a column
+   = note: a `#[loaded]` or joined field with write options holds a `#[derive(Model)]` of the rows, not an entity
+help: the following other types implement trait `rupa::__macro_support::NestedInsert<E>`
+  --> tests/ui/model_join_write_not_writable.rs:34:10
+   |
+34 | #[derive(Model)]
+   |          ^^^^^ `NoInsert`
+...
+55 | #[derive(Model)]
+   |          ^^^^^ `NoCapability`
+note: required by a bound in `insert_joined`
+  --> $WORKSPACE/crates/rupa-core/src/model/write/joined.rs
+   |
+   | pub fn insert_joined<E, B, J>(
+...
+   |     J: NestedInsert<E>,
+   |        ^^^^^^^^^^^^^^^ required by this bound in `insert_joined`
+   = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)

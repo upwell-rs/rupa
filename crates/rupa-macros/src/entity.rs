@@ -450,7 +450,7 @@ fn relation(
             name: &name,
             through: &f.name,
             target,
-            columns: quote!(&[#column]),
+            columns: vec![column],
             check: quote_spanned! {span=>
                 fn check<F: #ms::RefersTo<<#target as #ms::Referenced>::Id>>() {}
                 let _ = check::<#ty>;
@@ -483,7 +483,7 @@ pub(crate) struct Relation<'a> {
     pub(crate) name: &'a Ident,
     pub(crate) through: &'a str,
     pub(crate) target: &'a syn::Path,
-    pub(crate) columns: TokenStream,
+    pub(crate) columns: Vec<&'a LitStr>,
     pub(crate) check: TokenStream,
     pub(crate) forward: TokenStream,
     pub(crate) reverse: TokenStream,
@@ -510,6 +510,9 @@ pub(crate) fn relation_items(
     let marker = format_ident!("__RupaRel{}_{}", ident, name);
     let doc = format!("The relation through `{through}`, for `join::<..>().inner_via(..)`.");
     let span = target.span();
+    let count = columns.len();
+    let columns = quote!(&[#(#columns),*]);
+    let ids = quote!(<#target as #ms::Relation>::ID_COLUMNS);
 
     quote_spanned! {span=>
         #[doc(hidden)]
@@ -525,17 +528,23 @@ pub(crate) fn relation_items(
                 <#ident as #ms::Relation>::TABLE,
                 #columns,
                 <#target as #ms::Relation>::TABLE,
-                <#target as #ms::Relation>::ID_COLUMNS,
+                #ids,
             );
         }
 
         impl #ms::JoinTo<#target, #ms::Fwd, #marker> for #ident {
+            const LINK: &'static [(&'static str, &'static str)] =
+                &#ms::relation_link::<#count>(#columns, #ids);
+
             fn on(new: #ms::SourceId, earlier: #ms::SourceId) -> #ms::ExprNode {
                 #forward
             }
         }
 
         impl #ms::JoinTo<#ident, #ms::Rev, #marker> for #target {
+            const LINK: &'static [(&'static str, &'static str)] =
+                &#ms::relation_link::<#count>(#ids, #columns);
+
             fn on(new: #ms::SourceId, earlier: #ms::SourceId) -> #ms::ExprNode {
                 #reverse
             }

@@ -236,6 +236,21 @@ where
         case_write_insert_alone_adds_missing_rows,
         case_write_failure_leaves_nothing,
         case_write_inside_a_transaction,
+        case_write_joined_insert,
+        case_write_joined_insert_of_several,
+        case_write_joined_update,
+        case_write_joined_row_not_referred_to,
+        case_write_joined_row_moved_to,
+        case_write_joined_composite_key,
+        case_write_joined_insert_undone,
+        case_write_joined_new_row_on_update,
+        case_write_joined_new_row_needs_the_updated_one,
+        case_write_joined_new_row_of_a_listed_row,
+        case_write_joined_new_row_only_updated,
+        case_write_joined_new_row_of_the_same_table,
+        case_write_joined_new_row_beside_a_list,
+        case_write_joins_its_own_table,
+        case_write_joined_beside_a_list,
     );
 }
 

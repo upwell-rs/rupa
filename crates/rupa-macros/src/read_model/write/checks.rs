@@ -5,11 +5,213 @@ use quote::{quote, quote_spanned};
 use syn::Ident;
 use syn::spanned::Spanned;
 
-use crate::capability::{id_check, ids_message, required_check};
-use crate::model::field_name;
+use crate::capability::{id_check, ids_message};
 use crate::read_model::parse::{FieldKind, ModelField, ReadModel, WriteOption};
 
 use super::field::{BaseField, may_be_base};
+
+/// Const checks of a model. An item can't name a type parameter, so a check
+/// that does is made inside the method that writes the model, where the
+/// parameter is known. `cargo build` reports one that fails, and `cargo check`
+/// does not.
+///
+/// A model of any customer, which its insert and its update both add:
+///
+/// ```
+/// # use rupa::core::model::Part;
+/// # use rupa::prelude::*;
+/// # use rupa_driver_memory::MemoryDb;
+/// # #[derive(Entity)]
+/// # #[entity(table = "customers", insert)]
+/// # struct Customer { #[id(generated)] id: i64, region: String }
+/// # #[derive(Entity)]
+/// # #[entity(table = "orders", insert)]
+/// # struct Order { #[id(generated)] id: i64, #[column(references = Customer)] customer_id: i64 }
+/// #[derive(Model)]
+/// #[model(entity = Customer, insert, update)]
+/// struct Whole { #[id] id: Option<i64>, region: String }
+///
+/// #[derive(Model)]
+/// #[model(entity = Customer, insert(parent = region))]
+/// struct Regional { #[id] id: Option<i64> }
+///
+/// #[derive(Model)]
+/// #[model(entity = Order, insert, update)]
+/// struct AnyOrder<C: Part<Base = Customer>> {
+///     #[id] id: Option<i64>,
+///     #[inner_join(via = Order::customer, insert)] customer: C,
+/// }
+///
+/// let mut db = MemoryDb::new();
+/// db.register::<Customer>();
+/// db.register::<Order>();
+/// let new = || Whole { id: None, region: "north".into() };
+/// let mut order = AnyOrder { id: None, customer: new() };
+/// order.id = Some(insert::<Order>().value(&order).execute(&db).expect("inserts"));
+/// order.customer = new();
+/// update::<Order>().one(&order).execute(&db).expect("updates");
+/// ```
+///
+/// The same model of a customer that needs a parent fails to build, for the
+/// insert:
+///
+/// ```compile_fail,E0080
+/// # use rupa::core::model::Part;
+/// # use rupa::prelude::*;
+/// # use rupa_driver_memory::MemoryDb;
+/// # #[derive(Entity)]
+/// # #[entity(table = "customers", insert)]
+/// # struct Customer { #[id(generated)] id: i64, region: String }
+/// # #[derive(Entity)]
+/// # #[entity(table = "orders", insert)]
+/// # struct Order { #[id(generated)] id: i64, #[column(references = Customer)] customer_id: i64 }
+/// #[derive(Model)]
+/// #[model(entity = Customer, insert, update)]
+/// struct Whole { #[id] id: Option<i64>, region: String }
+///
+/// #[derive(Model)]
+/// #[model(entity = Customer, insert(parent = region))]
+/// struct Regional { #[id] id: Option<i64> }
+///
+/// #[derive(Model)]
+/// #[model(entity = Order, insert, update)]
+/// struct AnyOrder<C: Part<Base = Customer>> {
+///     #[id] id: Option<i64>,
+///     #[inner_join(via = Order::customer, insert)] customer: C,
+/// }
+///
+/// let order = AnyOrder { id: None, customer: Regional { id: None } };
+/// let _ = insert::<Order>().value(&order).execute(&MemoryDb::new());
+/// ```
+///
+/// and for the update:
+///
+/// ```compile_fail,E0080
+/// # use rupa::core::model::Part;
+/// # use rupa::prelude::*;
+/// # use rupa_driver_memory::MemoryDb;
+/// # #[derive(Entity)]
+/// # #[entity(table = "customers", insert)]
+/// # struct Customer { #[id(generated)] id: i64, region: String }
+/// # #[derive(Entity)]
+/// # #[entity(table = "orders", insert)]
+/// # struct Order { #[id(generated)] id: i64, #[column(references = Customer)] customer_id: i64 }
+/// #[derive(Model)]
+/// #[model(entity = Customer, insert, update)]
+/// struct Whole { #[id] id: Option<i64>, region: String }
+///
+/// #[derive(Model)]
+/// #[model(entity = Customer, insert(parent = region))]
+/// struct Regional { #[id] id: Option<i64> }
+///
+/// #[derive(Model)]
+/// #[model(entity = Order, insert, update)]
+/// struct AnyOrder<C: Part<Base = Customer>> {
+///     #[id] id: Option<i64>,
+///     #[inner_join(via = Order::customer, insert)] customer: C,
+/// }
+///
+/// let order = AnyOrder { id: Some(1), customer: Regional { id: None } };
+/// let _ = update::<Order>().one(&order).execute(&MemoryDb::new());
+/// ```
+///
+/// A model with a list of any line, whose insert adds the order and its lines:
+///
+/// ```
+/// # use rupa::core::model::Part;
+/// # use rupa::prelude::*;
+/// # use rupa_driver_memory::MemoryDb;
+/// # #[derive(Entity)]
+/// # #[entity(table = "orders", insert)]
+/// # struct Order { #[id(generated)] id: i64, note: String }
+/// # #[derive(Entity)]
+/// # #[entity(table = "lines", insert)]
+/// # struct Line { #[id(generated)] id: i64, #[column(references = Order)] order_id: i64, sku: String }
+/// #[derive(Model)]
+/// #[model(entity = Line, insert(parent = order_id))]
+/// struct Plain { sku: String }
+///
+/// #[derive(Model)]
+/// #[model(entity = Order, insert)]
+/// struct OrderNote { note: String }
+///
+/// #[derive(Model)]
+/// #[model(entity = Line, insert)]
+/// struct Noted { sku: String, #[inner_join(insert)] order: OrderNote }
+///
+/// #[derive(Model)]
+/// #[model(entity = Order, insert)]
+/// struct AnyLines<L: Part<Base = Line>> {
+///     note: String,
+///     #[loaded(insert)] lines: Vec<L>,
+/// }
+///
+/// let mut db = MemoryDb::new();
+/// db.register::<Order>();
+/// db.register::<Line>();
+/// let line = Plain { sku: "pen".into() };
+/// let order = AnyLines { note: "first".into(), lines: vec![line] };
+/// insert::<Order>().value(&order).execute(&db).expect("inserts");
+/// ```
+///
+/// The same list of a line that inserts its order through the column the list
+/// fills fails to build:
+///
+/// ```compile_fail,E0080
+/// # use rupa::core::model::Part;
+/// # use rupa::prelude::*;
+/// # use rupa_driver_memory::MemoryDb;
+/// # #[derive(Entity)]
+/// # #[entity(table = "orders", insert)]
+/// # struct Order { #[id(generated)] id: i64, note: String }
+/// # #[derive(Entity)]
+/// # #[entity(table = "lines", insert)]
+/// # struct Line { #[id(generated)] id: i64, #[column(references = Order)] order_id: i64, sku: String }
+/// #[derive(Model)]
+/// #[model(entity = Line, insert(parent = order_id))]
+/// struct Plain { sku: String }
+///
+/// #[derive(Model)]
+/// #[model(entity = Order, insert)]
+/// struct OrderNote { note: String }
+///
+/// #[derive(Model)]
+/// #[model(entity = Line, insert)]
+/// struct Noted { sku: String, #[inner_join(insert)] order: OrderNote }
+///
+/// #[derive(Model)]
+/// #[model(entity = Order, insert)]
+/// struct AnyLines<L: Part<Base = Line>> {
+///     note: String,
+///     #[loaded(insert)] lines: Vec<L>,
+/// }
+///
+/// let mut db = MemoryDb::new();
+/// db.register::<Order>();
+/// db.register::<Line>();
+/// let line = Noted { sku: "pen".into(), order: OrderNote { note: "second".into() } };
+/// let order = AnyLines { note: "first".into(), lines: vec![line] };
+/// insert::<Order>().value(&order).execute(&db).expect("inserts");
+/// ```
+#[derive(Default)]
+pub(super) struct Checks {
+    pub(super) items: TokenStream,
+    pub(super) inline: TokenStream,
+}
+
+impl Checks {
+    pub(super) fn add(&mut self, is_generic: bool, check: TokenStream) {
+        match is_generic {
+            true => self.inline.extend(quote!(const { #check };)),
+            false => self.items.extend(quote!(const _: () = #check;)),
+        }
+    }
+}
+
+/// The const expression that panics with `message`, at `span`, unless `holds`.
+pub(super) fn assertion(span: Span, holds: &TokenStream, message: &str) -> TokenStream {
+    quote_spanned!(span=> ::core::assert!(#holds, "{}", #message))
+}
 
 impl ReadModel {
     /// The const checks, each reported at the table's path, that the
@@ -87,26 +289,19 @@ impl ReadModel {
         quote!(const _: () = { #check };)
     }
 
-    /// The const check, reported at the `insert` option, that `fields` and
-    /// the columns `parent` supplies are all an insert needs; and that the
-    /// base has those columns, reported at each.
-    pub(super) fn required_check(
-        &self,
-        fields: &[BaseField<'_>],
-        parent: &[Ident],
-        span: Span,
-    ) -> TokenStream {
+    /// The const checks, each reported at its column, that the base has the
+    /// columns `parent` supplies.
+    pub(super) fn parent_columns(&self, parent: &[Ident]) -> TokenStream {
         let base = &self.base;
-        let supplied = parent.iter().map(field_name);
-        let provided = fields.iter().map(BaseField::name).chain(supplied);
-        let required = required_check(&self.ms, base, provided, span);
-        let handles = parent.iter().map(|column| {
-            let handle = self.handle(&quote!(#base), column);
 
-            quote_spanned!(column.span()=> const _: () = { let _ = #handle; };)
-        });
+        parent
+            .iter()
+            .map(|column| {
+                let handle = self.handle(&quote!(#base), column);
 
-        quote!(#(#handles)* #required)
+                quote_spanned!(column.span()=> const _: () = { let _ = #handle; };)
+            })
+            .collect()
     }
 }
 

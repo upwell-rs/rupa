@@ -13,9 +13,11 @@ use super::*;
 use crate::custom::str_eq;
 use crate::key::{IdArg, KeyError, KeyWriter};
 
+pub(crate) use super::model_write::refers_with;
 pub use super::model_write::{
-    InsertsKey, KeyField, WriteKind, count_written, insert_key, is_generated, optional_key,
-    with_values, write_key_field, written_columns, written_fields, written_values,
+    InsertsKey, KeyField, WriteKind, count_written, holds_field, insert_key, is_generated,
+    is_supplied, optional_key, with_values, write_key_field, written_columns, written_fields,
+    written_values,
 };
 
 /// How a field of type `Self` without an attribute is stored: as the type
@@ -230,30 +232,25 @@ pub const fn references_id_type(columns: &[ColumnMeta], ids: &[&str], column: &C
     false
 }
 
-/// For an `Insertable` companion: the error message of the first field
-/// the entity requires on insert that `provided` lacks. `required` pairs
-/// a field with its message. The generated code panics with it in its
-/// own `const` item, so the error points at the user's derive rather
-/// than into this function (or into `core`'s panic machinery, whose
-/// source may not be installed).
+/// For an `Insertable` companion or a model that inserts: the error message
+/// of the first field the entity requires on insert that `provided` lacks and
+/// that no row a model inserts first supplies with its key (see
+/// [`is_supplied`]). `required` pairs a field with its message. The generated
+/// code panics with it in its own `const` item, so the error points at the
+/// user's derive rather than into this function (or into `core`'s panic
+/// machinery, whose source may not be installed).
 pub const fn missing_insert_field(
     required: &'static [(&'static str, &'static str)],
     provided: &[&str],
+    columns: &[ColumnMeta],
+    links: &[&[(&str, &str)]],
 ) -> Option<&'static str> {
     let mut i = 0;
+
     while i < required.len() {
         let (field, message) = required[i];
-        let mut found = false;
-        let mut j = 0;
-        while j < provided.len() {
-            if str_eq(field, provided[j]) {
-                found = true;
-            }
 
-            j += 1;
-        }
-
-        if !found {
+        if !holds_field(provided, field) && !is_supplied(links, columns, field) {
             return Some(message);
         }
 

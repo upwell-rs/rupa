@@ -143,7 +143,7 @@ pub mod __macro_support {
     pub use crate::ir::{ColumnRef, SourceId};
     pub use crate::join::{
         Admits, At, Fwd, JoinPart, JoinTo, Opt, PartOf, Plain, Referenced, RefersTo, RefersToKey,
-        Rel, Rev, key_relation_on, relation_on, source_col,
+        Rel, Rev, key_relation_on, relation_link, relation_on, source_col,
     };
     pub use crate::join::{Has, Sources, Src};
     pub use crate::key::{IdArg, KeyError, KeyRefs, KeyWriter, entity_key, get_key};
@@ -154,6 +154,11 @@ pub mod __macro_support {
         presence_check, present,
     };
     pub use crate::model::{KeyedModel, NestedInsert, NestedUpdate};
+    pub use crate::model::{
+        check_joined, holds_links, insert_joined, insert_new_joined, joined_beside, joined_link,
+        joined_link_via, joins_fill, links_overlap, links_supply, list_link, list_link_via,
+        null_links, stored_joined, update_joined,
+    };
     pub use crate::model::{
         delete_children, insert_children, insert_new_children, listed_beside, save_children,
         update_children,

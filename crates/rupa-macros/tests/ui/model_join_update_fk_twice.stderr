@@ -1,0 +1,23 @@
+error[E0080]: evaluation panicked: `customer_id` refers to the row of `customer`, whose `insert` supplies it, so an update has two values for it: drop one of them
+  --> tests/ui/model_join_update_fk_twice.rs:45:5
+   |
+45 |     customer_id: i64,
+   |     ^^^^^^^^^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: `order_id` is part of the key, which an update never changes, but it refers to the row of `order`, whose `insert` supplies it: drop that `insert`
+  --> tests/ui/model_join_update_fk_twice.rs:55:5
+   |
+55 |     order_id: i64,
+   |     ^^^^^^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: `buyer` and `payer` are joined by the same column, so an update has two values for it: drop `insert` from one of them
+  --> tests/ui/model_join_update_fk_twice.rs:69:41
+   |
+69 |     #[inner_join(via = Order::customer, insert)]
+   |                                         ^^^^^^ evaluation of `_::_` failed here
+
+error[E0080]: evaluation panicked: `customer_id` refers to the row of `customer`, whose `insert` supplies it, so an insert has two values for it: drop one of them
+  --> tests/ui/model_join_update_fk_twice.rs:80:5
+   |
+80 |     customer_id: i64,
+   |     ^^^^^^^^^^^ evaluation of `_` failed here
