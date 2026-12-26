@@ -152,7 +152,7 @@ pub(super) fn category(id: impl Into<Option<i64>>, name: &str) -> CategoryLeaf {
 pub(super) async fn seed_buyers<E: Transactional>(e: &E) {
     for city in ["Umeå", "Visby"] {
         insert::<CartAddress>()
-            .value(&address(None, city))
+            .values(&address(None, city))
             .affected()
             .execute(e)
             .await
@@ -160,7 +160,7 @@ pub(super) async fn seed_buyers<E: Transactional>(e: &E) {
     }
 
     insert::<CartBuyer>()
-        .value(&buyer(None, "Old", None))
+        .values(&buyer(None, "Old", None))
         .affected()
         .execute(e)
         .await

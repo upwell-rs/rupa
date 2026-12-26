@@ -134,7 +134,7 @@ pub async fn case_write_joined_row_not_referred_to<E: Transactional>(e: &E) {
     };
 
     for refused in [foreign, unreferred, foreign_address] {
-        let written = update::<CartOrder>().one(&refused).execute(e).await;
+        let written = update::<CartOrder>().values(&refused).execute(e).await;
 
         assert_not_linked(written);
         assert_eq!(orders(e).await, before);
@@ -191,7 +191,7 @@ pub async fn case_write_joined_composite_key<E: Transactional>(e: &E) {
 
     for other in [slot(7, 3, "other slot"), slot(8, 2, "other cart")] {
         insert::<CartSlot>()
-            .value(&other)
+            .values(&other)
             .affected()
             .execute(e)
             .await
@@ -226,13 +226,13 @@ pub async fn case_write_joined_composite_key<E: Transactional>(e: &E) {
             seat: Some(seat),
             ..renamed
         };
-        let written = update::<CartOrder>().one(&refused).execute(e).await;
+        let written = update::<CartOrder>().values(&refused).execute(e).await;
 
         assert_not_linked(written);
         assert_eq!((orders(e).await, slot_names(e).await), before);
     }
 
-    let written = insert::<CartOrder>().value(&seated).execute(e).await;
+    let written = insert::<CartOrder>().values(&seated).execute(e).await;
 
     assert_unique_violation(written);
     assert_eq!((orders(e).await, slot_names(e).await), before);
@@ -250,7 +250,7 @@ pub async fn case_write_joined_insert_undone<E: Transactional>(e: &E) {
         buyer: buyer(None, "Ada", Some(address(None, "Lund"))),
         payer_id: Some(99),
     };
-    let written = insert::<CartOrder>().value(&billed).execute(e).await;
+    let written = insert::<CartOrder>().values(&billed).execute(e).await;
     let error = written.expect_err("a missing payer");
 
     assert_eq!(

@@ -32,14 +32,14 @@ pub async fn case_write_failure_leaves_nothing<E: Transactional>(e: &E) {
 
     let before = tables(e).await;
     let written = update::<Cart>()
-        .one(&failing(&cart, "other"))
+        .values(&failing(&cart, "other"))
         .execute(e)
         .await;
 
     assert_unique_violation(written);
     assert_eq!(tables(e).await, before);
 
-    let written = insert::<Cart>().value(&new_cart("other")).execute(e).await;
+    let written = insert::<Cart>().values(&new_cart("other")).execute(e).await;
 
     assert_unique_violation(written);
     assert_eq!(tables(e).await, before);
@@ -61,7 +61,7 @@ pub async fn case_write_inside_a_transaction<E: Transactional>(e: &E) {
     save(&tx, &kept).await;
 
     let written = update::<Cart>()
-        .one(&failing(&kept, "other"))
+        .values(&failing(&kept, "other"))
         .execute(&tx)
         .await;
 
@@ -95,14 +95,14 @@ pub async fn case_write_inside_a_transaction<E: Transactional>(e: &E) {
 /// or nothing as well: on the executor itself and on an open transaction.
 pub async fn case_write_through_a_dyn_connection<E: Transactional>(e: &E) {
     let conn: &dyn DynConnection<Awaited> = e;
-    let id = complete_write_dyn_awaited(conn, insert::<Cart>().value(&new_cart("welcome")))
+    let id = complete_write_dyn_awaited(conn, insert::<Cart>().values(&new_cart("welcome")))
         .await
         .expect("inserts the cart");
 
     assert_eq!(id, 1);
 
     let before = tables(e).await;
-    let taken = insert::<Cart>().value(&new_cart("welcome"));
+    let taken = insert::<Cart>().values(&new_cart("welcome"));
     let written = complete_write_dyn_awaited(conn, taken.returning_model()).await;
 
     assert_unique_violation(written);
@@ -110,7 +110,7 @@ pub async fn case_write_through_a_dyn_connection<E: Transactional>(e: &E) {
 
     let tx = e.begin().await.expect("begins");
     let conn: &dyn DynConnection<Awaited> = &tx;
-    let taken = insert::<Cart>().value(&new_cart("welcome"));
+    let taken = insert::<Cart>().values(&new_cart("welcome"));
 
     assert_unique_violation(complete_write_dyn_awaited(conn, taken).await);
 
@@ -118,7 +118,7 @@ pub async fn case_write_through_a_dyn_connection<E: Transactional>(e: &E) {
 
     cart.lines.truncate(1);
 
-    let write = update::<Cart>().one(&cart).returning_model();
+    let write = update::<Cart>().values(&cart).returning_model();
     let saved = complete_write_dyn_awaited(conn, write)
         .await
         .expect("saves the cart");

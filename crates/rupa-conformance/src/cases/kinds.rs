@@ -47,7 +47,7 @@ fn label(id: i64, item_id: i64) -> Label {
 async fn first_label<E: Executor>(e: &E) {
     seed(e).await;
     insert::<Label>()
-        .value(&label(1, 1))
+        .values(&label(1, 1))
         .affected()
         .execute(e)
         .await
@@ -88,19 +88,19 @@ pub async fn case_row_count_errors_have_their_kinds<E: Executor>(e: &E) {
 pub async fn case_a_duplicate_key_is_a_unique_violation<E: Executor>(e: &E) {
     seed(e).await;
     insert::<Setting>()
-        .value(&NewSetting::new("dev", "a", "1"))
+        .values(&NewSetting::new("dev", "a", "1"))
         .affected()
         .execute(e)
         .await
         .expect("a first setting");
 
     let primary_key = insert::<Item>()
-        .value(&items()[0])
+        .values(&items()[0])
         .affected()
         .execute(e)
         .await;
     let unique_key = insert::<Setting>()
-        .value(&NewSetting::new("dev", "a", "2"))
+        .values(&NewSetting::new("dev", "a", "2"))
         .affected()
         .execute(e)
         .await;
@@ -124,7 +124,7 @@ pub async fn case_a_missing_reference_is_a_foreign_key_violation<E: Executor>(e:
     first_label(e).await;
 
     let orphan = insert::<Label>()
-        .value(&label(2, 99))
+        .values(&label(2, 99))
         .affected()
         .execute(e)
         .await;
@@ -158,7 +158,7 @@ pub async fn case_a_null_in_a_not_null_column_is_a_not_null_violation<E: Executo
 
     let null = || ExprNode::Value(Value::Null(SqlType::Text));
     let Statement::Insert(mut inserted) = insert::<Label>()
-        .value(&label(2, 1))
+        .values(&label(2, 1))
         .affected()
         .into_statement()
     else {
@@ -227,7 +227,7 @@ pub async fn case_a_failed_check_is_a_check_violation<E: Executor>(e: &E) {
         name: String::new(),
         ..label(2, 1)
     };
-    let inserted = insert::<Label>().value(&empty).affected().execute(e).await;
+    let inserted = insert::<Label>().values(&empty).affected().execute(e).await;
     let updated = update::<Label>()
         .set(Label::NAME, &String::new())
         .filter(Label::ID.eq(1))

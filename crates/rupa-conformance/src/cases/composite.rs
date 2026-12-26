@@ -31,7 +31,7 @@ async fn entries<E: Executor>(e: &E) -> Vec<Entry> {
         .expect("select entries")
 }
 
-/// `get`, `update().one`, `delete().by_id` and `delete().one` each touch
+/// `get`, `update().values`, `delete().by_id` and `delete().one` each touch
 /// exactly the row the whole key names, with a borrowed or an owned key.
 pub async fn case_crud_by_a_composite_id<E: Executor>(e: &E) {
     seed_entries(e).await;
@@ -63,7 +63,7 @@ pub async fn case_crud_by_a_composite_id<E: Executor>(e: &E) {
         ..Entry::new("main", "a.b", "")
     };
     let updated = update::<Entry>()
-        .one(&changed)
+        .values(&changed)
         .affected()
         .execute(e)
         .await
@@ -91,12 +91,12 @@ pub async fn case_a_composite_key_is_unique_as_a_whole<E: Executor>(e: &E) {
     seed_entries(e).await;
 
     let duplicate = insert::<Entry>()
-        .value(&Entry::new("dev", "a.b", "again"))
+        .values(&Entry::new("dev", "a.b", "again"))
         .affected()
         .execute(e)
         .await;
     let shared_parts = insert::<Entry>()
-        .value(&Entry::new("dev", "a.c", "four"))
+        .values(&Entry::new("dev", "a.c", "four"))
         .affected()
         .execute(e)
         .await
@@ -114,7 +114,7 @@ pub async fn case_upsert_on_a_composite_key<E: Executor>(e: &E) {
 
     let put = |entry: Entry| async move {
         insert::<Entry>()
-            .value(&entry)
+            .values(&entry)
             .on_conflict((Entry::STACK, Entry::KEY))
             .do_update((Entry::VALUE, Entry::HITS))
             .affected()

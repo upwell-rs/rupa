@@ -244,7 +244,7 @@ pub async fn case_arrays_in_every_shape<E: Executor>(e: &E) {
         .await
         .expect("an insert shape binds arrays");
     update::<Tagged>()
-        .one(&retag)
+        .values(&retag)
         .affected()
         .execute(e)
         .await

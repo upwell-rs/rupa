@@ -123,7 +123,7 @@ where
         conn,
         Box::pin(async move {
             insert::<Review>()
-                .value(&late)
+                .values(&late)
                 .affected()
                 .execute(other)
                 .await

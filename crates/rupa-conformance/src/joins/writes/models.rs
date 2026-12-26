@@ -204,7 +204,7 @@ where
     M: InsertValue<T, Insert = Write<i64, InsertOf<T, M>>>,
 {
     insert::<T>()
-        .value(model)
+        .values(model)
         .execute(e)
         .await
         .expect("inserts the model")
@@ -218,7 +218,7 @@ where
     M: UpdateValue<T, Update = Write<(), UpdateOf<T, M>>>,
 {
     update::<T>()
-        .one(model)
+        .values(model)
         .execute(e)
         .await
         .expect("saves the model");
@@ -227,7 +227,7 @@ where
 /// Inserts `cart` alone, and gives its key.
 pub(super) async fn add<E: Transactional>(e: &E, cart: &CartNote) -> i64 {
     insert::<Cart>()
-        .value(cart)
+        .values(cart)
         .returning_id()
         .execute(e)
         .await
@@ -254,7 +254,7 @@ pub(super) async fn stored<E: Transactional>(e: &E, cart: CartEdit) -> CartEdit 
 /// Every row of every table a cart writes, those without a parent too.
 #[derive(Debug, PartialEq)]
 pub(super) struct Tables {
-    carts: Vec<CartNote>,
+    pub(super) carts: Vec<CartNote>,
     pub(super) lines: Vec<CartLine>,
     pub(super) marks: Vec<CartMark>,
     slots: Vec<CartSlot>,

@@ -160,7 +160,7 @@ pub async fn case_an_enum_is_an_id<E: Executor>(e: &E) {
     note.size = Some(Size::Small);
 
     let updated = update::<StatusNote>()
-        .one(&note)
+        .values(&note)
         .affected()
         .execute(e)
         .await
@@ -231,7 +231,7 @@ pub async fn case_enums_are_upserted<E: Executor>(e: &E) {
     };
     let upsert = |note: &StatusNote| {
         insert::<StatusNote>()
-            .value(note)
+            .values(note)
             .on_conflict(StatusNote::STATUS)
     };
 

@@ -74,7 +74,7 @@ pub(super) fn case_enum_columns_apply_and_round_trip_on_every_dialect<H: Harness
     wait!(
         h,
         insert::<Task>()
-            .value(&refused)
+            .values(&refused)
             .affected()
             .execute(&session)
     )

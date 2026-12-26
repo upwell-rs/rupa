@@ -63,7 +63,7 @@ pub async fn nested_a_flat_insert_returns_its_id<E: Transactional>(e: &E) {
         };
 
         let id = insert::<Consignment>()
-            .value(&new)
+            .values(&new)
             .returning_id()
             .execute(e)
             .await
@@ -73,7 +73,7 @@ pub async fn nested_a_flat_insert_returns_its_id<E: Transactional>(e: &E) {
     }
 
     let id = insert::<ConsignmentItem>()
-        .value(&supplied)
+        .values(&supplied)
         .returning_id()
         .execute(e)
         .await
@@ -84,13 +84,13 @@ pub async fn nested_a_flat_insert_returns_its_id<E: Transactional>(e: &E) {
 
 pub async fn nested_an_insert_returns_its_id_and_writes_every_row<E: Transactional>(e: &E) {
     let id = insert::<Consignment>()
-        .value(&PackedConsignment::new("a", &["pen", "ink"]))
+        .values(&PackedConsignment::new("a", &["pen", "ink"]))
         .execute(e)
         .await
         .expect("inserts");
 
     let named = insert::<Consignment>()
-        .value(&PackedConsignment::new("b", &["cup"]))
+        .values(&PackedConsignment::new("b", &["cup"]))
         .returning_id()
         .execute(e)
         .await
@@ -109,7 +109,7 @@ pub async fn nested_an_insert_returns_its_id_and_writes_every_row<E: Transaction
 
 pub async fn nested_an_insert_returns_its_row_with_generated_values<E: Transactional>(e: &E) {
     let row = insert::<Consignment>()
-        .value(&PackedConsignment::new("a", &["pen"]))
+        .values(&PackedConsignment::new("a", &["pen"]))
         .returning_one()
         .execute(e)
         .await
@@ -149,23 +149,6 @@ pub async fn nested_inserts_return_their_ids_rows_or_count<E: Transactional>(e: 
     assert_eq!(items(e).await.len(), 6);
 }
 
-pub async fn nested_an_insert_of_several_rows_for_one_keeps_nothing<E: Transactional>(e: &E) {
-    let two = [
-        PackedConsignment::new("a", &["pen"]),
-        PackedConsignment::new("b", &["ink"]),
-    ];
-
-    let refused = insert::<Consignment>()
-        .values(&two)
-        .returning_one()
-        .execute(e)
-        .await;
-
-    assert!(matches!(result_error(refused), ResultError::TooManyRows));
-    assert_eq!(consignments(e).await, []);
-    assert_eq!(items(e).await, []);
-}
-
 pub async fn nested_an_update_writes_every_row<E: Transactional>(e: &E) {
     let edited = PackedConsignment {
         id: Some(1),
@@ -173,18 +156,18 @@ pub async fn nested_an_update_writes_every_row<E: Transactional>(e: &E) {
     };
 
     insert::<Consignment>()
-        .value(&PackedConsignment::new("a", &[]))
+        .values(&PackedConsignment::new("a", &[]))
         .execute(e)
         .await
         .expect("inserts");
     update::<Consignment>()
-        .one(&edited)
+        .values(&edited)
         .execute(e)
         .await
         .expect("updates");
 
     let missing = update::<Consignment>()
-        .one(&PackedConsignment {
+        .values(&PackedConsignment {
             id: Some(9),
             ..edited
         })

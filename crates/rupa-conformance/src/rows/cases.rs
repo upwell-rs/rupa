@@ -36,7 +36,7 @@ macro_rules! rows_cases {
             pub(in crate::rows) $($async)* fn add<E: Executor>(e: &E, count: usize) {
                 for title in numbered(count) {
                     insert::<Note>()
-                        .value(&note(title))
+                        .values(&note(title))
                         .affected()
                         .execute(e)
                         $($await)*

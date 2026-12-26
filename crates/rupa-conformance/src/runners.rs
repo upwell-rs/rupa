@@ -214,7 +214,6 @@ where
         nested_an_insert_returns_its_id_and_writes_every_row,
         nested_an_insert_returns_its_row_with_generated_values,
         nested_inserts_return_their_ids_rows_or_count,
-        nested_an_insert_of_several_rows_for_one_keeps_nothing,
         nested_an_update_writes_every_row,
     );
     cases!(
@@ -258,6 +257,14 @@ where
         case_write_returns_a_model_of_one_table,
         case_write_returning_a_hidden_model_keeps_nothing,
         case_write_returns_a_flat_model,
+        case_write_several_generated_keys,
+        case_write_several_supplied_keys,
+        case_write_several_composite_keys,
+        case_write_several_of_an_empty_list,
+        case_write_several_undone,
+        case_write_several_updates,
+        case_write_several_nested_updates,
+        case_write_several_through_a_repository,
         case_write_returns_a_grouped_model,
         case_write_through_a_dyn_connection,
         case_write_through_a_repository,

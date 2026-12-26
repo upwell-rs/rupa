@@ -109,7 +109,7 @@ pub async fn case_byte_fields_take_every_form_of_a_value<E: Executor>(e: &E) {
     let (path, body) = (b"notes".to_vec(), vec![1_u8, 0, 2]);
     let (shared_path, preview) = (Bytes::from(path.clone()), Bytes::from_static(&[0, 9]));
     let written = insert::<SharedFile>()
-        .value(&NewFile {
+        .values(&NewFile {
             path: &path,
             body: &body,
             preview: Some(&preview),

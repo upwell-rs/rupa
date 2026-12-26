@@ -129,7 +129,7 @@ macro_rules! loaded_cases {
                 }
 
                 insert::<Review>()
-                    .value(&late_review())
+                    .values(&late_review())
                     .affected()
                     .execute(e)
                     $($await)*
@@ -154,7 +154,7 @@ macro_rules! loaded_cases {
                 let tx = e.begin()$($await)*.expect("begin");
 
                 insert::<Review>()
-                    .value(&late_review())
+                    .values(&late_review())
                     .affected()
                     .execute(&tx)
                     $($await)*

@@ -251,7 +251,7 @@ pub async fn case_json_columns_are_upserted_in_either_form<E: Executor>(e: &E) {
         ($entity:ident, $row:expr) => {
             expected[0].body = Meta::new(5, &["named"]);
             insert::<$entity>()
-                .value($row)
+                .values($row)
                 .on_conflict($entity::ID)
                 .do_update($entity::BODY)
                 .affected()
@@ -265,7 +265,7 @@ pub async fn case_json_columns_are_upserted_in_either_form<E: Executor>(e: &E) {
                 expected[0].body = Meta::new(6, &["assigned"]);
                 expected[0].previous = previous;
                 insert::<$entity>()
-                    .value($row)
+                    .values($row)
                     .on_conflict($entity::ID)
                     .do_update_set([
                         $entity::BODY.to(excluded($entity::BODY)),
@@ -374,7 +374,7 @@ pub async fn case_a_marked_text_column_stays_a_document<E: Executor>(e: &E) {
         expected.note.push_str(" again");
         expected.previous = previous;
         insert::<TextDocument>()
-            .value(&expected)
+            .values(&expected)
             .on_conflict(TextDocument::ID)
             .do_update_set([
                 TextDocument::NOTE.to(excluded(TextDocument::NOTE)),

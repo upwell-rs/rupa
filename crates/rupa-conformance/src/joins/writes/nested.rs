@@ -40,13 +40,13 @@ pub async fn case_write_generated_keys<E: Transactional>(e: &E) {
 /// written with each of them.
 pub async fn case_write_returns_the_row_or_its_id<E: Transactional>(e: &E) {
     let row = insert::<Cart>()
-        .value(&new_cart("welcome"))
+        .values(&new_cart("welcome"))
         .returning_one()
         .execute(e)
         .await
         .expect("inserts the cart");
     let id = insert::<Cart>()
-        .value(&new_cart("other"))
+        .values(&new_cart("other"))
         .returning_id()
         .execute(e)
         .await

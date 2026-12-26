@@ -139,8 +139,8 @@ pub async fn case_write_joined_new_row_needs_the_updated_one<E: Transactional>(e
     };
     let paid = PaidOrder { id: 99, payer };
 
-    assert_not_found(update::<CartOrder>().one(&noted).execute(e).await);
-    assert_not_found(update::<CartOrder>().one(&paid).execute(e).await);
+    assert_not_found(update::<CartOrder>().values(&noted).execute(e).await);
+    assert_not_found(update::<CartOrder>().values(&paid).execute(e).await);
     assert_eq!(orders(e).await, before);
 
     save(e, &PaidOrder { id, ..paid }).await;
@@ -187,7 +187,7 @@ pub async fn case_write_joined_new_row_of_a_listed_row<E: Transactional>(e: &E) 
 
     cart.id = Some(99);
 
-    assert_not_found(update::<Cart>().one(&cart).execute(e).await);
+    assert_not_found(update::<Cart>().values(&cart).execute(e).await);
     assert_eq!((code_buyers(e).await, orders(e).await.buyers), stored);
 }
 
@@ -214,7 +214,7 @@ pub async fn case_write_joined_new_row_only_updated<E: Transactional>(e: &E) {
         codes: vec![held("0", None), held("a", Some(buyer(None, "Ada", None)))],
         ..cart
     };
-    let error = result_error(update::<Cart>().one(&refused).execute(e).await);
+    let error = result_error(update::<Cart>().values(&refused).execute(e).await);
 
     assert!(
         matches!(error, ResultError::Write(WriteError::NoKey { table }) if table == CartBuyer::TABLE),
@@ -290,7 +290,7 @@ pub async fn case_write_joined_new_row_beside_a_list<E: Transactional>(e: &E) {
 
 async fn add_category<E: Transactional>(e: &E, name: &str, parent_id: Option<i64>) -> i64 {
     insert::<CartCategory>()
-        .value(&PlacedCategory {
+        .values(&PlacedCategory {
             id: None,
             name: name.into(),
             parent_id,
