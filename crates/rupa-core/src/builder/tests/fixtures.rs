@@ -104,14 +104,15 @@ impl Insertable<Orders> for NewOrder {
     }
 }
 
-/// The insert shape of an order whose id the database generates.
+/// The insert shape of an order whose id the database generates: [`Notes`] of
+/// one value, for orders alone, so a statement can tell its entity by it.
 pub(super) struct Gift;
 
 impl Insertable<Orders> for Gift {
-    const INSERT_COLUMNS: &'static [&'static str] = &["note"];
+    const INSERT_COLUMNS: &'static [&'static str] = <Notes as Insertable<Orders>>::INSERT_COLUMNS;
 
     fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>> {
-        [ValueRef::Text("gift")].into_iter()
+        Insertable::<Orders>::insert_values(&Notes(1))
     }
 }
 

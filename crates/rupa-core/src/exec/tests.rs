@@ -317,7 +317,7 @@ fn a_pool_hands_run_to_a_checked_out_connection() {
     let pool = Shared::default();
 
     assert_ran(&pool.conn, "pool_executor!", update().execute(&pool));
-    assert_eq!(pool.gets.load(Ordering::Relaxed), 1);
+    assert_eq!(pool.gets(), 1);
 }
 
 #[test]
@@ -328,11 +328,7 @@ fn a_page_past_the_end_counts_on_the_pages_checkout() {
 
     assert!(page.items.is_empty(), "the page is past the end");
     assert_eq!(page.total, 12, "the rows were counted");
-    assert_eq!(
-        pool.gets.load(Ordering::Relaxed),
-        1,
-        "one checkout for the page and its count"
-    );
+    assert_eq!(pool.gets(), 1, "one checkout for the page and its count");
     assert_eq!(pool.conn.take_runs(), 1, "through the driver's `run`");
 }
 
