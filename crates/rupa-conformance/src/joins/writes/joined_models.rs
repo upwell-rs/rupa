@@ -167,13 +167,18 @@ pub(super) async fn seed_buyers<E: Transactional>(e: &E) {
         .expect("inserts a buyer");
 }
 
-/// Inserts `order` with the rows it joins, and gives its key.
-pub(super) async fn place<E: Transactional>(e: &E, order: &OrderEdit) -> i64 {
-    insert::<CartOrder>()
-        .value(order)
+/// Inserts `model` with the rows nested in it, and gives its key.
+pub(super) async fn place<T, E, M>(e: &E, model: &M) -> i64
+where
+    T: Relation + CanInsert,
+    E: Transactional,
+    M: InsertValue<T, Insert = Write<i64, InsertOf<T, M>>>,
+{
+    insert::<T>()
+        .value(model)
         .execute(e)
         .await
-        .expect("inserts the order")
+        .expect("inserts the model")
 }
 
 /// The stored order `$id`, read as the model `$model`.

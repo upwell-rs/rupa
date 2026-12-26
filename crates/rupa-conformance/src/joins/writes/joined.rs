@@ -182,20 +182,12 @@ pub async fn case_write_joined_composite_key<E: Transactional>(e: &E) {
         buyer_id: 1,
         seat: Some(slot(7, 2, "gift")),
     };
-    let id = insert::<CartOrder>()
-        .value(&seated)
-        .execute(e)
-        .await
-        .expect("inserts the order");
+    let id = place(e, &seated).await;
     let unseated = SeatedOrder {
         seat: None,
         ..seated.clone()
     };
-    let unseated_id = insert::<CartOrder>()
-        .value(&unseated)
-        .execute(e)
-        .await
-        .expect("inserts the order");
+    let unseated_id = place(e, &unseated).await;
 
     for other in [slot(7, 3, "other slot"), slot(8, 2, "other cart")] {
         insert::<CartSlot>()

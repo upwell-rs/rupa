@@ -34,11 +34,7 @@ pub async fn case_write_joins_its_own_table<E: Transactional>(e: &E) {
         name: "bolts".into(),
         parent: Some(category(None, "hardware")),
     };
-    let id = insert::<CartCategory>()
-        .value(&new)
-        .execute(e)
-        .await
-        .expect("inserts the category");
+    let id = place(e, &new).await;
 
     assert_eq!(id, 2);
     assert_eq!(
@@ -96,11 +92,7 @@ pub async fn case_write_joined_beside_a_list<E: Transactional>(e: &E) {
             category(None, "long"),
         ],
     };
-    let id = insert::<CartCategory>()
-        .value(&new)
-        .execute(e)
-        .await
-        .expect("inserts the branch");
+    let id = place(e, &new).await;
 
     assert_eq!(id, 2);
     assert_eq!(
