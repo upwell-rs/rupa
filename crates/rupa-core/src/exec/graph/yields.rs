@@ -3,8 +3,12 @@
 use super::NodeId;
 use super::keys::Input;
 use super::op::{Op, Step};
+#[cfg(any(feature = "sync", feature = "async"))]
+use super::op::{ReadBack, Target};
 use super::row::Row;
 use super::state::Graph;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::dialect::DialectId;
 use crate::entity::Relation;
 use crate::value::Value;
 
@@ -27,18 +31,27 @@ impl Graph {
         self.yield_ids::<E>(Row::column);
     }
 
-    /// Yields the ids to read the roots, rows of `E`, back by. Those of several
-    /// are as the database stored them, to tell the rows it gives apart; that
-    /// of a single one is only compared by the database.
+    /// Yields the ids to read the roots, rows of `E`, back by on `dialect`:
+    /// as the database stored them, which need not be as they were supplied.
+    ///
+    /// The id of a single root is the supplied one where reading the stored
+    /// one gives nothing: an update found its row by it, and without
+    /// `RETURNING` a `SELECT` would look for a new row by it.
     ///
     /// # Panics
     ///
     /// If `E` has no key.
     #[cfg(any(feature = "sync", feature = "async"))]
-    pub(super) fn yield_read_keys<E: Relation>(&mut self) {
-        self.yield_ids::<E>(match self.roots() {
-            1 => Row::column,
-            _ => Row::stored,
+    pub(super) fn yield_read_keys<E: Relation>(&mut self, dialect: DialectId) {
+        let returns = Target::of(dialect).back == ReadBack::Returning;
+        let supplied = match self.roots.as_slice() {
+            [NodeId(root)] => !returns || self.steps[*root].updates(E::TABLE),
+            _ => false,
+        };
+
+        self.yield_ids::<E>(match supplied {
+            true => Row::column,
+            false => Row::stored,
         });
     }
 
@@ -51,9 +64,8 @@ impl Graph {
     /// If the graph updates or deletes rows of `E`.
     pub(super) fn yield_rows<E: Relation>(&mut self) {
         let changes = |step: &Step| match &step.op {
-            Op::Row(row) => row.updates(E::TABLE),
             Op::Delete(delete) => delete.deletes(E::TABLE),
-            Op::Batch(_) | Op::Linked(_) | Op::Refused(_) => false,
+            _ => step.updates(E::TABLE),
         };
 
         assert!(

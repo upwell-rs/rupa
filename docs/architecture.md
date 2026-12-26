@@ -856,7 +856,9 @@ themselves, with their joined and `#[loaded]` rows. The operations learn the
 keys of the models' rows; after the last one, `ReadModels` selects the models
 by those keys and runs their load hooks as any query does. That is part of
 the same transaction, so a read that fails undoes the write, and
-`WriteError::NotReadBack` is a model that its own inner join hides. A flat
+`WriteError::NotReadBack` is a model that its own inner join hides, or whose
+key the database changed unseen. An insert therefore reads by the key that
+`RETURNING` gives, also when the application supplied one. A flat
 insert of one row has it too. A flat `update.one(..)` is a plain statement
 and has not.
 

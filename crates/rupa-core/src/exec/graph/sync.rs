@@ -29,7 +29,7 @@ where
 {
     let dialect = engine.dialect().id();
 
-    script.ensure_runnable(dialect)?;
+    script.prepare(dialect)?;
 
     match script.is_one_statement(dialect) {
         true => run(script, engine),

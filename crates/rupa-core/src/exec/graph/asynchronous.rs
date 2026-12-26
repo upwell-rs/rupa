@@ -41,7 +41,7 @@ where
 {
     let dialect = engine.dialect().id();
 
-    script.ensure_runnable(dialect)?;
+    script.prepare(dialect)?;
 
     if script.is_one_statement(dialect) {
         return run(script, engine).await;

@@ -293,7 +293,9 @@ update::<Order>().one(&order).execute(&db)?;
   filled in, joined rows and lists. `.values(..)` gives a `Vec` in the order
   given. It is read by key in the same transaction, so when the read fails
   nothing is written. That includes a model its own `#[inner_join]` hides,
-  as when the joined row is missing: `WriteError::NotReadBack`.
+  as when the joined row is missing: `WriteError::NotReadBack`. So is one
+  whose supplied key the database changed as it stored the row without
+  giving the new one back, which MySQL never does.
 
 ### Writing the row of a join
 

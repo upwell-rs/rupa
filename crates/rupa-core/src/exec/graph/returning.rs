@@ -30,7 +30,10 @@ impl<E: Entity, M: NestedInsert<E>, R> Write<R, InsertOf<E, M>> {
     /// those that were written.
     ///
     /// A model that its own joins leave out, such as one whose `inner_join`
-    /// finds no row, can't be read back: [`WriteError::NotReadBack`].
+    /// finds no row, can't be read back: [`WriteError::NotReadBack`]. Nor can
+    /// one whose supplied key the database changed as it stored the row, where
+    /// it does not say so: MySQL never does, and SQLite's `RETURNING` leaves
+    /// out what triggers change.
     ///
     /// The key must be known: MySQL refuses one that a default or trigger
     /// generates with [`WriteError::KeyNotReturned`], before anything is
@@ -59,7 +62,8 @@ impl<E: Relation, M: NestedUpdate<E> + Part<Base = E> + Send> Write<(), UpdateOf
     ///
     /// A row that does not exist is still [`WriteError::NotFound`]. A model
     /// that its own joins leave out, such as one whose `inner_join` finds no
-    /// row, can't be read back: [`WriteError::NotReadBack`].
+    /// row, or whose key a trigger changed, can't be read back:
+    /// [`WriteError::NotReadBack`].
     pub fn returning_model(self) -> Write<M> {
         self.reading_back()
     }
@@ -92,11 +96,13 @@ pub trait Inserted<E, M, K> {
 /// An [`Inserted`] insert of one model.
 #[doc(hidden)]
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum One {}
 
 /// An [`Inserted`] insert of any number of models.
 #[doc(hidden)]
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Many {}
 
 impl<E: Entity, M: Part> Inserted<E, M, One> for E::Id {
@@ -128,11 +134,12 @@ impl<M: Part> OfModels<M> for Vec<M> {
 
 /// The queries that read models `M` back by `keys`, as many keys in each as
 /// one statement can bind, with the statements of their `#[loaded]` fields.
+/// The query of the last keys takes the select.
 pub(super) struct ReadModels<M: Part> {
     keys: Vec<Key>,
     asked: usize,
     chunk: usize,
-    select: Select,
+    select: Option<Select>,
     dialect: DialectId,
     reading: Reading<M>,
     found: KeyedRows<M>,
@@ -157,7 +164,7 @@ impl<M: Part> ReadModels<M> {
             keys: in_rows(keys, width).into_iter().map(Key).collect(),
             asked: 0,
             chunk: chunk_len(dialect.max_params(), params(&select), width),
-            select,
+            select: Some(select),
             dialect,
             reading: Reading::Done,
             found: KeyedRows::default(),
@@ -170,17 +177,24 @@ impl<M: Part> ReadModels<M> {
 
     /// Goes on to the next query, if there are keys left to ask for.
     fn ask(&mut self) {
-        let end = self.keys.len().min(self.asked + self.chunk);
+        let count = self.keys.len();
+        let end = count.min(self.asked + self.chunk);
         let keys = &self.keys[self.asked..end];
 
-        self.reading = match keys {
-            [] => Reading::Done,
-            keys => {
-                let query = KeyedRows::query(self.select.clone(), keys);
+        if keys.is_empty() {
+            self.reading = Reading::Done;
 
-                Reading::Rows(Box::new(query.in_dialect(self.dialect)))
-            }
+            return;
+        }
+
+        let select = match end == count {
+            true => self.select.take(),
+            false => self.select.clone(),
         };
+        let select = select.expect("the select is there until the last keys are asked for");
+        let query = KeyedRows::query(select, keys).in_dialect(self.dialect);
+
+        self.reading = Reading::Rows(Box::new(query));
         self.asked = end;
     }
 }

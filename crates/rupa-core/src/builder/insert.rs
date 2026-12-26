@@ -220,7 +220,8 @@ impl<E: Entity, V: Insertable<E>> InsertRows<E, V> {
     ///
     /// The insert and the read run in one transaction, so a read that fails
     /// undoes the insert. A model that its own joins leave out, such as one
-    /// whose `inner_join` finds no row, can't be read back:
+    /// whose `inner_join` finds no row, can't be read back, nor can one whose
+    /// supplied key the database changed without giving it back:
     /// [`WriteError::NotReadBack`]. The key must be known, as for
     /// [`returning_id`](Self::returning_id), and an insert of no row, or of
     /// several, is refused with [`WriteError::NotOneRow`] in the same way.

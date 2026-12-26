@@ -4,7 +4,7 @@
 use std::mem;
 
 use super::Graph;
-use super::write::Read;
+use super::write::{Read, Yields};
 use crate::dialect::DialectId;
 use crate::error::ResultError;
 use crate::exec::Outcome;
@@ -16,9 +16,9 @@ use crate::query::Expect;
 /// rolls the write back. Not public API.
 #[doc(hidden)]
 pub trait Script {
-    /// Fails for a write that can't run on `dialect`. Check it before a
-    /// transaction begins.
-    fn ensure_runnable(&self, dialect: DialectId) -> Result<(), ResultError>;
+    /// Makes the write ready to run on `dialect`, or fails if it can't.
+    /// Comes before anything else, and before a transaction begins.
+    fn prepare(&mut self, dialect: DialectId) -> Result<(), ResultError>;
 
     /// Whether the write is at most one statement on `dialect`, which is
     /// atomic without a transaction. Ask before it runs.
@@ -48,16 +48,19 @@ pub(super) trait ReadBack<R>: Send {
 /// reads the result.
 pub(crate) struct Program<R> {
     graph: Graph,
+    yields: Yields,
     read: Read<R>,
     reading: Option<Box<dyn ReadBack<R>>>,
     result: Option<R>,
 }
 
 impl<R> Program<R> {
-    /// Runs `graph`, and makes the result of what it yields with `read`.
-    pub(super) fn new(graph: Graph, read: Read<R>) -> Self {
+    /// Runs `graph`, and makes the result with `read` of what `yields` has it
+    /// yield.
+    pub(super) fn new(graph: Graph, yields: Yields, read: Read<R>) -> Self {
         Self {
             graph,
+            yields,
             read,
             reading: None,
             result: None,
@@ -76,7 +79,9 @@ impl<R> Program<R> {
 }
 
 impl<R> Script for Program<R> {
-    fn ensure_runnable(&self, dialect: DialectId) -> Result<(), ResultError> {
+    fn prepare(&mut self, dialect: DialectId) -> Result<(), ResultError> {
+        (self.yields)(&mut self.graph, dialect);
+
         self.graph.ensure_runnable(dialect)
     }
 

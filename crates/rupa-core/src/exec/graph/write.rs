@@ -6,7 +6,6 @@ use std::marker::PhantomData;
 use super::Graph;
 #[cfg(any(feature = "sync", feature = "async"))]
 use super::script::{Program, ReadBack};
-#[cfg(any(feature = "sync", feature = "async"))]
 use crate::dialect::DialectId;
 use crate::error::ResultError;
 use crate::value::Value;
@@ -50,7 +49,7 @@ pub struct Write<R, W = ()> {
         not(any(feature = "sync", feature = "async")),
         expect(dead_code, reason = "only an execution mode runs the graph")
     )]
-    yields: fn(&mut Graph),
+    yields: Yields,
     #[cfg_attr(
         not(any(feature = "sync", feature = "async")),
         expect(dead_code, reason = "only an execution mode reads the result")
@@ -58,6 +57,10 @@ pub struct Write<R, W = ()> {
     read: Read<R>,
     _w: PhantomData<fn() -> W>,
 }
+
+/// Has a graph that is to run on a dialect yield what the result of its write
+/// is made of.
+pub(super) type Yields = fn(&mut Graph, DialectId);
 
 /// How a write makes its result `R` of the values its graph yields.
 pub(super) enum Read<R> {
@@ -88,16 +91,16 @@ impl<R, W> Write<R, W> {
     /// A write that runs `graph` and makes its result of what the graph
     /// yields, with `read`.
     pub(crate) fn new(graph: Graph, read: fn(Vec<Value>) -> Result<R, ResultError>) -> Self {
-        Self::yielding(graph, |_| (), read)
+        Self::yielding(graph, |_, _| (), read)
     }
 
     /// A write that runs `graph` and makes its result, with `read`, of what
     /// `yields` has the graph yield. `yields` runs when the write is executed,
-    /// so that a finisher can still replace it: a column that is asked for is
-    /// read back.
+    /// for the dialect it then runs on, so that a finisher can still replace
+    /// it: a column that is asked for is read back.
     pub(super) fn yielding(
         graph: Graph,
-        yields: fn(&mut Graph),
+        yields: Yields,
         read: fn(Vec<Value>) -> Result<R, ResultError>,
     ) -> Self {
         Self::with(graph, yields, Read::Values(read))
@@ -108,13 +111,13 @@ impl<R, W> Write<R, W> {
     #[cfg(any(feature = "sync", feature = "async"))]
     pub(super) fn reading(
         graph: Graph,
-        yields: fn(&mut Graph),
+        yields: Yields,
         read: fn(Vec<Value>, DialectId) -> Box<dyn ReadBack<R>>,
     ) -> Self {
         Self::with(graph, yields, Read::Keys(read))
     }
 
-    fn with(graph: Graph, yields: fn(&mut Graph), read: Read<R>) -> Self {
+    fn with(graph: Graph, yields: Yields, read: Read<R>) -> Self {
         Self {
             graph,
             yields,
@@ -123,12 +126,10 @@ impl<R, W> Write<R, W> {
         }
     }
 
-    /// The write as it runs: its graph knows what to yield.
+    /// The write as it runs.
     #[cfg(any(feature = "sync", feature = "async"))]
-    pub(crate) fn finished(mut self) -> Program<R> {
-        (self.yields)(&mut self.graph);
-
-        Program::new(self.graph, self.read)
+    pub(crate) fn finished(self) -> Program<R> {
+        Program::new(self.graph, self.yields, self.read)
     }
 }
 

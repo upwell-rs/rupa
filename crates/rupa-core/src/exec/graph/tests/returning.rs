@@ -6,7 +6,7 @@ use super::writes::{insert_order, update_order};
 use super::*;
 use crate::entity::FromRow;
 use crate::exec::graph::returning::ReadModels;
-use crate::exec::graph::script::ReadBack;
+use crate::exec::graph::script::{ReadBack, Script};
 use crate::ir::{ExprNode, SourceId};
 use crate::model::{Handles, Part, Plan};
 use crate::row::Row;
@@ -134,6 +134,53 @@ fn a_missing_row_is_not_read() {
 
     assert!(is_not_found(&order, "orders"));
     assert_eq!(sent, ["BEGIN", "UPDATE orders", "ROLLBACK"]);
+}
+
+/// The keys that the write asks for its models by on `dialect`, when the
+/// first statement answers `written`, and that statement.
+fn read_by(write: Write<Order>, dialect: DialectId, written: Outcome) -> (Statement, Vec<Value>) {
+    let mut program = write.finished();
+
+    program.prepare(dialect).expect("it can run");
+
+    let (first, _) = next(&mut program, dialect);
+
+    program.feed(written).expect("the row is written");
+
+    let (read, _) = next(&mut program, dialect);
+
+    (first, asked(&read))
+}
+
+/// The next statement of `program`, which has one.
+fn next(program: &mut dyn Script, dialect: DialectId) -> (Statement, Expect) {
+    let (statement, expect) = program
+        .next(dialect)
+        .expect("it runs")
+        .expect("a statement is left");
+
+    (statement.clone(), expect)
+}
+
+#[test]
+fn a_model_is_read_back_by_the_key_the_database_stored() {
+    let supplied = || {
+        let values = [("id", Value::I64(5)), ("note", Value::Text("gift".into()))];
+
+        Write::<_>::new(Graph::inserting_row::<Orders>(values), i64::from_key).reading_back()
+    };
+    let (insert, keys) = read_by(supplied(), DialectId::Postgres, row(vec![Value::I64(7)]));
+
+    assert!(matches!(insert, Statement::Insert(insert) if insert.returning.is_some()));
+    assert_eq!(keys, [Value::I64(7)]);
+
+    let (_, keys) = read_by(supplied(), DialectId::MySql, Outcome::Affected(1));
+
+    assert_eq!(keys, [Value::I64(5)], "nothing but the key finds the row");
+
+    let (_, keys) = read_by(updated(), DialectId::Postgres, Outcome::Affected(1));
+
+    assert_eq!(keys, [Value::I64(7)], "the update found the row by it");
 }
 
 /// The keys that `statement` binds.
