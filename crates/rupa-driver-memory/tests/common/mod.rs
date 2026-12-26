@@ -1,6 +1,7 @@
 //! What the tests of the suite share.
 
-/// Registers the tables of the write cases on `$db`, a `MemoryDb`, and gives it back.
+/// Registers the tables of the write cases on `$db`, a `MemoryDb`, and gives it
+/// back.
 macro_rules! register_cart {
     ($db:expr) => {
         $db.register::<rupa_conformance::Cart>()

@@ -1,8 +1,8 @@
 //! Models with nested rows written with plain sync calls on a real MySQL 8
-//! (Docker): the rows of `#[loaded]` and joined fields, and the id of a row inserted with
-//! a zero in its `AUTO_INCREMENT` key. MySQL generates one for it, or stores
-//! the zero where the `sql_mode` says so. The conformance suite covers other
-//! writes, as async code.
+//! (Docker): the rows of `#[loaded]` and joined fields, and the id of a row
+//! inserted with a zero in its `AUTO_INCREMENT` key. MySQL generates one for
+//! it, or stores the zero where the `sql_mode` says so. The conformance suite
+//! covers other writes, as async code.
 
 mod common;
 

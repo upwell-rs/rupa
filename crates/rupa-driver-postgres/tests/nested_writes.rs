@@ -1,5 +1,6 @@
-//! Models with `#[loaded]` or joined rows written with plain sync calls on a real
-//! Postgres (Docker). The conformance suite covers other writes, as async code.
+//! Models with `#[loaded]` or joined rows written with plain sync calls on a
+//! real Postgres (Docker). The conformance suite covers other writes, as async
+//! code.
 
 mod common;
 
