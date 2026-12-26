@@ -1,3 +1,6 @@
+//! Tests of what the errors say of themselves: their kind, outcome, details,
+//! message and source, also once a driver's error is erased.
+
 use std::error::Error as StdError;
 
 use super::*;

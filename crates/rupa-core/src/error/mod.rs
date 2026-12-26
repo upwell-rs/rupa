@@ -1,3 +1,5 @@
+//! Error types shared by the core and drivers.
+
 mod boxed;
 mod conflict;
 mod connect;
