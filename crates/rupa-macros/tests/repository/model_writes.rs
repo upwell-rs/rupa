@@ -5,15 +5,21 @@
 #[path = "../support/joined_models.rs"]
 mod joined_models;
 
+use std::cell::Cell;
+use std::marker::PhantomData;
 use std::sync::Arc;
 
-use rupa::ExecError;
 use rupa::core::error::WriteError;
+use rupa::core::exec::{Engine, Immediate};
+use rupa::core::ir::Statement;
+use rupa::core::query::Expect;
+use rupa::sync::{Executor, Transactional};
+use rupa::{ExecError, Outcome, TxOptions};
 
 use super::*;
 use joined_models::{
-    CustomerEdit, NewPointer, Order, OrderEdit, Pointer, Setting, SettingEdit, customer, database,
-    load, names, order, stored,
+    NewPointer, Order, OrderEdit, Pointer, Setting, SettingEdit, customer, database, load, names,
+    order, stored,
 };
 
 /// Orders saved with the customers and reviewers they join, and flat values
@@ -104,6 +110,34 @@ pub trait AsyncOrders: Send + Sync {
     async fn row(&self, order: &Order) -> Result<Order, rupa::DatabaseError>;
 }
 
+/// A blocking connection that is `Send` but not `Sync`.
+struct Unshared(MemoryDb, PhantomData<Cell<()>>);
+
+impl Engine for Unshared {
+    type Mode = Immediate;
+}
+
+impl Executor for Unshared {
+    type Dialect = <MemoryDb as Executor>::Dialect;
+    type Error = <MemoryDb as Executor>::Error;
+
+    fn dialect(&self) -> &Self::Dialect {
+        self.0.dialect()
+    }
+
+    fn execute(&self, statement: &Statement, expect: Expect) -> Result<Outcome, Self::Error> {
+        self.0.execute(statement, expect)
+    }
+}
+
+impl Transactional for Unshared {
+    type Tx<'t> = <MemoryDb as Transactional>::Tx<'t>;
+
+    fn begin_with(&self, options: TxOptions) -> Result<Self::Tx<'_>, Self::Error> {
+        self.0.begin_with(options)
+    }
+}
+
 /// Why the write behind `error` was refused.
 fn refusal(error: &rupa::DatabaseError) -> Option<&WriteError> {
     match error.result_error() {
@@ -147,7 +181,8 @@ macro_rules! writes {
             [Some(9), Some(10)]
         );
 
-        let mut changed = created.clone();
+        let mut changed = created;
+
         changed.customer.name = "Ada L".into();
         orders.save(&changed)$(.$wait)?.expect("saves");
         changed.reviewer = Some(customer(None, "Grace"));
@@ -209,6 +244,15 @@ fn sync_repositories_write_nested_models() {
 }
 
 #[test]
+fn a_sync_repository_writes_a_nested_model_on_a_connection_that_is_not_sync() {
+    let orders = OrdersRepo::new(Unshared(database(), PhantomData));
+
+    let id = orders.add(&order()).expect("inserts");
+
+    assert_eq!(id, 1);
+}
+
+#[test]
 fn async_repositories_write_nested_models() {
     let db = database().into_async();
     let shared: Arc<dyn AsyncOrders> = Arc::new(AsyncOrdersRepo::new(database().into_async()));
@@ -255,13 +299,9 @@ fn a_nested_write_joins_the_transaction_of_its_repository() {
     let (db, order) = stored();
     let orders = OrdersRepo::new(&db);
     let tx = orders.open_tx(None).expect("transaction opens");
-    let renamed = OrderEdit {
-        customer: CustomerEdit {
-            name: "Ada L".into(),
-            ..order.customer.clone()
-        },
-        ..order.clone()
-    };
+    let mut renamed = order.clone();
+
+    renamed.customer.name = "Ada L".into();
 
     tx.save(&renamed).expect("saves");
     tx.add(&joined_models::order()).expect("inserts");
