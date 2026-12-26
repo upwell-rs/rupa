@@ -37,6 +37,7 @@ mod signature;
 mod slots;
 #[cfg(test)]
 mod tests;
+mod validate;
 
 use std::collections::BTreeSet;
 
