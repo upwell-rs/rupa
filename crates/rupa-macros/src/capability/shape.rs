@@ -126,6 +126,7 @@ pub fn updatable(input: DeriveInput) -> syn::Result<TokenStream> {
             ),
             _ => ids_message(ident),
         };
+
         (
             quote!(#ms::Keyed<<#entity as #ms::Entity>::Id>),
             write_key(&ms, &target, &fields),
