@@ -1,3 +1,5 @@
+use std::error::Error as StdError;
+
 use super::*;
 use crate::config::SqliteUrlError;
 use crate::exec::ExecError;
