@@ -833,12 +833,18 @@ statement, refuse a query with a hook (`LoadError`).
 
 ### Writing nested rows
 
+The user-facing rules are in the docs of `#[derive(Model)]`
+(`rupa-macros/src/doc/derive_model.md`). Three parts make a write: the type
+of the value chooses between a statement and a `Write`, the `Write` holds a
+graph of rows, and a `Script` runs that graph on a connection.
+
 `insert::<E>().value(..)` and `.values(..)` take an `InsertValue<E>`, and
 `update::<E>().one(..)` an `UpdateValue<E>` (`builder/value.rs`). The value's
 type decides what they give. Every `Insertable` and keyed `Updatable` shape
 is one through a blanket impl and gives the statement to go on building. A
-model with nested rows is no shape, since one statement would leave its
-nested rows out, and gives a `Write<R, W>` (`exec/graph`) instead.
+model with nested rows (a written join or `#[loaded]` list) is no shape,
+since one statement would leave its nested rows out, and gives a
+`Write<R, W>` (`exec/graph`) instead.
 
 A `Write` holds a `Graph`: the operations of the write, each referring to
 the keys of the rows before it, which it learns from `RETURNING` or, on
@@ -858,9 +864,10 @@ by those keys and runs their load hooks as any query does. That is part of
 the same transaction, so a read that fails undoes the write, and
 `WriteError::NotReadBack` is a model that its own inner join hides, or whose
 key the database changed unseen. An insert therefore reads by the key that
-`RETURNING` gives, also when the application supplied one. A flat
-insert of one row has it too. A flat `update.one(..)` is a plain statement
-and has not.
+`RETURNING` gives, also when the application supplied one. A shape that is
+also a model has `.returning_model()` on an insert of one row, `.value(..)`:
+it goes through `returning_id` and reads the row back. `update::<E>().one(..)`
+of such a shape is a plain statement and has none.
 
 What runs is a `Script` (`exec/graph/script.rs`): statements to execute, each
 fed its rows, without the types of the write. The loop that runs one in a
@@ -869,9 +876,10 @@ transaction or a savepoint is `run_atomically`, one for each mode.
 write behind `&dyn DynConnection` is all or nothing as well. The result is
 decoded inside the script, before the commit.
 
-`#[derive(Model)]` implements both traits for a model with written
-`#[loaded]` fields (`read_model/write/`), and adds their rows to the graph
-through `model/write/children.rs`. New rows that nothing refers to share
+`#[derive(Model)]` implements `InsertValue` and `UpdateValue` for a model
+with a written join or `#[loaded]` field (`read_model/write/`), and adds
+their rows to the graph through `model/write/joined.rs` and
+`model/write/children.rs`. New rows that nothing refers to share
 multi-row inserts, split at the dialect's parameter limit
 (`exec/graph/batch.rs`), and `delete` is one `DELETE .. NOT IN` where that
 fits (`exec/graph/delete.rs`). A row whose key the application supplies is
@@ -885,6 +893,21 @@ A zero or `NULL` supplied for an identity column is read back as if it were
 left out (`exec/graph/identity.rs`), because MySQL generates an id for it. On
 MySQL the zero is inserted as `LAST_INSERT_ID(0)`, so that `LAST_INSERT_ID()`
 finds the row also where `NO_AUTO_VALUE_ON_ZERO` has it stored as it is.
+
+A `#[repository]` method that writes can't ask what its value is: the macro
+sees only the name of the parameter's type. An `insert` therefore expands to
+the same code for a shape and for a model with nested rows, a call to a
+helper of `repo/method.rs` bounded by `InsertValue`. What that gives has to
+implement `InsertsAs` (`repo/written.rs`) for the method's return type,
+which picks the finisher: a count, an id, the stored rows or the model read
+back. An `update` that returns a count is built as the statement it always
+was, which a model with nested rows fails to compile. One that returns `()`
+or has `returning` goes through `UpdateValue` and `UpdatesAs`. A wrong return
+type is an error at those bounds. What a method runs is a `Run`
+(`repo/run.rs`): a `Query` or a `Write`, on whatever connection the
+repository holds. An insert of one shape that returns a count or the stored
+row keeps a statement built once (`InsertsOnce`). A model with nested rows
+has none, so that method is left out of what `rupa::verify!` renders.
 
 ## Pages
 

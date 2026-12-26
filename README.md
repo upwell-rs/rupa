@@ -214,6 +214,37 @@ and for a model's when the query runs, before it reaches the database (`ResultEr
 See [rupa, Diesel and SeaORM](docs/comparison.md) for the same tasks side by
 side, with what each does better.
 
+## Writing nested rows
+
+A `#[derive(Model)]` struct that reads an order can also save it, with the
+rows it joins and the lists it loads. Each field opts in, and a save is all
+or nothing:
+
+```rust
+#[derive(Model)]
+#[model(entity = Order, insert, update)]
+struct OrderEdit {
+    #[id] id: Option<i64>,              // `None`: not stored yet
+    note: String,
+    #[loaded(insert, update, delete)] lines: Vec<LineEdit>,
+}
+
+#[derive(Model)]
+#[model(entity = Line, insert(parent = order_id), update)]
+struct LineEdit { #[id] id: Option<i64>, sku: String }
+
+let id = insert::<Order>().value(&new_order).execute(&pool)?;   // the order, then its lines
+let mut order = select::<OrderEdit>().filter(|o| o.id.eq(id)).one().execute(&pool)?;
+order.lines.pop();                                              // `delete`: its row goes too
+update::<Order>().one(&order).execute(&pool)?;
+```
+
+A save overwrites every column the model holds, and `delete` removes the
+stored rows the list lacks, so read
+[writing with `#[derive(Model)]`](crates/rupa-macros/src/doc/derive_model.md#writing)
+first. For a patch or a small insert struct, use `Updatable` or
+`Insertable`.
+
 ## Entities from migrations
 
 `rupa-build` can generate an entity per table from your migrations, or from a
@@ -247,6 +278,7 @@ no database server, Docker, or database file.
 | [Repositories](crates/rupa/examples/sqlite_repository.rs) | `#[repository]` with a statically typed SQLite pool | `cargo run -p rupa --example sqlite_repository --features sqlite` |
 | [Repository CRUD](crates/rupa/examples/sqlite_repository_crud.rs) | Inserts with and without `returning`, one and many, get, patch, delete and a filtered select through subset shapes | `cargo run -p rupa --example sqlite_repository_crud --features sqlite` |
 | [Repository transaction](crates/rupa/examples/sqlite_repository_tx.rs) | Two repositories sharing one transaction by reference, explicit rollback and commit | `cargo run -p rupa --example sqlite_repository_tx --features sqlite` |
+| [Writing models](crates/rupa/examples/sqlite_model_writes.rs) | An order with its customer and lines inserted, edited and saved as one model | `cargo run -p rupa --example sqlite_model_writes --features sqlite` |
 | [Testing in memory](crates/rupa/examples/memory_repository_test/main.rs) | A service unit-tested through its repository on `MemoryDb`, no database at all, with an application error wrapping `rupa::DatabaseError` | `cargo test -p rupa --example memory_repository_test --features memory` |
 | [DSL and JSON](crates/rupa/examples/sqlite_dsl.rs) | Custom DSL lowering, JSON paths, dialect rendering, bound parameters | `cargo run -p rupa --example sqlite_dsl --features sqlite` |
 | [Dynamic connection](crates/rupa/examples/sqlite_config.rs) | `DbConfig`, runtime driver selection, raw DDL, async pooled repository | `cargo run -p rupa --example sqlite_config --features sqlite,dynamic` |

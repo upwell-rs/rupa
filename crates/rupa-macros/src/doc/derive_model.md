@@ -155,9 +155,18 @@ A plain field neither grouped nor determined by a grouped key (beside a
 
 ## Writing
 
-`#[model(entity = Order, insert, update)]` lets the struct write the
-table of `Order`, its own row. The value then works wherever an
-`Insertable` or `Updatable` shape does:
+`#[model(entity = Order, insert, update)]` lets the struct be written as
+well as read: its own row and, where a field asks for it, the rows of its
+[joins](#writing-the-row-of-a-join) and [lists](#writing-the-rows-of-a-list).
+`insert::<E>().value(&m)`, `.values(&models)` and `update::<E>().one(&m)`
+take the model. What they give depends on whether any field is written:
+
+| Model | `Insertable` / `Updatable` | `.value(&m)`, `.values(..)`, `.one(&m)` give |
+|---|---|---|
+| no written field | yes, as `insert` and `update` say | the statement of its row, to build on |
+| a written join or list | neither | a `Write` of all its rows, all or nothing |
+
+A model without a written field works wherever a shape does:
 
 ```ignore
 insert::<Order>().value(&m)                 // or .values(&rows)
@@ -170,18 +179,32 @@ fn add(&self, order: &OrderEdit) -> Result<u64, DatabaseError>;
 fn save(&self, order: &OrderEdit) -> Result<u64, DatabaseError>;
 ```
 
+A model with a written field is no shape, because a statement of its own row
+would leave the other rows out. So there is no `.on_conflict(..)`,
+`.apply(&m)` or `.filter(..)` on its writes. A builder that already has
+`.set(..)` or a filter refuses `.one(&m)` with `WriteError::Combined` before
+anything is sent. A `#[query(insert)]` or `#[query(update)]` method of a
+[repository](macro@crate::repository) takes such a model; a free `#[query]`
+function, which builds one statement, doesn't. A `Write` runs on a
+connection, a pool, an open transaction or `Database`.
+
+What is written of the model's own row:
+
 - `#[id]` marks the key fields, all of them, in the entity's order.
   `update` needs them. It takes no `generated`, since the entity says
   which columns the database generates.
 - A column the entity marks generated is read but never written.
 - A key field may be an `Option`, `None` for a row that is not stored
-  yet: `.one(&m)` then returns `KeyError::Missing`. With `insert`, only
-  a key the entity marks generated may be one. The application supplies
-  any other key, and `None` would be stored as NULL.
-- An update sets every column the model has, a `None` to NULL.
-- Aggregate fields are not written, and joined and `#[loaded]` fields
-  only with their own options, below. A model with `#[group_by]` or
-  aggregate fields can't have `insert` or `update`.
+  yet. An update of it then fails, with `KeyError::Missing`, or with
+  `WriteError::NoKey` for a model with a written field. With `insert`,
+  only a key the entity marks generated may be an `Option`. The
+  application supplies any other key, and `None` would be stored as NULL.
+- An update finds the row by the key and sets every other column the model
+  holds, a `None` to NULL. See [before you save](#before-you-save).
+- Columns of joined tables (`#[from(Table::column)]`) are read only, and
+  joined and `#[loaded]` fields are written only with their own options.
+- A model with `#[group_by]` or aggregate fields can't have `insert` or
+  `update`.
 - `insert(parent = column)` and `insert(parent = (a, b))` declare the
   columns that a parent supplies, so the row is inserted under that
   parent. Such a model is not `Insertable` on its own.
@@ -191,13 +214,74 @@ fn save(&self, order: &OrderEdit) -> Result<u64, DatabaseError>;
   a `#[from(Path::column)]` that names the model's own table by another
   path than `entity`'s. Write `#[from(column)]` for that one.
 
+### What a write gives back
+
+An insert ends in one of these:
+
+| Finisher | No written field | With a written join or list |
+|---|---|---|
+| none | not allowed: the insert needs a finisher | the id of the model's own row, a `Vec` of ids for `.values(..)` |
+| `.returning_id()` | the id of the one row, generated or supplied | the same |
+| `.returning_one()`, `.returning_all()` | the stored row or rows, as the entity; needs `RETURNING`, so not on MySQL | the models' own rows, as the entity, on every database |
+| `.affected()` | how many rows were inserted | how many of the models' own rows |
+| `.returning_model()` | the model as stored, after `.value(..)` | the model as stored, joins and lists included; a `Vec` in the order given for `.values(..)` |
+
+`.returning_id()` needs exactly one row, else it fails with
+`WriteError::NotOneRow` when it runs. So does `.returning_model()` on
+`.values(..)` of several models that have no written field.
+
+An update of a model with no written field is a statement: finish it with
+`.affected()`, or `.build::<bool>()`. A row that does not exist gives 0 or
+`false`. With a written join or list, executing gives `()` and a missing row
+is `WriteError::NotFound`; `.returning_model()` gives the model back.
+
+`.returning_model()` reads the model by its key in the transaction of the
+write, so when the read fails nothing is written. A model that its own joins
+leave out, such as one whose `#[inner_join]` finds no row, is
+`WriteError::NotReadBack`. So is one whose supplied key the database changed
+as it stored the row, where it does not say so: MySQL never does, and
+SQLite's `RETURNING` leaves out what triggers change.
+
+MySQL can't read back a key that a default or trigger generates. An id, row
+or model that needs such a key is `WriteError::KeyNotReturned`, raised
+before anything is sent.
+
+What a repository method gives back follows from its return type, see
+[`#[repository]`](macro@crate::repository).
+
+### `Model`, or `Insertable` and `Updatable`
+
+Write a `Model` when the struct you read is the one you save, or when the
+save has to write joined rows or lists. Otherwise the shape derives are
+smaller:
+
+- `Updatable` is a patch: a `None` field leaves its column as it is. A model
+  has no patch mode, and writes `None` as NULL.
+- `Insertable` is a plain input struct: only what an insert sets, with
+  nothing to read and no key to carry.
+
+### Before you save
+
+A save writes what the value holds, not what you changed in it.
+
+- An update overwrites every column the model holds, in its own row and in
+  the joined and listed rows that have `update`. A model loaded earlier can
+  undo someone else's change. Nothing checks for that: there is no version
+  column. To change a few columns, use an `Updatable` patch.
+- `delete` on a list deletes the stored rows that the list lacks, also rows
+  added after you loaded it. Never save a list that you filtered or cut
+  short yourself, or did not load: an empty one deletes them all. The
+  field's own `filter` is safe, as `delete` respects it.
+- A join that comes to refer to another row leaves the old one stored.
+- A save does not move a listed row to another parent
+  ([#384](https://github.com/upwell-rs/rupa/issues/384)). See the rules
+  [for lists](#writing-the-rows-of-a-list).
+
 ### Writing the rows of a list
 
 `#[loaded(insert, update, delete)]`, any of them beside the other
 arguments, writes the rows of a `#[loaded]` field with the row that
-holds it, through `insert::<E>().value(&m)` or `.values(&models)` and
-`update::<E>().one(&m)`, all or nothing. The rows are models of their
-own, to any depth, not entities:
+holds it. The rows are models of their own, to any depth, not entities:
 
 ```ignore
 #[derive(Model)]
@@ -262,9 +346,8 @@ update::<Order>().one(&order).execute(&db)?;
   With `insert` alone it stays as it is, and so do the rows below it.
 - The `delete` of every list of the model runs before its other lists are
   written, so that a unique value it frees can be used again. It respects
-  `filter`: rows the filter hides stay. It can't go with `limit`. A list
-  that was never loaded is empty, and deletes every row the filter
-  matches.
+  `filter`: rows the filter hides stay. It can't go with `limit`, which
+  leaves rows unloaded.
 - A model may have several lists of one table, by `filter` or by
   relation. A row that any written one holds is not deleted through
   another, so it can move between lists that differ by `filter`. It can't
@@ -280,30 +363,13 @@ update::<Order>().one(&order).execute(&db)?;
   a later list undoes an edit in an earlier one, and the save returns
   `Ok`. Such lists should not overlap, or only one of them should have
   `update`, whose edits are then the ones saved.
-- A model with a written list is no `Insertable` or `Updatable`, since a
-  statement of its own row would drop the list. So `.value(&m)` and
-  `.one(&m)` give a `Write` of all its rows instead of a statement to
-  build on: there is no `.on_conflict(..)`, `.apply(&m)` or `.filter(..)`.
-  A repository's `#[query(insert)]` and `#[query(update)]` methods take it
-  too; a free `#[query]` function, which builds one statement, doesn't.
-- An insert gives back the id of the model's own row, `.values(..)` those
-  of every model. `.returning_one()`, `.returning_all()` and `.affected()`
-  ask for the rows of the models themselves or their number instead.
-- `.returning_model()`, on an insert and on an update, gives back the whole
-  model as it is stored after the write: generated keys, what the database
-  filled in, joined rows and lists. `.values(..)` gives a `Vec` in the order
-  given. It is read by key in the same transaction, so when the read fails
-  nothing is written. That includes a model its own `#[inner_join]` hides,
-  as when the joined row is missing: `WriteError::NotReadBack`. So is one
-  whose supplied key the database changed as it stored the row without
-  giving the new one back, which MySQL never does.
 
 ### Writing the row of a join
 
 `#[inner_join(insert, update)]` and `#[left_join(insert, update)]`, either
 of them beside `via`, write the row the field joins with the row that
-refers to it, through the same methods and all or nothing. The joined row
-is a model of its own, which may join and write further rows:
+refers to it. The joined row is a model of its own, which may join and
+write further rows:
 
 ```ignore
 #[derive(Model)]
@@ -387,8 +453,6 @@ update::<Order>().one(&order).execute(&db)?;     // adds Grace, and the order re
   that the model's own options never run (`insert` runs with the model's
   `insert` and with its `update`); and one that the joined model lacks, or
   that inserts a model which needs a parent.
-- What a written list changes about `.value(&m)` and `.one(&m)`, above,
-  holds for a written join as well.
 
 A complete example, run on the in-memory backend:
 
