@@ -3,14 +3,17 @@
 //! no `.returning_model()`.
 use rupa::prelude::*;
 
+/// A user.
 #[derive(Entity)]
 #[entity(table = "users", insert, update)]
 pub struct User { #[id(generated)] id: i64, name: String }
 
+/// An insert shape, which is not a model.
 #[derive(Insertable)]
 #[insertable(entity = User)]
 pub struct NewUser { name: String }
 
+/// A model that updates only its own row.
 #[derive(Model)]
 #[model(entity = User, update)]
 pub struct Renamed { #[id] id: i64, name: String }

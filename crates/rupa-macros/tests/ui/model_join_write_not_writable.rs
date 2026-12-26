@@ -1,6 +1,7 @@
 //! A joined `insert` or `update` of a model, or of a table, that lacks it.
 use rupa::prelude::*;
 
+/// A table that takes new and changed rows.
 #[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "customers", insert, update)]
 pub struct Customer { #[id(generated)] id: i64, name: String }
@@ -10,6 +11,7 @@ pub struct Customer { #[id(generated)] id: i64, name: String }
 #[entity(table = "carriers", update)]
 pub struct Carrier { #[id(generated)] id: i64, name: String }
 
+/// An order, which refers to both.
 #[derive(Debug, Clone, PartialEq, Entity)]
 #[entity(table = "orders", insert, update)]
 pub struct Order {
@@ -22,10 +24,12 @@ pub struct Order {
     note: String,
 }
 
+/// A model that writes nothing.
 #[derive(Model)]
 #[model(entity = Customer)]
 pub struct ReadCustomer { #[id] id: i64, name: String }
 
+/// A model that only updates.
 #[derive(Model)]
 #[model(entity = Carrier, update)]
 pub struct CarrierEdit { #[id] id: Option<i64>, name: String }
