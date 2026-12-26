@@ -1,8 +1,8 @@
 //! The SQLite databases the cases run on: their tables and seeded rows.
 
-use rupa::PoolConfig;
 use rupa::prelude::*;
 use rupa::sync::Pool as _;
+use rupa::{CanInsert, Insertable, PoolConfig, Relation};
 use rupa_driver_rusqlite::{SqliteExecutor, SqliteManager, SqlitePool, SqliteTarget};
 
 use super::model::{
@@ -28,28 +28,28 @@ pub fn database(ddl: &str) -> SqliteExecutor {
 
 /// Inserts [`members`] into their table.
 pub fn seed_members(exec: &SqliteExecutor) {
-    insert::<Member>()
-        .values(&members())
+    seed_rows::<Member>(exec, &members(), "members seeded");
+}
+
+/// Inserts `rows` into the table of `T`; `seeded` says what a failure lacks.
+fn seed_rows<T>(exec: &SqliteExecutor, rows: &[T], seeded: &str)
+where
+    T: Relation + CanInsert + Insertable<T>,
+{
+    insert::<T>()
+        .values(rows)
         .affected()
         .execute(exec)
-        .expect("members seeded");
+        .expect(seeded);
 }
 
 fn seed(exec: &mut SqliteExecutor) {
     create_tables(exec, MEMBERS_SQLITE_DDL);
     create_tables(exec, HANDLES_SQLITE_DDL);
     seed_members(exec);
-    insert::<Handle>()
-        .values(&handles())
-        .affected()
-        .execute(exec)
-        .expect("handles seeded");
+    seed_rows::<Handle>(exec, &handles(), "handles seeded");
     create_tables(exec, SEATS_SQLITE_DDL);
-    insert::<Seat>()
-        .values(&seats())
-        .affected()
-        .execute(exec)
-        .expect("seats seeded");
+    seed_rows::<Seat>(exec, &seats(), "seats seeded");
 }
 
 /// An in-memory SQLite database seeded as [`seeded_pool`] is.
