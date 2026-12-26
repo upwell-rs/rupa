@@ -72,6 +72,7 @@ struct OrderEdit {
     lines: Vec<LineEdit>,
 }
 
+/// Orders placed and saved through a repository.
 #[repository]
 trait Orders {
     #[query(insert, returning)]
@@ -106,12 +107,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     let id = insert::<Order>().value(&order).execute(&pool)?;
+
     assert_eq!(id, 1);
 
     let mut stored = insert::<Order>()
         .value(&order)
         .returning_model()
         .execute(&pool)?;
+
     assert_eq!((stored.id, stored.customer.id), (Some(2), Some(2)));
     assert_eq!(
         stored.lines.iter().map(|line| line.id).collect::<Vec<_>>(),
@@ -128,6 +131,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .filter(|order| order.id.eq(2))
         .one()
         .execute(&pool)?;
+
     assert_eq!(saved.customer, stored.customer);
     assert_eq!(saved.lines[0], stored.lines[0]);
     assert_eq!(saved.lines[1].sku, "plum");
@@ -135,6 +139,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let orders = OrdersRepo::new(&pool);
     let mut placed = orders.place(&order)?;
+
     assert_eq!(placed.id, Some(3));
 
     placed.note = "second".into();
@@ -148,5 +153,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     println!("nested insert, returned model, edit, save and repository methods passed");
+
     Ok(())
 }
