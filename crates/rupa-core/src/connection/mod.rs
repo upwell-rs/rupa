@@ -44,6 +44,8 @@ use crate::dialect::Dialect;
 use crate::exec::Awaited;
 #[cfg(feature = "sync")]
 use crate::exec::Immediate;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::exec::graph::{self, Script};
 use crate::exec::{Engine, ExecError, Outcome};
 use crate::ir::Statement;
 use crate::prepared::Bound;
@@ -55,11 +57,14 @@ use crate::tx::TxOptions;
 pub use borrowed::{DynConnection, DynMode, RepoOn};
 #[cfg(feature = "sync")]
 #[doc(hidden)]
-pub use borrowed::{complete_dyn, complete_static_dyn};
+pub use borrowed::{complete_dyn, complete_static_dyn, complete_write_dyn};
 #[cfg(feature = "async")]
 #[doc(hidden)]
-pub use borrowed::{complete_dyn_awaited, complete_static_dyn_awaited};
+pub use borrowed::{complete_dyn_awaited, complete_static_dyn_awaited, complete_write_dyn_awaited};
 pub use complete::complete_static;
+#[cfg(any(feature = "sync", feature = "async"))]
+#[doc(hidden)]
+pub use complete::complete_write;
 #[cfg(feature = "sync")]
 pub use complete::{complete_now, complete_static_now};
 pub use portal::DynPortal;
@@ -139,6 +144,16 @@ pub trait Connection {
     ) -> Result<R, Self::Error>
     where
         Self::Mode: Token;
+
+    /// Runs `script`: in one transaction, a savepoint on a transaction,
+    /// unless it is a single statement. What repository methods do with a
+    /// `Write`; not public API.
+    #[doc(hidden)]
+    #[cfg(any(feature = "sync", feature = "async"))]
+    fn run_script(
+        &self,
+        script: &mut (dyn Script + Send),
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send;
 
     /// Opens a transaction with `options`; on a transaction, a savepoint
     /// (whose options must be the default).
@@ -223,6 +238,13 @@ pub trait Mode<E: ?Sized>: Token + Sized {
         now: Self::Now,
     ) -> Result<R, Self::Error>;
 
+    /// [`Connection::run_script`] on `engine`.
+    #[cfg(any(feature = "sync", feature = "async"))]
+    fn run_script(
+        engine: &E,
+        script: &mut (dyn Script + Send),
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send;
+
     /// [`Connection::begin_tx`] on `engine`.
     fn begin_tx(
         engine: &E,
@@ -272,6 +294,13 @@ impl<E: sync::Transactional + ?Sized> Mode<E> for Immediate {
 
     fn complete_now<R: QueryResult>(engine: &E, query: Query<R>, (): ()) -> Result<R, E::Error> {
         sync::Executor::run(engine, query)
+    }
+
+    fn run_script(
+        engine: &E,
+        script: &mut (dyn Script + Send),
+    ) -> impl Future<Output = Result<(), E::Error>> + Send {
+        ready(graph::sync::run_atomically(script, engine))
     }
 
     fn begin_tx(
@@ -326,6 +355,13 @@ impl<E: asynchronous::Transactional + ?Sized> Mode<E> for Awaited {
     #[cfg(feature = "sync")]
     fn complete_now<R: QueryResult>(_: &E, _: Query<R>, now: Infallible) -> Result<R, Self::Error> {
         match now {}
+    }
+
+    fn run_script(
+        engine: &E,
+        script: &mut (dyn Script + Send),
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        graph::asynchronous::run_atomically(script, engine)
     }
 
     fn begin_tx(
@@ -388,6 +424,14 @@ where
         now: <<E as Engine>::Mode as Token>::Now,
     ) -> Result<R, Self::Error> {
         <<E as Engine>::Mode as Mode<E>>::complete_now(self, query, now)
+    }
+
+    #[cfg(any(feature = "sync", feature = "async"))]
+    fn run_script(
+        &self,
+        script: &mut (dyn Script + Send),
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        <<E as Engine>::Mode as Mode<E>>::run_script(self, script)
     }
 
     fn begin_tx(

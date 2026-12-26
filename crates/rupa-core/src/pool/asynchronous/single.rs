@@ -10,6 +10,7 @@ use crate::asynchronous::{Executor, PoolCursor, Portal, TxConnection};
 use crate::connection::{DynConnection, DynPortal};
 use crate::dialect::Dialect as _;
 use crate::error::DatabaseError;
+use crate::exec::graph::{self, Script};
 use crate::exec::{Awaited, BoxFuture, ExecError, Outcome};
 use crate::ir::Statement;
 use crate::observe::Work;
@@ -188,6 +189,19 @@ where
             let conn = self.get().await.map_err(ExecError::into_error)?;
 
             conn.execute_bound(bound, expect)
+                .await
+                .map_err(ExecError::into_error)
+        })
+    }
+
+    fn run_script_dyn<'a>(
+        &'a self,
+        script: &'a mut (dyn Script + Send),
+    ) -> BoxFuture<'a, Result<(), DatabaseError>> {
+        Box::pin(async move {
+            let conn = self.get().await.map_err(ExecError::into_error)?;
+
+            graph::asynchronous::run_atomically(script, &conn)
                 .await
                 .map_err(ExecError::into_error)
         })

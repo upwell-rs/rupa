@@ -4,6 +4,10 @@ use std::fmt;
 use std::marker::PhantomData;
 
 use super::Graph;
+#[cfg(any(feature = "sync", feature = "async"))]
+use super::script::{Program, ReadBack};
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::dialect::DialectId;
 use crate::error::ResultError;
 use crate::value::Value;
 
@@ -15,9 +19,11 @@ use crate::value::Value;
 /// or a `Vec` of the ids of several, unless a finisher asks for something
 /// else: [`returning_id`](Self::returning_id),
 /// [`returning_one`](Self::returning_one),
-/// [`returning_all`](Self::returning_all), [`returning`](Self::returning) or
-/// [`affected`](Self::affected). An update ([`UpdateOf<E, M>`](UpdateOf))
-/// gives nothing back. A finished write has the default `W`.
+/// [`returning_all`](Self::returning_all), [`returning`](Self::returning),
+/// [`affected`](Self::affected) or `returning_model`, which gives the whole
+/// model or models with their nested rows. An update
+/// ([`UpdateOf<E, M>`](UpdateOf)) gives nothing back, unless its
+/// `returning_model` asks for the model. A finished write has the default `W`.
 ///
 /// It runs with [`execute`](crate::exec::Execute::execute), as a query does,
 /// on anything that opens transactions (its mode's `Transactional`): a
@@ -49,8 +55,23 @@ pub struct Write<R, W = ()> {
         not(any(feature = "sync", feature = "async")),
         expect(dead_code, reason = "only an execution mode reads the result")
     )]
-    read: fn(Vec<Value>) -> Result<R, ResultError>,
+    read: Read<R>,
     _w: PhantomData<fn() -> W>,
+}
+
+/// How a write makes its result `R` of the values its graph yields.
+pub(super) enum Read<R> {
+    /// It is those values.
+    Values(
+        #[cfg_attr(
+            not(any(feature = "sync", feature = "async")),
+            expect(dead_code, reason = "only an execution mode reads the result")
+        )]
+        fn(Vec<Value>) -> Result<R, ResultError>,
+    ),
+    /// It is read with more statements, by the keys that the values are.
+    #[cfg(any(feature = "sync", feature = "async"))]
+    Keys(fn(Vec<Value>, DialectId) -> Box<dyn ReadBack<R>>),
 }
 
 /// What a [`Write`] writes that inserts models `M` into `E`, each with its
@@ -79,6 +100,21 @@ impl<R, W> Write<R, W> {
         yields: fn(&mut Graph),
         read: fn(Vec<Value>) -> Result<R, ResultError>,
     ) -> Self {
+        Self::with(graph, yields, Read::Values(read))
+    }
+
+    /// A write that runs `graph`, and then what `read` makes of the keys that
+    /// `yields` has the graph yield.
+    #[cfg(any(feature = "sync", feature = "async"))]
+    pub(super) fn reading(
+        graph: Graph,
+        yields: fn(&mut Graph),
+        read: fn(Vec<Value>, DialectId) -> Box<dyn ReadBack<R>>,
+    ) -> Self {
+        Self::with(graph, yields, Read::Keys(read))
+    }
+
+    fn with(graph: Graph, yields: fn(&mut Graph), read: Read<R>) -> Self {
         Self {
             graph,
             yields,
@@ -89,16 +125,10 @@ impl<R, W> Write<R, W> {
 
     /// The write as it runs: its graph knows what to yield.
     #[cfg(any(feature = "sync", feature = "async"))]
-    pub(super) fn finished(mut self) -> Write<R> {
+    pub(crate) fn finished(mut self) -> Program<R> {
         (self.yields)(&mut self.graph);
 
-        Write::new(self.graph, self.read)
-    }
-
-    /// The result, once the graph has run to its end.
-    #[cfg(any(feature = "sync", feature = "async"))]
-    pub(super) fn finish(self) -> Result<R, ResultError> {
-        (self.read)(self.graph.finish()?)
+        Program::new(self.graph, self.read)
     }
 }
 

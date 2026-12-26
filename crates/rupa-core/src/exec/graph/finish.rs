@@ -114,7 +114,7 @@ impl<E: Entity, M, R> Write<R, InsertOf<E, M>> {
 }
 
 /// `values` as rows of `width` columns.
-fn in_rows(values: Vec<Value>, width: usize) -> Vec<Vec<Value>> {
+pub(super) fn in_rows(values: Vec<Value>, width: usize) -> Vec<Vec<Value>> {
     let mut rows = Vec::with_capacity(values.len() / width);
     let mut values = values.into_iter();
 

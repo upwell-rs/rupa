@@ -69,4 +69,12 @@ pub enum WriteError {
         /// The table.
         table: TableRef,
     },
+    /// `returning_model` found no row for a model that was written, because
+    /// the model's own joins leave it out: an `inner_join` that finds no row
+    /// does. The write is rolled back.
+    #[error("the model written to `{table}` can't be read back: its joins leave the row out")]
+    NotReadBack {
+        /// The table.
+        table: TableRef,
+    },
 }

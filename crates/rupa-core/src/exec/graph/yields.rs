@@ -8,6 +8,9 @@ use super::state::Graph;
 use crate::entity::Relation;
 use crate::value::Value;
 
+/// The value of a column of the row that the node is.
+type ReadColumn = fn(&mut Row, NodeId, &str) -> Input;
+
 impl Graph {
     /// How many models the graph inserts, those nested in them not counted.
     pub(super) fn roots(&self) -> usize {
@@ -21,12 +24,22 @@ impl Graph {
     ///
     /// If `E` has no key.
     pub(super) fn yield_keys<E: Relation>(&mut self) {
-        assert!(
-            !E::ID_COLUMNS.is_empty(),
-            "expected a table with a key to give back the id of a row of"
-        );
+        self.yield_ids::<E>(Row::column);
+    }
 
-        self.yield_roots(E::ID_COLUMNS.iter().copied(), Row::column);
+    /// Yields the ids to read the roots, rows of `E`, back by. Those of several
+    /// are as the database stored them, to tell the rows it gives apart; that
+    /// of a single one is only compared by the database.
+    ///
+    /// # Panics
+    ///
+    /// If `E` has no key.
+    #[cfg(any(feature = "sync", feature = "async"))]
+    pub(super) fn yield_read_keys<E: Relation>(&mut self) {
+        self.yield_ids::<E>(match self.roots() {
+            1 => Row::column,
+            _ => Row::stored,
+        });
     }
 
     /// Yields every column of the roots, rows of `E`, one row after the
@@ -58,10 +71,19 @@ impl Graph {
         self.yields = vec![Input::Value(Value::I64(count))];
     }
 
+    fn yield_ids<E: Relation>(&mut self, read: ReadColumn) {
+        assert!(
+            !E::ID_COLUMNS.is_empty(),
+            "expected a table with a key to give back the id of a row of"
+        );
+
+        self.yield_roots(E::ID_COLUMNS.iter().copied(), read);
+    }
+
     fn yield_roots(
         &mut self,
         columns: impl Iterator<Item = &'static str> + Clone,
-        read: fn(&mut Row, NodeId, &str) -> Input,
+        read: ReadColumn,
     ) {
         self.yields = Vec::new();
 

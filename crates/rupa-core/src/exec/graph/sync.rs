@@ -1,6 +1,6 @@
 //! Running a [`Write`] on a sync executor.
 
-use super::Write;
+use super::{Script, Write};
 use crate::dialect::Dialect;
 use crate::exec::{Buffered, Execute, Immediate, sealed};
 use crate::sync::{Executor, Transactional};
@@ -12,27 +12,44 @@ impl<E: Transactional + ?Sized, R, W> sealed::Sealed<E, Buffered<Immediate>> for
 impl<E: Transactional + ?Sized, R, W> Execute<E, Buffered<Immediate>> for Write<R, W> {
     #[allow(refining_impl_trait)]
     fn execute(self, engine: &E) -> Result<R, E::Error> {
-        let write = self.finished();
-        let dialect = engine.dialect().id();
+        let mut program = self.finished();
 
-        write.graph.ensure_runnable(dialect)?;
+        run_atomically(&mut program, engine)?;
 
-        match write.graph.is_one_statement(dialect) {
-            true => run(write, engine),
-            false => engine.transaction(|tx| run(write, tx)),
-        }
+        Ok(program.into_result())
     }
 }
 
-/// Runs every statement of `write` on `engine`, and reads its result.
-fn run<E: Executor + ?Sized, R>(mut write: Write<R>, engine: &E) -> Result<R, E::Error> {
+/// Runs `script` on `engine`, in a transaction where it takes more than one
+/// statement.
+pub(crate) fn run_atomically<E, S>(script: &mut S, engine: &E) -> Result<(), E::Error>
+where
+    E: Transactional + ?Sized,
+    S: Script + ?Sized,
+{
     let dialect = engine.dialect().id();
 
-    while let Some((statement, expect)) = write.graph.next(dialect)? {
+    script.ensure_runnable(dialect)?;
+
+    match script.is_one_statement(dialect) {
+        true => run(script, engine),
+        false => engine.transaction(|tx| run(script, tx)),
+    }
+}
+
+/// Runs every statement of `script` on `engine`.
+fn run<E, S>(script: &mut S, engine: &E) -> Result<(), E::Error>
+where
+    E: Executor + ?Sized,
+    S: Script + ?Sized,
+{
+    let dialect = engine.dialect().id();
+
+    while let Some((statement, expect)) = script.next(dialect)? {
         let outcome = engine.execute(statement, expect)?;
 
-        write.graph.feed(outcome)?;
+        script.feed(outcome)?;
     }
 
-    Ok(write.finish()?)
+    Ok(())
 }

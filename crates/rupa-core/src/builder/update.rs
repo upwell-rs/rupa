@@ -61,7 +61,8 @@ impl<E: Relation> UpdateBuilder<E> {
     /// or another `one`, the write fails with [`WriteError::Combined`] before
     /// anything is sent, or with the error of a key refused before. A row
     /// that does not exist is [`WriteError::NotFound`], and a model whose key
-    /// is `None` is [`WriteError::NoKey`].
+    /// is `None` is [`WriteError::NoKey`]. `returning_model` asks it for the
+    /// model as it is stored then; an update of a shape can't give that back.
     ///
     /// # Panics
     ///
