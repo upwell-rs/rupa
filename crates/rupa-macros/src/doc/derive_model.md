@@ -283,8 +283,9 @@ update::<Order>().one(&order).execute(&db)?;
 - A model with a written list is no `Insertable` or `Updatable`, since a
   statement of its own row would drop the list. So `.value(&m)` and
   `.one(&m)` give a `Write` of all its rows instead of a statement to
-  build on: there is no `.on_conflict(..)`, `.apply(&m)` or `.filter(..)`,
-  and `#[query(insert)]` and `#[query(update)]` don't take it.
+  build on: there is no `.on_conflict(..)`, `.apply(&m)` or `.filter(..)`.
+  A repository's `#[query(insert)]` and `#[query(update)]` methods take it
+  too; a free `#[query]` function, which builds one statement, doesn't.
 - An insert gives back the id of the model's own row, `.values(..)` those
   of every model. `.returning_one()`, `.returning_all()` and `.affected()`
   ask for the rows of the models themselves or their number instead.

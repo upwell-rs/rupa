@@ -1,0 +1,194 @@
+error[E0277]: a method that inserts `OrderEdit` can't return `String`
+  --> tests/ui/repo_write_nested_results.rs:24:53
+   |
+24 |     fn wrong_id(&self, order: &OrderEdit) -> Result<String, DatabaseError>;
+   |                                                     ^^^^^^ not what this insert gives back
+   |
+   = note: `#[query(insert)]` returns `u64`, `bool` or the id of the row; only models with nested rows give back the ids of several
+   = note: `#[query(insert, returning)]` returns rows of the entity, except for a model with nested rows: that is read back, as `OrderEdit` or `Vec<OrderEdit>`
+help: the trait `Method<String>` is not implemented for `InsertOne<'_, Order, OrderEdit, OneId<_>>`
+      but trait `Method<i64>` is implemented for `InsertOne<'_, Order, OrderEdit, OneId<repo::written::Known>>`
+  --> $WORKSPACE/crates/rupa-core/src/repo/method.rs
+   |
+   | / impl<E, V, K, R> Method<R> for InsertOne<'_, E, V, K>
+   | | where
+   | |     E: Relation,
+   | |     V: InsertValue<E, Insert: InsertsAs<V, K, R>>,
+   | |__________________________________________________^
+   = help: for that trait implementation, expected `i64`, found `String`
+   = note: required for `repo::method::InsertOne<'_, Order, OrderEdit, rupa::__macro_support::OneId<_>>` to implement `repo::method::Method<String>`
+note: required by a bound in `rupa::__macro_support::begin`
+  --> $WORKSPACE/crates/rupa-core/src/repo/method.rs
+   |
+   | pub fn begin<R, M: Method<R>>(method: M) -> M::Run {
+   |                    ^^^^^^^^^ required by this bound in `begin`
+
+error[E0277]: a method that inserts `OrderEdit` can't return `Vec<String>`
+  --> tests/ui/repo_write_nested_results.rs:27:57
+   |
+27 |     fn wrong_ids(&self, orders: &[OrderEdit]) -> Result<Vec<String>, DatabaseError>;
+   |                                                         ^^^ not what this insert gives back
+   |
+   = note: `#[query(insert)]` returns `u64`, `bool` or the id of the row; only models with nested rows give back the ids of several
+   = note: `#[query(insert, returning)]` returns rows of the entity, except for a model with nested rows: that is read back, as `OrderEdit` or `Vec<OrderEdit>`
+help: the trait `Method<Vec<String>>` is not implemented for `InsertEvery<Order, &[OrderEdit], ManyIds<_>>`
+      but trait `Method<Vec<i64>>` is implemented for `InsertEvery<Order, &[OrderEdit], ManyIds<repo::written::Known>>`
+  --> $WORKSPACE/crates/rupa-core/src/repo/method.rs
+   |
+   | / impl<'v, E, I, V, K, R> Method<R> for InsertEvery<E, I, K>
+   | | where
+   | |     E: Relation,
+   | |     I: IntoIterator<Item = &'v V>,
+   | |     V: InsertValue<E, InsertAll: InsertsAs<V, K, R>> + 'v,
+   | |__________________________________________________________^
+   = help: for that trait implementation, expected `i64`, found `String`
+   = note: required for `repo::method::InsertEvery<Order, &[OrderEdit], rupa::__macro_support::ManyIds<_>>` to implement `repo::method::Method<Vec<String>>`
+note: required by a bound in `rupa::__macro_support::begin`
+  --> $WORKSPACE/crates/rupa-core/src/repo/method.rs
+   |
+   | pub fn begin<R, M: Method<R>>(method: M) -> M::Run {
+   |                    ^^^^^^^^^ required by this bound in `begin`
+
+error[E0277]: a method that inserts `OrderEdit` can't return `Order`
+  --> tests/ui/repo_write_nested_results.rs:30:48
+   |
+30 |     fn row(&self, order: &OrderEdit) -> Result<Order, DatabaseError>;
+   |                                                ^^^^^ not what this insert gives back
+   |
+   = help: the trait `repo::written::InsertsOnce<Order, OrderEdit, rupa::__macro_support::Returned, Order>` is not implemented for `rupa::Write<i64, InsertOf<Order, OrderEdit>>`
+   = note: `#[query(insert)]` returns `u64`, `bool` or the id of the row; only models with nested rows give back the ids of several
+   = note: `#[query(insert, returning)]` returns rows of the entity, except for a model with nested rows: that is read back, as `OrderEdit` or `Vec<OrderEdit>`
+
+error[E0277]: a method that inserts `OrderEdit` can't return `Vec<Order>`
+  --> tests/ui/repo_write_nested_results.rs:33:52
+   |
+33 |     fn rows(&self, orders: &[OrderEdit]) -> Result<Vec<Order>, DatabaseError>;
+   |                                                    ^^^ not what this insert gives back
+   |
+   = note: `#[query(insert)]` returns `u64`, `bool` or the id of the row; only models with nested rows give back the ids of several
+   = note: `#[query(insert, returning)]` returns rows of the entity, except for a model with nested rows: that is read back, as `OrderEdit` or `Vec<OrderEdit>`
+help: the trait `Method<Vec<Order>>` is not implemented for `repo::method::InsertEvery<Order, &[OrderEdit], rupa::__macro_support::Returned>`
+      but trait `Method<Vec<OrderEdit>>` is implemented for it
+  --> $WORKSPACE/crates/rupa-core/src/repo/method.rs
+   |
+   | / impl<'v, E, I, V, K, R> Method<R> for InsertEvery<E, I, K>
+   | | where
+   | |     E: Relation,
+   | |     I: IntoIterator<Item = &'v V>,
+   | |     V: InsertValue<E, InsertAll: InsertsAs<V, K, R>> + 'v,
+   | |__________________________________________________________^
+   = help: for that trait implementation, expected `OrderEdit`, found `Order`
+   = note: required for `repo::method::InsertEvery<Order, &[OrderEdit], rupa::__macro_support::Returned>` to implement `repo::method::Method<Vec<Order>>`
+note: required by a bound in `rupa::__macro_support::begin`
+  --> $WORKSPACE/crates/rupa-core/src/repo/method.rs
+   |
+   | pub fn begin<R, M: Method<R>>(method: M) -> M::Run {
+   |                    ^^^^^^^^^ required by this bound in `begin`
+
+error[E0277]: a method that updates the row of `OrderEdit` can't return `Order`
+  --> tests/ui/repo_write_nested_results.rs:36:56
+   |
+36 |     fn updated_row(&self, order: &OrderEdit) -> Result<Order, DatabaseError>;
+   |                                                        ^^^^^ not what this update gives back
+   |
+   = help: the trait `repo::written::UpdatesAs<OrderEdit, Order>` is not implemented for `rupa::Write<(), UpdateOf<Order, OrderEdit>>`
+   = note: for a model with nested rows, `#[query(update)]` returns `()` and `#[query(update, returning)]` that model, read back
+   = note: for any other shape, `#[query(update)]` returns `u64` (rows updated) or `bool` (any updated)
+help: the trait `repo::method::Method<R>` is conditionally implemented for `repo::method::UpdateOne<'_, E, V>`
+  --> $WORKSPACE/crates/rupa-core/src/repo/method.rs
+   |
+   | / impl<E, V, R> Method<R> for UpdateOne<'_, E, V>
+   | | where
+   | |     E: Relation,
+   | |     V: UpdateValue<E, Update: UpdatesAs<V, R>>,
+   | |_______________________________---------------_^
+   |                                 |
+   |                                 unsatisfied requirement introduced here: `<OrderEdit as UpdateValue<Order>>::Update: repo::written::UpdatesAs<OrderEdit, Order>`
+   = note: required for `repo::method::UpdateOne<'_, Order, OrderEdit>` to implement `repo::method::Method<Order>`
+note: required by a bound in `rupa::__macro_support::begin`
+  --> $WORKSPACE/crates/rupa-core/src/repo/method.rs
+   |
+   | pub fn begin<R, M: Method<R>>(method: M) -> M::Run {
+   |                    ^^^^^^^^^ required by this bound in `begin`
+
+error[E0277]: `OrderEdit` is not an update shape for `_`
+  --> tests/ui/repo_write_nested_results.rs:38:13
+   |
+38 |     #[query(update)]
+   |             ^^^^^^ unsatisfied trait bound
+   |
+help: the trait `Updatable<_>` is not implemented for `OrderEdit`
+  --> tests/ui/repo_write_nested_results.rs:19:1
+   |
+19 | pub struct OrderEdit { #[id] id: Option<i64>, #[inner_join(insert, update)] customer: CustomerEdit }
+   | ^^^^^^^^^^^^^^^^^^^^
+   = note: derive `Updatable` on a patch struct with `#[updatable(entity = _)]`, or add `update` to `_`'s `#[entity(..)]` to write whole rows back by id
+   = note: for a `Model`, add `update` to its options and mark its key: `#[model(entity = _, update)]` and `#[id]`
+   = note: a `Model` that writes the rows of its `#[loaded]` fields is no update shape: only `update::<_>().one(..)` and repository methods that return `()` or, with `returning`, the model take one
+help: the trait `Updatable<Customer>` is implemented for `CustomerEdit`
+  --> tests/ui/repo_write_nested_results.rs:13:10
+   |
+13 | #[derive(Model)]
+   |          ^^^^^
+note: required by a bound in `rupa::rupa_core::capability::update_row`
+  --> $WORKSPACE/crates/rupa-core/src/capability.rs
+   |
+   | pub fn update_row<E: Relation, V: Updatable<E> + ?Sized>(
+   |                                   ^^^^^^^^^^^^ required by this bound in `update_row`
+   = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0599]: no method named `build` found for struct `rupa::Write<R, W>` in the current scope
+  --> tests/ui/repo_write_nested_results.rs:38:13
+   |
+21 | #[repository]
+   | ------------- method `build` is available on `UpdateBuilder<Order>`
+...
+38 |     #[query(update)]
+   |             ^^^^^^ method not found in `rupa::Write<(), UpdateOf<Order, OrderEdit>>`
+
+error[E0277]: a method that inserts `OrderEdit` can't return `Order`
+  --> tests/ui/repo_write_nested_results.rs:30:27
+   |
+30 |     fn row(&self, order: &OrderEdit) -> Result<Order, DatabaseError>;
+   |                           ^^^^^^^^^ not what this insert gives back
+   |
+   = help: the trait `repo::written::InsertsOnce<Order, OrderEdit, rupa::__macro_support::Returned, Order>` is not implemented for `rupa::Write<i64, InsertOf<Order, OrderEdit>>`
+   = note: `#[query(insert)]` returns `u64`, `bool` or the id of the row; only models with nested rows give back the ids of several
+   = note: `#[query(insert, returning)]` returns rows of the entity, except for a model with nested rows: that is read back, as `OrderEdit` or `Vec<OrderEdit>`
+note: required by a bound in `rupa::__macro_support::insert_query`
+  --> $WORKSPACE/crates/rupa-core/src/repo/method.rs
+   |
+   | pub const fn insert_query<E, V, K, R: 'static>() -> InsertQuery<R>
+...
+   |     V: InsertValue<E, Insert: InsertsOnce<E, V, K, R>>,
+   |                               ^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `insert_query`
+
+error[E0277]: `OrderEdit` is not an update shape for `_`
+  --> tests/ui/repo_write_nested_results.rs:39:31
+   |
+38 |     #[query(update)]
+   |             ------ required by a bound introduced by this call
+39 |     fn updated(&self, order: &OrderEdit) -> Result<u64, DatabaseError>;
+   |                               ^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `Updatable<_>` is not implemented for `OrderEdit`
+  --> tests/ui/repo_write_nested_results.rs:19:1
+   |
+19 | pub struct OrderEdit { #[id] id: Option<i64>, #[inner_join(insert, update)] customer: CustomerEdit }
+   | ^^^^^^^^^^^^^^^^^^^^
+   = note: derive `Updatable` on a patch struct with `#[updatable(entity = _)]`, or add `update` to `_`'s `#[entity(..)]` to write whole rows back by id
+   = note: for a `Model`, add `update` to its options and mark its key: `#[model(entity = _, update)]` and `#[id]`
+   = note: a `Model` that writes the rows of its `#[loaded]` fields is no update shape: only `update::<_>().one(..)` and repository methods that return `()` or, with `returning`, the model take one
+help: the trait `Updatable<Customer>` is implemented for `CustomerEdit`
+  --> tests/ui/repo_write_nested_results.rs:13:10
+   |
+13 | #[derive(Model)]
+   |          ^^^^^
+note: required by a bound in `UpdateBuilder::<E>::one_slots`
+  --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
+   |
+   | impl<E: Relation> UpdateBuilder<E> {
+...
+   |     pub fn one_slots<V: Updatable<E>>(mut self) -> Self
+   |                         ^^^^^^^^^^^^ required by this bound in `UpdateBuilder::<E>::one_slots`
+   = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)

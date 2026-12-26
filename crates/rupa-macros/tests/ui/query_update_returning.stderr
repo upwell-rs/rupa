@@ -1,0 +1,5 @@
+error: `update, returning` reads a model back with more statements, which takes a `#[repository]` method; a `#[query]` function builds one
+ --> tests/ui/query_update_returning.rs:6:9
+  |
+6 | #[query(update, returning)]
+  |         ^^^^^^

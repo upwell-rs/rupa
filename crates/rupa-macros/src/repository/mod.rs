@@ -55,6 +55,7 @@ mod statics;
 mod streamed;
 #[cfg(test)]
 mod tests;
+mod written;
 
 use proc_macro2::{Span, TokenStream};
 use quote::{ToTokens, format_ident, quote, quote_spanned};
@@ -64,8 +65,9 @@ use syn::{
     TypeParamBound,
 };
 
-use crate::query::{QueryAttr, Reader, Signature, called_functions, query_body};
+use crate::query::{QueryAttr, Reader, Signature, called_functions, query_body, respan};
 use statics::Static;
+use written::Written;
 
 /// One `#[query]` method of the trait.
 struct Method {
@@ -501,6 +503,25 @@ impl Target {
         }
     }
 
+    /// Runs `__query`, begun for a method that writes and returns a `result`,
+    /// on the target's connection: its result in sync mode, a future of it in
+    /// async mode.
+    fn run(self, mode: Mode, ms: &TokenStream, result: &Type) -> TokenStream {
+        let span = result.span();
+        let ms = respan(ms, span);
+
+        match (self, mode) {
+            (Self::Repo, Mode::Sync) => quote_spanned!(span=> #ms::Run::run_now(__query, &self.0)),
+            (Self::Repo, Mode::Async) => quote_spanned!(span=> #ms::Run::run(__query, &self.0)),
+            (Self::Borrowed, Mode::Sync) => {
+                quote_spanned!(span=> #ms::Run::run_dyn(__query, #ms::RepoOn::connection(self)))
+            }
+            (Self::Borrowed, Mode::Async) => quote_spanned! {span=>
+                #ms::Run::run_dyn_awaited(__query, #ms::RepoOn::connection(self))
+            },
+        }
+    }
+
     /// Converts the target's error into the method's `err`.
     fn error(self, ms: &TokenStream, err: &Type) -> TokenStream {
         match self {
@@ -522,6 +543,29 @@ fn query(m: &Method, ms: &TokenStream) -> syn::Result<TokenStream> {
     }
 
     query_body(ms, &m.attr, &sig)
+}
+
+/// The statement that makes `__query`, what each call of `m`, which streams
+/// nothing, runs, before anything is awaited; and what completes it on the
+/// target's connection.
+fn per_call(
+    m: &Method,
+    mode: Mode,
+    target: Target,
+    ms: &TokenStream,
+) -> syn::Result<(TokenStream, TokenStream)> {
+    let mut sig = Signature::from_sig(&m.item.sig, &m.attr)?;
+
+    sig.result = m.ok.clone();
+
+    Ok(match Written::of(m, &sig)? {
+        Some(written) => (written.begin(ms), target.run(mode, ms, &m.ok)),
+        None => {
+            let query = query(m, ms)?;
+
+            (quote!(let __query = { #query };), target.complete(mode, ms))
+        }
+    })
 }
 
 /// The implementation of one trait method: build the query, then run it on
@@ -577,8 +621,7 @@ fn method_impl(
         });
     }
 
-    let query = query(m, ms)?;
-    let complete = target.complete(mode, ms);
+    let (begin, complete) = per_call(m, mode, target, ms)?;
     let body = match mode {
         Mode::Sync => quote!(#complete.map_err(#error)),
         Mode::Async => {
@@ -587,7 +630,7 @@ fn method_impl(
     };
 
     let body = quote! {
-        let __query = { #query };
+        #begin
         #body
     };
 
@@ -628,11 +671,10 @@ fn inherent_fn(
     let body = match Static::of(tr, m, ms)? {
         Some(built) => built.body(Mode::Async, Target::Repo, ms, &error),
         None => {
-            let query = query(m, ms)?;
-            let complete = Target::Repo.complete(Mode::Async, ms);
+            let (begin, complete) = per_call(m, Mode::Async, Target::Repo, ms)?;
 
             quote! {
-                let __query = { #query };
+                #begin
                 async move { #complete.await.map_err(#error) }
             }
         }

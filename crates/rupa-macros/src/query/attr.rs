@@ -435,7 +435,7 @@ pub(crate) fn validate_crud(attr: &QueryAttr) -> syn::Result<()> {
     match attr.crud {
         None if attr.returning => Err(syn::Error::new(
             span,
-            "`returning` applies to `insert` and `upsert`",
+            "`returning` applies to `insert`, `update` and `upsert`",
         )),
         Some((Crud::Upsert, s)) => {
             if has_select_keys || attr.filter.is_some() {
@@ -489,8 +489,11 @@ pub(crate) fn validate_crud(attr: &QueryAttr) -> syn::Result<()> {
                         "`{name}` cannot be combined with `filter`, `order_by`, `limit`, `offset` or `sql`"
                     ),
                 ))
-            } else if attr.returning && c != Crud::Insert {
-                Err(syn::Error::new(s, "`returning` applies to `insert`"))
+            } else if attr.returning && c == Crud::Get {
+                Err(syn::Error::new(
+                    s,
+                    "`returning` applies to `insert`, `update` and `upsert`",
+                ))
             } else if attr.entity.is_some() && c != Crud::Insert {
                 Err(syn::Error::new(
                     s,

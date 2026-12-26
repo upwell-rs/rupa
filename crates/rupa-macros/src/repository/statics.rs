@@ -1,16 +1,19 @@
 //! Statements built once: each method whose statement doesn't depend on its
 //! values keeps it in a `static` beside the trait, built on its first call
 //! and rendered once per dialect; a call only binds its arguments, borrowed.
-//! A write of one value binds the values it lends: an insert's row, an
+//! A write of one value binds the values it lends: an upsert's row, an
 //! update's assignments and key, a delete's key. An update that leaves a
-//! column unchanged builds its own statement, as its assignments differ.
+//! column unchanged builds its own statement, as its assignments differ. An
+//! insert chooses by its value's type: a shape's row is bound, and a model
+//! with nested rows leaves the `static` unused (`written`).
 //! `<dyn Trait>::__rupa_statics()` lists them for `rupa::verify!`.
 
 use proc_macro2::{Span, TokenStream};
 use quote::{ToTokens, format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
-use syn::{Ident, ItemTrait};
+use syn::{Ident, ItemTrait, Type};
 
+use super::written::{Once, Written, begin};
 use super::{Method, Mode, Target};
 use crate::query::{Crud, Signature, built_once, query_body, single_generic, value_ref};
 
@@ -27,6 +30,9 @@ pub(super) struct Static {
     /// when it leaves a column unchanged) and the statement such a call
     /// builds instead.
     fallback: Option<(TokenStream, TokenStream)>,
+    /// For an insert, which only a shape builds once: the statement
+    /// that makes `__query`, what a call runs, and what the method returns.
+    insert: Option<(TokenStream, Type)>,
 }
 
 impl Static {
@@ -45,6 +51,14 @@ impl Static {
             return Ok(None);
         }
 
+        let name = format_ident!("__rupa_{}_{}", tr.ident, m.item.sig.ident);
+
+        if let Some(written) = Written::of(m, &sig)? {
+            return Ok(written
+                .once(ms)
+                .map(|once| Self::insert(name, &m.ok, &once, ms)));
+        }
+
         let fallback = match m.attr.crud {
             Some((Crud::Update, span)) => {
                 let (param, ty) = &sig.params[0];
@@ -59,19 +73,7 @@ impl Static {
         sig.slots = true;
 
         let query = query_body(ms, &m.attr, &sig)?;
-        let result = &m.ok;
-        let name = format_ident!("__rupa_{}_{}", tr.ident, m.item.sig.ident);
-        let item = quote! {
-            #[allow(non_upper_case_globals)]
-            static #name: #ms::StaticQuery<#result> = {
-                #[allow(clippy::clone_on_copy)]
-                fn build() -> #ms::Query<#result> {
-                    #query
-                }
-
-                #ms::StaticQuery::new(build)
-            };
-        };
+        let item = item(&name, &m.ok, &query, ms);
         let key = |entity: &dyn ToTokens, span: Span| {
             let (param, ty) = &sig.params[0];
             let key = value_ref(param, ty);
@@ -86,7 +88,7 @@ impl Static {
                 &single_generic(&m.ok, "Option").expect("checked by `query_body`"),
                 span,
             ),
-            Some((Crud::Insert | Crud::Upsert, span)) => {
+            Some((Crud::Upsert, span)) => {
                 let (param, ty) = &sig.params[0];
                 let value = value_ref(param, ty);
                 let entity = match &m.attr.entity {
@@ -133,7 +135,26 @@ impl Static {
             item,
             values,
             fallback,
+            insert: None,
         }))
+    }
+
+    /// The insert `once` with the result `ok`, whose statement the `static`
+    /// `name` holds.
+    fn insert(name: Ident, ok: &Type, once: &Once, ms: &TokenStream) -> Self {
+        let Once { query, call, value } = once;
+        let begin = begin(quote!(#call(#value, &#name)), ok, ms);
+
+        Self {
+            item: quote! {
+                #[allow(non_upper_case_globals)]
+                static #name: #ms::InsertQuery<#ok> = #query;
+            },
+            values: TokenStream::new(),
+            fallback: None,
+            insert: Some((begin, ok.clone())),
+            name,
+        }
     }
 
     /// The `static` item.
@@ -155,6 +176,7 @@ impl Static {
             name,
             values,
             fallback,
+            insert,
             ..
         } = self;
         let awaited = (mode == Mode::Async).then(|| quote!(.await));
@@ -170,12 +192,21 @@ impl Static {
                 #ms::complete_static_dyn_awaited(#ms::RepoOn::connection(self), &#name, __values)
             },
         };
-        let body = match fallback {
-            None => quote! {
+        let body = match (insert, fallback) {
+            (Some((begin, ok)), _) => {
+                let run = target.run(mode, ms, ok);
+
+                quote! {
+                    #begin
+
+                    #run #awaited .map_err(#error)
+                }
+            }
+            (None, None) => quote! {
                 #values
                 #run #awaited .map_err(#error)
             },
-            Some((row, query)) => {
+            (None, Some((row, query))) => {
                 let complete = target.complete(mode, ms);
 
                 quote! {
@@ -202,8 +233,24 @@ impl Static {
     }
 }
 
+/// The `static` `name` of a statement with the result `ok` that `query`
+/// builds.
+fn item(name: &Ident, ok: &Type, query: &TokenStream, ms: &TokenStream) -> TokenStream {
+    quote! {
+        #[allow(non_upper_case_globals)]
+        static #name: #ms::StaticQuery<#ok> = {
+            #[allow(clippy::clone_on_copy)]
+            fn build() -> #ms::Query<#ok> {
+                #query
+            }
+
+            #ms::StaticQuery::new(build)
+        };
+    }
+}
+
 /// `<dyn Trait>::__rupa_statics()`: each statement built once, by method
-/// name, for `rupa::verify!`.
+/// name, for `rupa::verify!`. An insert of a model with nested rows has none.
 pub(super) fn listing(
     tr: &ItemTrait,
     statics: &[(&Method, Static)],
@@ -213,8 +260,12 @@ pub(super) fn listing(
     let count = statics.len();
     let entries = statics.iter().map(|(m, s)| {
         let (method, name) = (m.item.sig.ident.to_string(), &s.name);
+        let listed = match s.insert {
+            Some(_) => quote!(#name.listed()),
+            None => quote!(::core::option::Option::Some(&#name)),
+        };
 
-        quote!((#method, &#name))
+        quote!((#method, #listed))
     });
 
     quote! {
@@ -222,9 +273,14 @@ pub(super) fn listing(
         impl dyn #trait_ident {
             #[doc(hidden)]
             #visibility fn __rupa_statics()
-                -> [(&'static str, &'static dyn #ms::StaticStatement); #count]
+                -> #ms::Vec<(&'static str, &'static dyn #ms::StaticStatement)>
             {
-                [#(#entries),*]
+                let __statics: [(
+                    &'static str,
+                    ::core::option::Option<&'static dyn #ms::StaticStatement>,
+                ); #count] = [#(#entries),*];
+
+                #ms::listed(__statics)
             }
         }
     }

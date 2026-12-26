@@ -56,6 +56,32 @@ pub(crate) fn is_many(ty: &Type) -> bool {
     matches!(inner, Type::Slice(_)) || single_generic(inner, "Vec").is_some()
 }
 
+/// The one parameter of a CRUD method that takes its value or its id.
+pub(crate) fn value_param<'a>(
+    attr: &QueryAttr,
+    sig: &'a Signature,
+) -> syn::Result<&'a (Ident, Type)> {
+    let (crud, span) = attr.crud.expect("checked by caller");
+
+    if let [param] = sig.params.as_slice() {
+        return Ok(param);
+    }
+
+    let what = match crud {
+        Crud::Get => "the id",
+        Crud::Insert => "the value(s) to insert",
+        Crud::Update => "the value describing the update",
+        Crud::Delete if attr.entity.is_some() => "the id",
+        Crud::Delete => "the value to delete (or name `entity` and take the id)",
+        Crud::Upsert => "the value(s) to insert or update",
+    };
+
+    Err(syn::Error::new(
+        span,
+        format!("this method takes exactly one parameter: {what}"),
+    ))
+}
+
 pub(crate) fn crud_body(
     ms: &TokenStream,
     attr: &QueryAttr,
@@ -91,20 +117,7 @@ pub(crate) fn crud_body(
         );
     }
 
-    let [(param, param_ty)] = sig.params.as_slice() else {
-        let what = match crud {
-            Crud::Get => "the id",
-            Crud::Insert => "the value(s) to insert",
-            Crud::Update => "the value describing the update",
-            Crud::Delete if attr.entity.is_some() => "the id",
-            Crud::Delete => "the value to delete (or name `entity` and take the id)",
-            Crud::Upsert => "the value(s) to insert or update",
-        };
-        return Err(syn::Error::new(
-            span,
-            format!("this method takes exactly one parameter: {what}"),
-        ));
-    };
+    let (param, param_ty) = value_param(attr, sig)?;
     let value = value_ref(param, param_ty);
 
     Ok(match crud {
@@ -151,6 +164,14 @@ pub(crate) fn crud_body(
             }
         }
         Crud::Update => {
+            if attr.returning {
+                return Err(syn::Error::new(
+                    span,
+                    "`update, returning` reads a model back with more statements, which takes a \
+                     `#[repository]` method; a `#[query]` function builds one",
+                ));
+            }
+
             if !matches!(shape, Shape::U64 | Shape::Bool) {
                 return Err(syn::Error::new(
                     sig.result_span,

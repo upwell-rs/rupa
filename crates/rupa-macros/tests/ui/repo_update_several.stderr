@@ -1,0 +1,5 @@
+error: an `update` takes one value
+  --> tests/ui/repo_update_several.rs:10:28
+   |
+10 |     fn write(&self, notes: &[Note]) -> Result<(), DatabaseError>;
+   |                            ^^^^^^^

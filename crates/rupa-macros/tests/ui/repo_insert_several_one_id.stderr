@@ -1,0 +1,5 @@
+error: an `insert` of several values returns `u64`, `bool` or, for models with nested rows, a `Vec` of their ids; add `returning` to get the stored row(s)
+  --> tests/ui/repo_insert_several_one_id.rs:10:47
+   |
+10 |     fn write(&self, notes: &[Note]) -> Result<i64, DatabaseError>;
+   |                                               ^^^
