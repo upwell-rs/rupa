@@ -6,7 +6,7 @@ use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use super::Pool;
-use crate::asynchronous::{Executor, PoolCursor, Portal, TxConnection};
+use crate::asynchronous::{Executor, Portal, TxConnection};
 use crate::connection::{DynConnection, DynPortal};
 use crate::dialect::Dialect as _;
 use crate::error::DatabaseError;
@@ -88,6 +88,13 @@ impl<E: TxConnection> Shared<E> {
             })
             .await
     }
+
+    /// [`get`](Self::get), with the driver's error erased.
+    async fn checkout(
+        &self,
+    ) -> Result<Pooled<futures_util::lock::OwnedMutexGuard<E>>, DatabaseError> {
+        self.get().await.map_err(ExecError::into_error)
+    }
 }
 
 impl<E: Executor> fmt::Debug for SingleConnection<E> {
@@ -133,33 +140,11 @@ where
     }
 }
 
-impl<E> Portal for SingleConnection<E>
-where
-    E: TxConnection + Portal + Sync + 'static,
-{
-    type Cursor<'c>
-        = PoolCursor<'c, Self>
-    where
-        Self: 'c;
-
-    fn cursor<'c>(
-        &'c self,
-        statement: Statement,
-        expect: Expect,
-        batch: Option<NonZeroUsize>,
-    ) -> Result<Self::Cursor<'c>, E::Error> {
-        Ok(PoolCursor::new(self, statement, expect, batch))
-    }
-
-    fn snapshot_cursor<'c>(
-        &'c self,
-        statement: Statement,
-        expect: Expect,
-        batch: Option<NonZeroUsize>,
-    ) -> Result<Self::Cursor<'c>, E::Error> {
-        Ok(PoolCursor::new(self, statement, expect, batch).in_snapshot())
-    }
-}
+crate::pool_executor!(
+    @async_portal
+    [E: TxConnection + Portal + Sync + 'static]
+    SingleConnection<E>
+);
 
 /// Runs a statement on the shared connection, waiting for it.
 impl<E> DynConnection<Awaited> for Shared<E>
@@ -172,7 +157,7 @@ where
         expect: Expect,
     ) -> BoxFuture<'a, Result<Outcome, DatabaseError>> {
         Box::pin(async move {
-            let conn = self.get().await.map_err(ExecError::into_error)?;
+            let conn = self.checkout().await?;
 
             conn.execute(statement, expect)
                 .await
@@ -186,7 +171,7 @@ where
         expect: Expect,
     ) -> BoxFuture<'a, Result<Outcome, DatabaseError>> {
         Box::pin(async move {
-            let conn = self.get().await.map_err(ExecError::into_error)?;
+            let conn = self.checkout().await?;
 
             conn.execute_bound(bound, expect)
                 .await
@@ -199,7 +184,7 @@ where
         script: &'a mut (dyn Script + Send),
     ) -> BoxFuture<'a, Result<(), DatabaseError>> {
         Box::pin(async move {
-            let conn = self.get().await.map_err(ExecError::into_error)?;
+            let conn = self.checkout().await?;
 
             graph::asynchronous::run_atomically(script, &conn)
                 .await
@@ -254,8 +239,6 @@ where
     /// A cursor that waits for the connection on its first poll and opens
     /// `parts` on it.
     fn lend(&self, parts: Parts) -> Box<dyn AsyncRowCursor<Error = DatabaseError> + '_> {
-        let checkout = async { self.get().await.map_err(ExecError::into_error) };
-
-        Box::new(LentCursor::new(checkout, parts))
+        Box::new(LentCursor::new(self.checkout(), parts))
     }
 }

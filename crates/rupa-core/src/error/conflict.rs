@@ -6,6 +6,7 @@ use crate::dialect::DialectId;
 /// executing, so none approximates it.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
+#[must_use]
 pub enum ConflictError {
     /// The conflict target names no column.
     #[error("the conflict target names no column")]

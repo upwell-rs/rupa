@@ -1,6 +1,6 @@
 //! The conditions the builders write: ANDed filters, and filters by key.
 
-use crate::column::ColumnMeta;
+use crate::column::{ColumnMeta, column_named};
 use crate::entity::{Entity, Relation};
 use crate::ir::{BinOp, ColumnRef, ExprNode, Slot};
 use crate::key::{IdArg, KeyError, key_values};
@@ -51,7 +51,7 @@ pub(crate) fn slots(first: usize, count: usize) -> impl Iterator<Item = ExprNode
 /// compares as its type.
 pub(crate) fn columns_equal(
     columns: &[&'static str],
-    metas: &[ColumnMeta],
+    metas: &'static [ColumnMeta],
     nodes: impl Iterator<Item = ExprNode>,
 ) -> ExprNode {
     columns
@@ -59,7 +59,7 @@ pub(crate) fn columns_equal(
         .zip(nodes)
         .map(|(c, node)| {
             let column = ExprNode::Column(ColumnRef::new(c));
-            let column = match metas.iter().find(|meta| meta.name == *c) {
+            let column = match column_named(metas, c) {
                 Some(meta) => ExprNode::of_type(column, meta.sql_type),
                 None => column,
             };

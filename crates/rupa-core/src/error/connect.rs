@@ -8,6 +8,7 @@ use super::DatabaseError;
 /// connection pool.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
+#[must_use]
 pub enum ConnectError {
     /// `driver` names no registered driver.
     #[error(

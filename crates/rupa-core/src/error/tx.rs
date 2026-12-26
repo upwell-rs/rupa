@@ -8,6 +8,7 @@ use super::{ErrorKind, TimeoutKind};
 /// Misuse of the transaction API.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
+#[must_use]
 pub enum TxError {
     /// A repository tried to use a transaction after commit or rollback.
     #[error("transaction context is closed")]

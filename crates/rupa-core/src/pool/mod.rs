@@ -175,6 +175,9 @@ macro_rules! pool_executor {
             }
         });
 
+        $crate::pool_executor!(@async_portal [$($generics)*] $pool);
+    };
+    (@async_portal [$($generics:tt)*] $pool:ty) => {
         impl<$($generics)*> $crate::asynchronous::Portal for $pool {
             type Cursor<'c>
                 = $crate::asynchronous::PoolCursor<'c, $pool>

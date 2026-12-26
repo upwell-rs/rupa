@@ -11,6 +11,7 @@ use crate::ir::{AggregateFn, SourceId, TableRef};
 /// [`Statement::check_sources`]: crate::ir::Statement::check_sources
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
+#[must_use]
 pub enum SourceError {
     /// A column whose handle was declared for one table, used on a row
     /// source of another: `select::<User>().filter(Post::ID.eq(5))` would
