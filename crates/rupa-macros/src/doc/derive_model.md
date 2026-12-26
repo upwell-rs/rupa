@@ -288,6 +288,12 @@ update::<Order>().one(&order).execute(&db)?;
 - An insert gives back the id of the model's own row, `.values(..)` those
   of every model. `.returning_one()`, `.returning_all()` and `.affected()`
   ask for the rows of the models themselves or their number instead.
+- `.returning_model()`, on an insert and on an update, gives back the whole
+  model as it is stored after the write: generated keys, what the database
+  filled in, joined rows and lists. `.values(..)` gives a `Vec` in the order
+  given. It is read by key in the same transaction, so when the read fails
+  nothing is written. That includes a model its own `#[inner_join]` hides,
+  as when the joined row is missing: `WriteError::NotReadBack`.
 
 ### Writing the row of a join
 

@@ -1,0 +1,24 @@
+//! `.returning_model()` reads a model back, so the written shape has to be
+//! one, and a model of one table is updated by a plain statement, which has
+//! no `.returning_model()`.
+use rupa::prelude::*;
+
+#[derive(Entity)]
+#[entity(table = "users", insert, update)]
+pub struct User { #[id(generated)] id: i64, name: String }
+
+#[derive(Insertable)]
+#[insertable(entity = User)]
+pub struct NewUser { name: String }
+
+#[derive(Model)]
+#[model(entity = User, update)]
+pub struct Renamed { #[id] id: i64, name: String }
+
+fn main() {
+    let new = NewUser { name: String::new() };
+    let _ = insert::<User>().value(&new).returning_model();
+
+    let renamed = Renamed { id: 1, name: String::new() };
+    let _ = update::<User>().one(&renamed).returning_model();
+}

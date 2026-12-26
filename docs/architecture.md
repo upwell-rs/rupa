@@ -851,6 +851,22 @@ executing without one, decides which columns are read back.
 `InsertRows::returning_id` gives a `Write` too, so the id of a flat insert
 comes back on every dialect.
 
+`.returning_model()` (`exec/graph/returning.rs`) gives back the models
+themselves, with their joined and `#[loaded]` rows. The operations learn the
+keys of the models' rows; after the last one, `ReadModels` selects the models
+by those keys and runs their load hooks as any query does. That is part of
+the same transaction, so a read that fails undoes the write, and
+`WriteError::NotReadBack` is a model that its own inner join hides. A flat
+insert of one row has it too. A flat `update.one(..)` is a plain statement
+and has not.
+
+What runs is a `Script` (`exec/graph/script.rs`): statements to execute, each
+fed its rows, without the types of the write. The loop that runs one in a
+transaction or a savepoint is `run_atomically`, one for each mode.
+`DynConnection::run_script_dyn` takes a `&mut dyn Script`, which is how a
+write behind `&dyn DynConnection` is all or nothing as well. The result is
+decoded inside the script, before the commit.
+
 `#[derive(Model)]` implements both traits for a model with written
 `#[loaded]` fields (`read_model/write/`), and adds their rows to the graph
 through `model/write/children.rs`. New rows that nothing refers to share
