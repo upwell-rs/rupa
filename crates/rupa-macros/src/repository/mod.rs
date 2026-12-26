@@ -48,26 +48,28 @@
 //! Generated code names `::rupa`; `#[repository(crate = path)]` names `path`
 //! instead, e.g. `rupa::core` for a crate that uses `rupa-core` directly.
 
+mod body;
 mod generic;
 mod implementation;
 mod lifetimes;
 mod statics;
 mod streamed;
+mod target;
 #[cfg(test)]
 mod tests;
 mod written;
 
 use proc_macro2::{Span, TokenStream};
-use quote::{ToTokens, format_ident, quote, quote_spanned};
-use syn::spanned::Spanned;
+use quote::{ToTokens, format_ident, quote};
 use syn::{
     FnArg, Item, ItemTrait, ReturnType, Signature as FnSignature, TraitItem, TraitItemFn, Type,
     TypeParamBound,
 };
 
-use crate::query::{QueryAttr, Reader, Signature, called_functions, query_body, respan};
+use crate::query::{QueryAttr, Reader, called_functions};
+use body::{inherent_fn, method_impl, query};
 use statics::Static;
-use written::Written;
+use target::Target;
 
 /// One `#[query]` method of the trait.
 struct Method {
@@ -476,217 +478,6 @@ fn emitted_signature<'a>(tr: &'a ItemTrait, m: &Method) -> &'a FnSignature {
             _ => None,
         })
         .expect("method is in the trait")
-}
-
-/// What an implementation runs its queries on.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Target {
-    /// The generated repository's own connection.
-    Repo,
-    /// The borrowed `&dyn DynConnection` of a `RepoOn`.
-    Borrowed,
-}
-
-impl Target {
-    /// Runs `__query` on the target's connection: its result in sync mode, a
-    /// future of it in async mode.
-    fn complete(self, mode: Mode, ms: &TokenStream) -> TokenStream {
-        match (self, mode) {
-            (Self::Repo, Mode::Sync) => quote!(#ms::complete_now(&self.0, __query)),
-            (Self::Repo, Mode::Async) => quote!(#ms::Connection::complete(&self.0, __query)),
-            (Self::Borrowed, Mode::Sync) => {
-                quote!(#ms::complete_dyn(#ms::RepoOn::connection(self), __query))
-            }
-            (Self::Borrowed, Mode::Async) => {
-                quote!(#ms::complete_dyn_awaited(#ms::RepoOn::connection(self), __query))
-            }
-        }
-    }
-
-    /// Runs `__query`, begun for a method that writes and returns a `result`,
-    /// on the target's connection: its result in sync mode, a future of it in
-    /// async mode.
-    fn run(self, mode: Mode, ms: &TokenStream, result: &Type) -> TokenStream {
-        let span = result.span();
-        let ms = respan(ms, span);
-
-        match (self, mode) {
-            (Self::Repo, Mode::Sync) => quote_spanned!(span=> #ms::Run::run_now(__query, &self.0)),
-            (Self::Repo, Mode::Async) => quote_spanned!(span=> #ms::Run::run(__query, &self.0)),
-            (Self::Borrowed, Mode::Sync) => {
-                quote_spanned!(span=> #ms::Run::run_dyn(__query, #ms::RepoOn::connection(self)))
-            }
-            (Self::Borrowed, Mode::Async) => quote_spanned! {span=>
-                #ms::Run::run_dyn_awaited(__query, #ms::RepoOn::connection(self))
-            },
-        }
-    }
-
-    /// Converts the target's error into the method's `err`.
-    fn error(self, ms: &TokenStream, err: &Type) -> TokenStream {
-        match self {
-            Self::Repo => {
-                quote!(|e| <#err as ::core::convert::From<#ms::DatabaseError>>::from(#ms::ExecError::into_error(e)))
-            }
-            Self::Borrowed => quote!(<#err as ::core::convert::From<#ms::DatabaseError>>::from),
-        }
-    }
-}
-
-/// The query-building block of `m`: its `#[query]` turned into builder calls.
-fn query(m: &Method, ms: &TokenStream) -> syn::Result<TokenStream> {
-    let mut sig = Signature::from_sig(&m.item.sig, &m.attr)?;
-
-    match m.stream {
-        Some(_) => sig.stream(&m.ok),
-        None => sig.result = m.ok.clone(),
-    }
-
-    query_body(ms, &m.attr, &sig)
-}
-
-/// The statement that makes `__query`, what each call of `m`, which streams
-/// nothing, runs, before anything is awaited; and what completes it on the
-/// target's connection.
-fn per_call(
-    m: &Method,
-    mode: Mode,
-    target: Target,
-    ms: &TokenStream,
-) -> syn::Result<(TokenStream, TokenStream)> {
-    let mut sig = Signature::from_sig(&m.item.sig, &m.attr)?;
-
-    sig.result = m.ok.clone();
-
-    Ok(match Written::of(m, &sig)? {
-        Some(written) => (written.begin(ms), target.run(mode, ms, &m.ok)),
-        None => {
-            let query = query_body(ms, &m.attr, &sig)?;
-
-            (quote!(let __query = { #query };), target.complete(mode, ms))
-        }
-    })
-}
-
-/// The implementation of one trait method: build the query, then run it on
-/// the target's connection. On the repository type, an async method boxes
-/// the future of its unboxed inherent twin (`inherent_fn`) instead. A
-/// streamed method reads the target's portal (`streamed::trait_body`).
-fn method_impl(
-    tr: &ItemTrait,
-    m: &Method,
-    mode: Mode,
-    target: Target,
-    ms: &TokenStream,
-    repo: &syn::Ident,
-) -> syn::Result<TokenStream> {
-    let emitted = emitted_signature(tr, m);
-    let span = m.item.sig.span();
-
-    if let Some(reader) = m.stream {
-        let body = streamed::trait_body(m, reader, target, ms)?;
-
-        return Ok(quote_spanned! {span=>
-            #[allow(clippy::clone_on_copy)]
-            #emitted {
-                #body
-            }
-        });
-    }
-
-    if (mode, target) == (Mode::Async, Target::Repo) {
-        let name = &emitted.ident;
-        let args = Signature::from_sig(&m.item.sig, &m.attr)?
-            .params
-            .into_iter()
-            .map(|(arg, _)| arg);
-        let body = quote!(#ms::RepoFuture::new(#repo::#name(self, #(#args),*)));
-
-        return Ok(quote_spanned! {span=>
-            #emitted {
-                #body
-            }
-        });
-    }
-
-    let error = target.error(ms, &m.err);
-
-    if let Some(built) = Static::of(tr, m, ms)? {
-        let body = built.body(mode, target, ms, &error);
-
-        return Ok(quote_spanned! {span=>
-            #emitted {
-                #body
-            }
-        });
-    }
-
-    let (begin, complete) = per_call(m, mode, target, ms)?;
-    let body = match mode {
-        Mode::Sync => quote!(#complete.map_err(#error)),
-        Mode::Async => {
-            quote!(#ms::RepoFuture::new(async move { #complete.await.map_err(#error) }))
-        }
-    };
-
-    let body = quote! {
-        #begin
-        #body
-    };
-
-    Ok(quote_spanned! {span=>
-        #[allow(clippy::clone_on_copy)]
-        #emitted {
-            #body
-        }
-    })
-}
-
-/// The inherent twin of the async method `m` on `{Trait}Repo<__C>`: the same
-/// name and parameters, returning an unboxed future that captures only
-/// `'rupa` and the types in scope. Method calls on a concrete repository
-/// resolve to it, so they don't box.
-fn inherent_fn(
-    tr: &ItemTrait,
-    m: &Method,
-    ms: &TokenStream,
-    visibility: &syn::Visibility,
-) -> syn::Result<TokenStream> {
-    let mut sig = emitted_signature(tr, m).clone();
-    let span = m.item.sig.span();
-    let (ok, err) = (&m.ok, &m.err);
-    let rupa = lifetimes::rupa();
-    let doc = format!(
-        "[`{}::{}`], returning an unboxed future.",
-        tr.ident, sig.ident
-    );
-    let error = Target::Repo.error(ms, err);
-
-    sig.output = syn::parse_quote! {
-        -> impl #ms::Future<Output = ::core::result::Result<#ok, #err>>
-            + #ms::Send
-            + use<#rupa, __C>
-    };
-
-    let body = match Static::of(tr, m, ms)? {
-        Some(built) => built.body(Mode::Async, Target::Repo, ms, &error),
-        None => {
-            let (begin, complete) = per_call(m, Mode::Async, Target::Repo, ms)?;
-
-            quote! {
-                #begin
-                async move { #complete.await.map_err(#error) }
-            }
-        }
-    };
-
-    Ok(quote_spanned! {span=>
-        #[doc = #doc]
-        #[allow(clippy::clone_on_copy, clippy::manual_async_fn)]
-        #visibility #sig {
-            #body
-        }
-    })
 }
 
 /// Expands `#[repository]`: on a trait, the trait and its repository type;
