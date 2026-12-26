@@ -7,7 +7,6 @@ use quote::{quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{Ident, Type, WherePredicate};
 
-use crate::column::bound_at;
 use crate::model::{mentions_param, option_inner};
 use crate::query::JoinOn;
 use crate::read_model::parse::{FieldKind, FieldWrites, ReadModel};
@@ -178,35 +177,24 @@ impl ReadModel {
     /// What writing the joined rows whose model mentions a type parameter
     /// needs for `kind`.
     pub(super) fn joined_bounds(&self, kind: WriteKind) -> Vec<WherePredicate> {
-        let ms = &self.ms;
-
         self.written_joins()
             .filter(|join| mentions_param(join.part, &self.params))
             .flat_map(|join| {
                 let part = join.part;
-                let base = quote!(<#part as #ms::Part>::Base);
                 let FieldWrites { insert, update, .. } = *join.writes;
-                let inserted = insert.into_iter().flat_map(|span| {
-                    [
-                        bound_at(span, quote!(#part: #ms::NestedInsert<#base>)),
-                        bound_at(span, quote!(#base: #ms::CanInsert)),
-                    ]
-                });
+                let inserted = insert
+                    .into_iter()
+                    .flat_map(|span| self.insert_bounds(part, span));
                 let bounds: Vec<_> = match kind {
                     WriteKind::Insert => inserted.collect(),
-                    WriteKind::Update => {
-                        let keyed = |span| bound_at(span, quote!(#part: #ms::KeyedModel<#base>));
-                        let updated =
-                            |span| bound_at(span, quote!(#part: #ms::NestedUpdate<#base>));
-
-                        join.writes
-                            .span()
-                            .map(keyed)
-                            .into_iter()
-                            .chain(update.map(updated))
-                            .chain(inserted)
-                            .collect()
-                    }
+                    WriteKind::Update => join
+                        .writes
+                        .span()
+                        .map(|span| self.keyed_bound(part, span))
+                        .into_iter()
+                        .chain(update.map(|span| self.update_bound(part, span)))
+                        .chain(inserted)
+                        .collect(),
                 };
 
                 bounds

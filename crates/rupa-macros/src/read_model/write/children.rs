@@ -181,32 +181,29 @@ impl ReadModel {
             .filter(|list| mentions_param(list.child, &self.params))
             .flat_map(|list| {
                 let child = list.child;
-                let base = quote!(<#child as #ms::Part>::Base);
                 let FieldWrites {
                     insert,
                     update,
                     delete,
                 } = *list.writes;
-                let inserts = insert.into_iter().flat_map(|span| {
-                    [
-                        bound_at(span, quote!(#child: #ms::NestedInsert<#base>)),
-                        bound_at(span, quote!(#base: #ms::CanInsert)),
-                    ]
-                });
-                let keyed = |span| bound_at(span, quote!(#child: #ms::KeyedModel<#base>));
-                let bounds: Vec<WherePredicate> =
-                    match kind {
-                        WriteKind::Insert => inserts.collect(),
-                        WriteKind::Update => inserts
+                let inserts = insert
+                    .into_iter()
+                    .flat_map(|span| self.insert_bounds(child, span));
+                let keyed = |span| self.keyed_bound(child, span);
+                let bounds: Vec<WherePredicate> = match kind {
+                    WriteKind::Insert => inserts.collect(),
+                    WriteKind::Update => {
+                        let base = quote!(<#child as #ms::Part>::Base);
+
+                        inserts
                             .chain(insert.map(keyed))
-                            .chain(update.map(|span| {
-                                bound_at(span, quote!(#child: #ms::NestedUpdate<#base>))
-                            }))
+                            .chain(update.map(|span| self.update_bound(child, span)))
                             .chain(update.map(keyed))
                             .chain(delete.map(keyed))
                             .chain(delete.map(|span| bound_at(span, quote!(#base: #ms::CanDelete))))
-                            .collect(),
-                    };
+                            .collect()
+                    }
+                };
 
                 bounds
             });
@@ -217,6 +214,40 @@ impl ReadModel {
             .extend(predicates.chain(self.joined_bounds(kind)));
 
         generics
+    }
+
+    /// What inserting the rows that the model `nested` reads needs, located
+    /// at the option `span`.
+    pub(super) fn insert_bounds(&self, nested: &Type, span: Span) -> [WherePredicate; 2] {
+        let ms = &self.ms;
+        let base = quote!(<#nested as #ms::Part>::Base);
+
+        [
+            bound_at(span, quote!(#nested: #ms::NestedInsert<#base>)),
+            bound_at(span, quote!(#base: #ms::CanInsert)),
+        ]
+    }
+
+    /// What telling the rows of the model `nested` apart by their keys needs,
+    /// located at the option `span`.
+    pub(super) fn keyed_bound(&self, nested: &Type, span: Span) -> WherePredicate {
+        let ms = &self.ms;
+
+        bound_at(
+            span,
+            quote!(#nested: #ms::KeyedModel<<#nested as #ms::Part>::Base>),
+        )
+    }
+
+    /// What updating the rows that the model `nested` reads needs, located
+    /// at the option `span`.
+    pub(super) fn update_bound(&self, nested: &Type, span: Span) -> WherePredicate {
+        let ms = &self.ms;
+
+        bound_at(
+            span,
+            quote!(#nested: #ms::NestedUpdate<<#nested as #ms::Part>::Base>),
+        )
     }
 
     fn written_lists(&self) -> Vec<WrittenList<'_>> {
