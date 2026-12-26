@@ -94,13 +94,15 @@ pub fn joined_writes_sync<E: Transactional>(e: &E) {
 
     order.payer = Some(buyer(None, "Cid", None));
 
-    update::<CartOrder>()
+    let saved = update::<CartOrder>()
         .one(&order)
+        .returning_model()
         .execute(e)
         .expect("saves the order");
 
     order.payer = Some(buyer(2, "Cid", None));
 
+    assert_eq!(saved, order);
     assert_eq!(load_order(e, id), order);
 
     let refused = OrderEdit {
