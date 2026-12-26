@@ -6,6 +6,7 @@ use crate::ir::{ColumnRef, ExprNode, Select, SourceId, Statement};
 use crate::query::{Expect, Output, Query, QueryResult};
 use crate::value::SqlType;
 
+use super::aggregate::group;
 use super::load::{Hook, Key, RowsOrPage, column_type, one_of, prepare, read_link};
 use super::plan::Plan;
 use super::traits::Part;
@@ -36,15 +37,22 @@ impl<M> KeyedRows<M> {
 }
 
 impl<M: Part> KeyedRows<M> {
-    /// The select of every row, with its key.
+    /// The select of every row, with its key. A grouped model is grouped by
+    /// the key too, so its one group is that row.
     pub(crate) fn select() -> Select {
         let (mut select, _) = Plan::of::<M>().into_select();
 
-        select.projection.extend(
-            M::Base::ID_COLUMNS
-                .iter()
-                .map(|column| ExprNode::Column(ColumnRef::of(SourceId(0), column))),
-        );
+        let keys = M::Base::ID_COLUMNS
+            .iter()
+            .map(|column| ExprNode::Column(ColumnRef::of(SourceId(0), column)));
+
+        if !select.group_by.is_empty() {
+            select.group_by.extend(keys.clone());
+        }
+
+        select.projection.extend(keys);
+        group(&mut select);
+
         select
     }
 

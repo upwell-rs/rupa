@@ -111,3 +111,55 @@ pub async fn case_write_returns_a_flat_model<E: Transactional>(e: &E) {
         ResultError::Write(WriteError::NotOneRow { rows: 2, .. })
     ));
 }
+
+/// The note of a cart as a group of its own, which is an insert shape too.
+#[derive(Debug, Clone, PartialEq, rupa::Insertable, rupa::Model)]
+#[insertable(entity = Cart)]
+#[model(entity = Cart)]
+pub struct GroupedNote {
+    #[group_by(note)]
+    note: String,
+}
+
+/// A note grouped by its key, since one field is an aggregate, which is an
+/// insert shape too.
+#[derive(Debug, Clone, PartialEq, rupa::Insertable, rupa::Model)]
+#[insertable(entity = Note)]
+#[model(entity = Note)]
+pub struct LongestNote {
+    title: String,
+    #[max(body)]
+    body: Option<String>,
+    pinned: bool,
+}
+
+/// A grouped model is read back as the group of its own row alone.
+pub async fn case_write_returns_a_grouped_model<E: Transactional>(e: &E) {
+    add(e, &note("same")).await;
+
+    let grouped = GroupedNote {
+        note: "same".into(),
+    };
+    let read = insert::<Cart>()
+        .value(&grouped)
+        .returning_model()
+        .execute(e)
+        .await
+        .expect("inserts the cart");
+
+    assert_eq!(read, grouped);
+
+    let longest = LongestNote {
+        title: "a".into(),
+        body: Some("b".into()),
+        pinned: false,
+    };
+    let read = insert::<Note>()
+        .value(&longest)
+        .returning_model()
+        .execute(e)
+        .await
+        .expect("inserts the note");
+
+    assert_eq!(read, longest);
+}

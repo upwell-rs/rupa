@@ -258,6 +258,7 @@ where
         case_write_returns_a_model_of_one_table,
         case_write_returning_a_hidden_model_keeps_nothing,
         case_write_returns_a_flat_model,
+        case_write_returns_a_grouped_model,
         case_write_through_a_dyn_connection,
     );
 }
