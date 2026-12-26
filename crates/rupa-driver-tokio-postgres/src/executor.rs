@@ -77,7 +77,7 @@ impl PgExecutor {
     /// sets this from
     /// [`PoolConfig::slow_statement`](rupa_core::config::PoolConfig::slow_statement).
     /// It has effect only with a feature that reports statements
-    /// (`tracing`).
+    /// (`tracing` or `log`).
     pub fn with_slow_statement(mut self, threshold: Duration) -> Self {
         self.slow = Slow::from(Some(threshold));
         self

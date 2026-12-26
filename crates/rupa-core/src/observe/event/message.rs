@@ -93,9 +93,9 @@ impl fmt::Display for Event<'_> {
 /// Writes a statement's text after what is said about it, if it may be
 /// reported.
 fn text(f: &mut fmt::Formatter<'_>, sql: SqlText<'_>) -> fmt::Result {
-    match sql {
-        SqlText::Fixed(sql) => write!(f, ": {sql}"),
-        SqlText::Runtime => Ok(()),
+    match sql.fixed() {
+        Some(sql) => write!(f, ": {sql}"),
+        None => Ok(()),
     }
 }
 

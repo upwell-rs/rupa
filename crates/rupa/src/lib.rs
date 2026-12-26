@@ -15,10 +15,14 @@
 //! | `tls-rustls` | TLS for every enabled networked driver |
 //! | `migrations` | explicit SQL/Rust migration catalogs and native SQLite apply |
 //! | `tracing` | spans and events for statements, transactions, connections and migrations, with failures and slow statements as warnings; not part of `full` |
+//! | `log` | the same events as `log` records, for applications that use the `log` crate; not part of `full` |
 //! | `full` | every driver, plus `dynamic` and `migrations` |
 //!
-//! What `tracing` reports isn't a stable interface yet: event targets, span
-//! names and field names may still change until 1.0.
+//! What `tracing` and `log` report isn't a stable interface yet: targets, span
+//! names, field names and record texts may still change until 1.0.
+//!
+//! With both `tracing` and `log`, nothing is written twice: rupa emits `tracing`
+//! events, which reach `log` only while no `tracing` subscriber has been set.
 //!
 //! # Execution modes
 //!

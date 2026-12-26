@@ -111,7 +111,8 @@ impl SqliteManager {
     /// Reports statements that run for `threshold` or longer on the
     /// connections it opens as slow; `None` reports none as slow. A pool
     /// whose [`PoolConfig::slow_statement`] is set uses that instead. It has
-    /// effect only with a feature that reports statements (`tracing`).
+    /// effect only with a feature that reports statements (`tracing` or
+    /// `log`).
     pub fn slow_statement(mut self, threshold: Option<Duration>) -> Self {
         self.slow = Slow::from(threshold);
 

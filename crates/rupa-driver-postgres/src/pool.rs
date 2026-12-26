@@ -74,8 +74,9 @@ impl PgManager {
 
     /// Reports statements that run for `threshold` or longer as warnings, on
     /// every connection; `None` leaves them unreported. It has effect only
-    /// with a feature that reports statements (`tracing`). A [`PgPool`] built
-    /// from a config that sets `slow_statement` uses the config's threshold.
+    /// with a feature that reports statements (`tracing` or `log`). A
+    /// [`PgPool`] built from a config that sets `slow_statement` uses the
+    /// config's threshold.
     pub fn slow_statement(mut self, threshold: Option<Duration>) -> Self {
         self.slow = Slow::from(threshold);
         self

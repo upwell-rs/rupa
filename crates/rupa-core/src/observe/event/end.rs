@@ -25,7 +25,7 @@ impl End {
     }
 
     /// The end as events spell it.
-    #[cfg(feature = "tracing")]
+    #[cfg(any(feature = "tracing", feature = "log"))]
     pub(in crate::observe) const fn as_str(self) -> &'static str {
         match self {
             Self::Succeeded => "succeeded",
@@ -35,7 +35,7 @@ impl End {
     }
 
     /// The kind of the failure, if it failed.
-    #[cfg(feature = "tracing")]
+    #[cfg(any(feature = "tracing", feature = "log"))]
     pub(in crate::observe) const fn error_type(self) -> Option<ErrorKind> {
         match self {
             Self::Failed(kind) => Some(kind),
@@ -97,7 +97,7 @@ impl TransactionEnd {
     }
 
     /// The step that failed, if one did.
-    #[cfg(feature = "tracing")]
+    #[cfg(any(feature = "tracing", feature = "log"))]
     pub(in crate::observe) const fn failed_step(self) -> Option<TransactionStep> {
         match self {
             Self::Failed { step, .. } => Some(step),
@@ -106,7 +106,7 @@ impl TransactionEnd {
     }
 
     /// The kind of the failure, if it failed.
-    #[cfg(feature = "tracing")]
+    #[cfg(any(feature = "tracing", feature = "log"))]
     pub(in crate::observe) const fn error_type(self) -> Option<ErrorKind> {
         match self {
             Self::Failed { kind, .. } => Some(kind),

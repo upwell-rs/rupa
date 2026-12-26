@@ -28,8 +28,8 @@ pub struct PoolConfig {
     #[serde(with = "duration::max_lifetime")]
     pub max_lifetime: Option<Duration>,
     /// Statements that run this long or longer are reported as warnings.
-    /// `None` reports none as slow. It has no effect unless a feature that
-    /// logs statements is on. Default: none.
+    /// `None` reports none as slow. It has no effect unless the `tracing` or
+    /// `log` feature is on. Default: none.
     #[serde(with = "duration::slow_statement")]
     pub slow_statement: Option<Duration>,
 }

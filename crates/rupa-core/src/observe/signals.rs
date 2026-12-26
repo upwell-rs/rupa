@@ -5,8 +5,11 @@ use super::event::{Event, Level};
 use crate::dialect::DialectId;
 
 /// The signals this build reports to.
-#[cfg(not(feature = "tracing"))]
+#[cfg(not(any(feature = "tracing", feature = "log")))]
 pub(super) type Active = super::silent::Silent;
+/// The signals this build reports to.
+#[cfg(all(feature = "log", not(feature = "tracing")))]
+pub(super) type Active = super::records::Records;
 /// The signals this build reports to.
 #[cfg(feature = "tracing")]
 pub(super) type Active = super::spans::Spans;

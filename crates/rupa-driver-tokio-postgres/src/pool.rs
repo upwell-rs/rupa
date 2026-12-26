@@ -118,7 +118,7 @@ impl PgManager {
     /// Reports a connection's statement that takes `threshold` or longer as
     /// slow (`None`: none is). A threshold in the config of [`PgPool::new`]
     /// replaces this one. It has effect only with a feature that reports
-    /// statements (`tracing`).
+    /// statements (`tracing` or `log`).
     pub fn slow_statement(mut self, threshold: Option<Duration>) -> Self {
         self.slow = Slow::from(threshold);
         self

@@ -75,8 +75,8 @@ impl<DB: Backend> SqlxExecutor<DB> {
     }
 
     /// Reports a statement that runs for `threshold` or longer as slow. It
-    /// has effect only with a feature that reports statements (`tracing`).
-    /// A pool sets it from
+    /// has effect only with a feature that reports statements (`tracing` or
+    /// `log`). A pool sets it from
     /// [`PoolConfig::slow_statement`](rupa_core::config::PoolConfig::slow_statement).
     pub fn with_slow_statement(mut self, threshold: Duration) -> Self {
         self.slow = Slow::from(Some(threshold));

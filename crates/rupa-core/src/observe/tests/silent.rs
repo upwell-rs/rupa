@@ -1,5 +1,5 @@
-//! The active signals, with no subscriber: results pass through. Without a
-//! feature that listens, observations are free too.
+//! The active signals, with no subscriber or logger: results pass through.
+//! Without a feature that listens, observations are free too.
 
 use std::future;
 use std::pin::pin;
@@ -50,11 +50,11 @@ fn results_pass_through() {
     assert_eq!(inside, 3);
     assert_eq!(inside_too, Poll::Ready(4));
 
-    #[cfg(not(feature = "tracing"))]
+    #[cfg(not(any(feature = "tracing", feature = "log")))]
     assert_eq!(crate::observe::clock::READS.get(), 0);
 }
 
-#[cfg(not(feature = "tracing"))]
+#[cfg(not(any(feature = "tracing", feature = "log")))]
 #[test]
 fn an_observation_takes_no_space() {
     let run = future::ready(Ok::<_, Refused>(1_u64));
@@ -84,9 +84,9 @@ fn every_kind_of_work_passes_its_result_through() {
         let size = size_of_val(&run);
         let mut observed = pin!(work.awaited(run));
 
-        #[cfg(not(feature = "tracing"))]
+        #[cfg(not(any(feature = "tracing", feature = "log")))]
         assert_eq!(size_of_val(&*observed), size);
-        #[cfg(feature = "tracing")]
+        #[cfg(any(feature = "tracing", feature = "log"))]
         assert!(size_of_val(&*observed) > size);
 
         assert!(matches!(work.now(|| Ok::<_, Refused>(1)), Ok(1)));
@@ -98,7 +98,7 @@ fn every_kind_of_work_passes_its_result_through() {
 
     fetches.failed(&Refused);
 
-    #[cfg(not(feature = "tracing"))]
+    #[cfg(not(any(feature = "tracing", feature = "log")))]
     {
         assert_eq!(Arc::strong_count(&text), 1);
         assert_eq!(crate::observe::clock::READS.get(), 0);

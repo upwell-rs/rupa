@@ -1,18 +1,11 @@
 //! Connections, migrations, schema changes and the later rows of a stream.
 
-use std::sync::Arc;
-
 use tracing::Level;
 
 use super::capture::Capture;
 use crate::dialect::DialectId;
-use crate::ir::TableRef;
-use crate::observe::test_support::{Refused, info};
-use crate::observe::{
-    Fetches, MigrationCommand, MigrationDirection, MigrationInfo, MigrationRun, MigrationVersion,
-    SchemaChange, SqlText, Work,
-};
-use crate::schema::SchemaOp;
+use crate::observe::test_support::{Refused, fail_later_fetches, migration, run, schema_change};
+use crate::observe::{MigrationCommand, MigrationDirection, MigrationVersion, Work};
 
 const DIALECT: DialectId = DialectId::Postgres;
 
@@ -44,17 +37,13 @@ fn a_failed_connection_is_a_warning_with_nothing_but_its_kind() {
 #[test]
 fn a_schema_change_belongs_to_its_migration_and_that_to_its_run() {
     let capture = Capture::new(Level::TRACE);
-    let op = SchemaOp::DropTable(TableRef::new("made_at_run_time"));
-    let run = MigrationRun::new(DIALECT, Some("app"), MigrationCommand::Revert);
     let version = MigrationVersion::new(12, 4);
-    let migration = MigrationInfo::new(DIALECT, "app", version, MigrationDirection::Undo);
 
     capture
         .during(|| {
-            Work::MigrationRun(run).now(|| {
-                Work::Migration(migration).now(|| {
-                    Work::SchemaChange(SchemaChange::of(DIALECT, &op)).now(|| Ok::<_, Refused>(()))
-                })
+            run(DIALECT, Some("app"), MigrationCommand::Revert).now(|| {
+                migration(DIALECT, version, MigrationDirection::Undo)
+                    .now(|| schema_change(DIALECT).now(|| Ok::<_, Refused>(())))
             })
         })
         .expect("it succeeds");
@@ -104,18 +93,8 @@ fn a_schema_change_belongs_to_its_migration_and_that_to_its_run() {
 #[test]
 fn a_failed_later_fetch_is_one_warning_without_run_time_text() {
     let capture = Capture::new(Level::TRACE);
-    let text = Arc::from("SELECT $1");
 
-    capture.during(|| {
-        for sql in [SqlText::Fixed(&text), SqlText::Runtime] {
-            let mut fetches = Fetches::of(info(sql), &text);
-
-            fetches.failed(&Refused);
-            fetches.failed(&Refused);
-        }
-
-        drop(Fetches::of(info(SqlText::Fixed(&text)), &text));
-    });
+    capture.during(fail_later_fetches);
 
     let log = capture.log();
     let texts: Vec<_> = log

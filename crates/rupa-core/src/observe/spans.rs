@@ -7,12 +7,16 @@ use tracing::dispatcher::has_been_set;
 use tracing::field::{Empty, debug};
 use tracing::{Span, debug_span};
 
+use super::Work;
 use super::event::target::{
     CONNECTION_TARGET, FETCH_TARGET, MIGRATION_TARGET, STATEMENT_TARGET, TRANSACTION_TARGET,
 };
 use super::event::{Event, Level, TransactionStep};
+use super::fields::{
+    COMMAND, DB_OPERATION, DB_QUERY_TEXT, DB_SYSTEM, DEPTH, DIRECTION, ELAPSED_SECONDS, ERROR_TYPE,
+    FAILED_STEP, KIND, OUTCOME, SLOW, STREAM, VERSION,
+};
 use super::signals::Signals;
-use super::{SqlText, Work};
 use crate::dialect::DialectId;
 
 /// Writes `$event` at `$level`, a constant of the call site in `tracing`,
@@ -50,45 +54,45 @@ impl Signals for Spans {
             Work::Statement { info, .. } => debug_span!(
                 target: STATEMENT_TARGET,
                 "statement",
-                db.system.name = info.dialect.as_str(),
-                db.operation.name = info.operation.as_str(),
-                db.query.text = fixed(info.sql),
-                outcome = Empty,
-                error.type = Empty,
+                { DB_SYSTEM } = info.dialect.as_str(),
+                { DB_OPERATION } = info.operation.as_str(),
+                { DB_QUERY_TEXT } = info.sql.fixed(),
+                { OUTCOME } = Empty,
+                { ERROR_TYPE } = Empty,
             ),
             Work::Connection(dialect) => debug_span!(
                 target: CONNECTION_TARGET,
                 "connect",
-                db.system.name = dialect.as_str(),
-                outcome = Empty,
-                error.type = Empty,
+                { DB_SYSTEM } = dialect.as_str(),
+                { OUTCOME } = Empty,
+                { ERROR_TYPE } = Empty,
             ),
             Work::MigrationRun(run) => debug_span!(
                 target: MIGRATION_TARGET,
                 "migration_run",
-                db.system.name = run.dialect.as_str(),
-                stream = run.stream,
-                command = run.command.as_str(),
-                outcome = Empty,
-                error.type = Empty,
+                { DB_SYSTEM } = run.dialect.as_str(),
+                { STREAM } = run.stream,
+                { COMMAND } = run.command.as_str(),
+                { OUTCOME } = Empty,
+                { ERROR_TYPE } = Empty,
             ),
             Work::Migration(info) => debug_span!(
                 target: MIGRATION_TARGET,
                 "migration",
-                db.system.name = info.dialect.as_str(),
-                stream = info.stream,
-                version = %info.version,
-                direction = info.direction.as_str(),
-                outcome = Empty,
-                error.type = Empty,
+                { DB_SYSTEM } = info.dialect.as_str(),
+                { STREAM } = info.stream,
+                { VERSION } = %info.version,
+                { DIRECTION } = info.direction.as_str(),
+                { OUTCOME } = Empty,
+                { ERROR_TYPE } = Empty,
             ),
             Work::SchemaChange(change) => debug_span!(
                 target: MIGRATION_TARGET,
                 "schema_change",
-                db.system.name = change.dialect().as_str(),
-                kind = change.kind().as_str(),
-                outcome = Empty,
-                error.type = Empty,
+                { DB_SYSTEM } = change.dialect().as_str(),
+                { KIND } = change.kind().as_str(),
+                { OUTCOME } = Empty,
+                { ERROR_TYPE } = Empty,
             ),
         }
     }
@@ -101,11 +105,11 @@ impl Signals for Spans {
         debug_span!(
             target: TRANSACTION_TARGET,
             "transaction",
-            db.system.name = dialect.as_str(),
-            depth,
-            outcome = Empty,
-            failed_step = Empty,
-            error.type = Empty,
+            { DB_SYSTEM } = dialect.as_str(),
+            { DEPTH } = depth,
+            { OUTCOME } = Empty,
+            { FAILED_STEP } = Empty,
+            { ERROR_TYPE } = Empty,
         )
     }
 
@@ -122,7 +126,7 @@ impl Signals for Spans {
             | Event::SchemaChange { end, .. } => (end.as_str(), end.error_type()),
             Event::Transaction { end, .. } => {
                 if let Some(step) = end.failed_step() {
-                    span.record("failed_step", step.as_str());
+                    span.record(FAILED_STEP, step.as_str());
                 }
 
                 (end.as_str(), end.error_type())
@@ -130,10 +134,10 @@ impl Signals for Spans {
             Event::FetchFailed { .. } => return,
         };
 
-        span.record("outcome", outcome);
+        span.record(OUTCOME, outcome);
 
         if let Some(kind) = kind {
-            span.record("error.type", debug(kind));
+            span.record(ERROR_TYPE, debug(kind));
         }
     }
 
@@ -145,20 +149,20 @@ impl Signals for Spans {
                 elapsed,
                 slow,
             } => write_event!(level, event, STATEMENT_TARGET, {
-                db.system.name = info.dialect.as_str(),
-                db.operation.name = info.operation.as_str(),
-                db.query.text = fixed(info.sql),
-                outcome = end.as_str(),
-                error.type = end.error_type().map(debug),
-                elapsed_seconds = elapsed.as_secs_f64(),
-                slow = *slow,
+                { DB_SYSTEM } = info.dialect.as_str(),
+                { DB_OPERATION } = info.operation.as_str(),
+                { DB_QUERY_TEXT } = info.sql.fixed(),
+                { OUTCOME } = end.as_str(),
+                { ERROR_TYPE } = end.error_type().map(debug),
+                { ELAPSED_SECONDS } = elapsed.as_secs_f64(),
+                { SLOW } = *slow,
             }),
             Event::FetchFailed { info, kind } => write_event!(level, event, FETCH_TARGET, {
-                db.system.name = info.dialect.as_str(),
-                db.operation.name = info.operation.as_str(),
-                db.query.text = fixed(info.sql),
-                outcome = "failed",
-                error.type = debug(kind),
+                { DB_SYSTEM } = info.dialect.as_str(),
+                { DB_OPERATION } = info.operation.as_str(),
+                { DB_QUERY_TEXT } = info.sql.fixed(),
+                { OUTCOME } = "failed",
+                { ERROR_TYPE } = debug(kind),
             }),
             Event::Transaction {
                 dialect,
@@ -166,42 +170,42 @@ impl Signals for Spans {
                 end,
                 elapsed,
             } => write_event!(level, event, TRANSACTION_TARGET, {
-                db.system.name = dialect.as_str(),
-                depth = *depth,
-                outcome = end.as_str(),
-                failed_step = end.failed_step().map(TransactionStep::as_str),
-                error.type = end.error_type().map(debug),
-                elapsed_seconds = elapsed.as_secs_f64(),
+                { DB_SYSTEM } = dialect.as_str(),
+                { DEPTH } = *depth,
+                { OUTCOME } = end.as_str(),
+                { FAILED_STEP } = end.failed_step().map(TransactionStep::as_str),
+                { ERROR_TYPE } = end.error_type().map(debug),
+                { ELAPSED_SECONDS } = elapsed.as_secs_f64(),
             }),
             Event::Connection {
                 dialect,
                 end,
                 elapsed,
             } => write_event!(level, event, CONNECTION_TARGET, {
-                db.system.name = dialect.as_str(),
-                outcome = end.as_str(),
-                error.type = end.error_type().map(debug),
-                elapsed_seconds = elapsed.as_secs_f64(),
+                { DB_SYSTEM } = dialect.as_str(),
+                { OUTCOME } = end.as_str(),
+                { ERROR_TYPE } = end.error_type().map(debug),
+                { ELAPSED_SECONDS } = elapsed.as_secs_f64(),
             }),
             Event::MigrationRun { run, end, elapsed } => {
                 write_event!(level, event, MIGRATION_TARGET, {
-                    db.system.name = run.dialect.as_str(),
-                    stream = run.stream,
-                    command = run.command.as_str(),
-                    outcome = end.as_str(),
-                    error.type = end.error_type().map(debug),
-                    elapsed_seconds = elapsed.as_secs_f64(),
+                    { DB_SYSTEM } = run.dialect.as_str(),
+                    { STREAM } = run.stream,
+                    { COMMAND } = run.command.as_str(),
+                    { OUTCOME } = end.as_str(),
+                    { ERROR_TYPE } = end.error_type().map(debug),
+                    { ELAPSED_SECONDS } = elapsed.as_secs_f64(),
                 })
             }
             Event::Migration { info, end, elapsed } => {
                 write_event!(level, event, MIGRATION_TARGET, {
-                    db.system.name = info.dialect.as_str(),
-                    stream = info.stream,
-                    version = %info.version,
-                    direction = info.direction.as_str(),
-                    outcome = end.as_str(),
-                    error.type = end.error_type().map(debug),
-                    elapsed_seconds = elapsed.as_secs_f64(),
+                    { DB_SYSTEM } = info.dialect.as_str(),
+                    { STREAM } = info.stream,
+                    { VERSION } = %info.version,
+                    { DIRECTION } = info.direction.as_str(),
+                    { OUTCOME } = end.as_str(),
+                    { ERROR_TYPE } = end.error_type().map(debug),
+                    { ELAPSED_SECONDS } = elapsed.as_secs_f64(),
                 })
             }
             Event::SchemaChange {
@@ -209,21 +213,13 @@ impl Signals for Spans {
                 end,
                 elapsed,
             } => write_event!(level, event, MIGRATION_TARGET, {
-                db.system.name = change.dialect().as_str(),
-                kind = change.kind().as_str(),
-                outcome = end.as_str(),
-                error.type = end.error_type().map(debug),
-                elapsed_seconds = elapsed.as_secs_f64(),
+                { DB_SYSTEM } = change.dialect().as_str(),
+                { KIND } = change.kind().as_str(),
+                { OUTCOME } = end.as_str(),
+                { ERROR_TYPE } = end.error_type().map(debug),
+                { ELAPSED_SECONDS } = elapsed.as_secs_f64(),
             }),
         }
-    }
-}
-
-/// The text of a statement, if it may be reported.
-fn fixed(sql: SqlText<'_>) -> Option<&str> {
-    match sql {
-        SqlText::Fixed(sql) => Some(sql),
-        SqlText::Runtime => None,
     }
 }
 

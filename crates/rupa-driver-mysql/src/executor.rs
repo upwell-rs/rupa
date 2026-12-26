@@ -71,7 +71,7 @@ impl MySqlExecutor {
     /// connection opened without a pool: a pool sets its
     /// [`PoolConfig::slow_statement`](rupa_core::config::PoolConfig::slow_statement)
     /// on the connections it opens. It has effect only with a feature that
-    /// reports statements (`tracing`).
+    /// reports statements (`tracing` or `log`).
     pub fn with_slow_statement(mut self, threshold: Duration) -> Self {
         self.slow = Slow::from(Some(threshold));
 

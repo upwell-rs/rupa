@@ -2862,6 +2862,7 @@ dependencies = [
  "deadpool",
  "enumset",
  "futures-util",
+ "log",
  "pin-project-lite",
  "r2d2",
  "rupa-core",

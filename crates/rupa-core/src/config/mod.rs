@@ -25,6 +25,7 @@
 //! acquire_timeout = "5s"          # a number of milliseconds, or "500ms", "5s", "2m", "1h"
 //! idle_timeout = "10m"
 //! max_lifetime = "off"            # "off" (or null) disables a timeout
+//! slow_statement = "500ms"        # off by default; needs the tracing or log feature
 //! ```
 //!
 //! | `driver` | variant | options | cargo feature of `rupa` |

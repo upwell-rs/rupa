@@ -124,8 +124,8 @@ impl<DB: Backend> SqlxManager<DB> {
 
     /// Reports a statement that runs for `threshold` or longer on one of
     /// the connections as slow. It has effect only with a feature that
-    /// reports statements (`tracing`). [`SqlxPool::new`] replaces it when
-    /// its [`PoolConfig::slow_statement`] is set.
+    /// reports statements (`tracing` or `log`). [`SqlxPool::new`] replaces it
+    /// when its [`PoolConfig::slow_statement`] is set.
     pub fn slow_statement(mut self, threshold: Option<Duration>) -> Self {
         self.slow = Slow::from(threshold);
 
