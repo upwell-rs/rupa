@@ -47,10 +47,8 @@ pub(super) fn per_call(
     })
 }
 
-/// The implementation of one trait method: build the query, then run it on
-/// the target's connection. On the repository type, an async method boxes
-/// the future of its unboxed inherent twin (`inherent_fn`) instead. A
-/// streamed method reads the target's portal (`streamed::trait_body`).
+/// The implementation of one trait method, with the body [`method_body`]
+/// gives it.
 pub(super) fn method_impl(
     tr: &ItemTrait,
     m: &Method,
@@ -61,43 +59,61 @@ pub(super) fn method_impl(
 ) -> syn::Result<TokenStream> {
     let emitted = emitted_signature(tr, m);
     let span = m.item.sig.span();
+    let (clones, body) = method_body(tr, m, mode, target, ms, repo)?;
+    let allow = match clones {
+        Clones::Allowed => Some(quote_spanned!(span=> #[allow(clippy::clone_on_copy)])),
+        Clones::Absent => None,
+    };
 
+    Ok(quote_spanned! {span=>
+        #allow
+        #emitted {
+            #body
+        }
+    })
+}
+
+/// Whether a method's body may clone its arguments, which the lint on
+/// cloning a `Copy` value then has to allow.
+enum Clones {
+    Allowed,
+    Absent,
+}
+
+/// The body of one trait method: build the query, then run it on the
+/// target's connection. On the repository type, an async method boxes the
+/// future of its unboxed inherent twin (`inherent_fn`) instead. A streamed
+/// method reads the target's portal (`streamed::trait_body`).
+fn method_body(
+    tr: &ItemTrait,
+    m: &Method,
+    mode: Mode,
+    target: Target,
+    ms: &TokenStream,
+    repo: &syn::Ident,
+) -> syn::Result<(Clones, TokenStream)> {
     if let Some(reader) = m.stream {
-        let body = streamed::trait_body(m, reader, target, ms)?;
-
-        return Ok(quote_spanned! {span=>
-            #[allow(clippy::clone_on_copy)]
-            #emitted {
-                #body
-            }
-        });
+        return Ok((
+            Clones::Allowed,
+            streamed::trait_body(m, reader, target, ms)?,
+        ));
     }
 
     if (mode, target) == (Mode::Async, Target::Repo) {
-        let name = &emitted.ident;
+        let name = &emitted_signature(tr, m).ident;
         let args = Signature::from_sig(&m.item.sig, &m.attr)?
             .params
             .into_iter()
             .map(|(arg, _)| arg);
         let body = quote!(#ms::RepoFuture::new(#repo::#name(self, #(#args),*)));
 
-        return Ok(quote_spanned! {span=>
-            #emitted {
-                #body
-            }
-        });
+        return Ok((Clones::Absent, body));
     }
 
     let error = target.error(ms, &m.err);
 
     if let Some(built) = Static::of(tr, m, ms)? {
-        let body = built.body(mode, target, ms, &error);
-
-        return Ok(quote_spanned! {span=>
-            #emitted {
-                #body
-            }
-        });
+        return Ok((Clones::Absent, built.body(mode, target, ms, &error)));
     }
 
     let (begin, complete) = per_call(m, mode, target, ms)?;
@@ -108,17 +124,13 @@ pub(super) fn method_impl(
         }
     };
 
-    let body = quote! {
-        #begin
-        #body
-    };
-
-    Ok(quote_spanned! {span=>
-        #[allow(clippy::clone_on_copy)]
-        #emitted {
+    Ok((
+        Clones::Allowed,
+        quote! {
+            #begin
             #body
-        }
-    })
+        },
+    ))
 }
 
 /// The inherent twin of the async method `m` on `{Trait}Repo<__C>`: the same
