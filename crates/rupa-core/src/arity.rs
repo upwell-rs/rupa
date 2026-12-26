@@ -86,6 +86,8 @@ pub(crate) fn in_rows(values: Vec<Value>, width: usize) -> Vec<Vec<Value>> {
 }
 
 mod sealed {
+    //! The supertrait that seals [`Arity`](super::Arity).
+
     /// Keeps [`Arity`](super::Arity) to the two types here.
     pub trait Sealed {}
 

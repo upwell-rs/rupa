@@ -66,6 +66,7 @@
 use std::fmt;
 use std::marker::PhantomData;
 
+use crate::column::__private::with_values;
 use crate::entity::{Entity, IdValues, Relation};
 use crate::key::{KeyError, KeyRefs, KeyWriter, key_refs_with};
 use crate::prepared::RowRefs;
@@ -333,6 +334,20 @@ pub(crate) fn assert_one_per_column(values: usize, columns: &[&str], method: &st
         columns.len(),
         "expected `{method}` to give one value per column of `{constant}`"
     );
+}
+
+/// The assignments of `value`: each column it sets, with the value, borrowed
+/// from it.
+///
+/// # Panics
+///
+/// While iterated, if `value` does not give one entry per column, as its
+/// [`Updatable`] impl must.
+pub(crate) fn set_values<E: Relation, V: Updatable<E> + ?Sized>(
+    value: &V,
+) -> impl Iterator<Item = (&'static str, ValueRef<'_>)> {
+    with_values(V::SET_COLUMNS.iter().copied(), value.update_values())
+        .filter_map(|(column, value)| Some((column, value?)))
 }
 
 /// The id column values `value` writes for its row, borrowed from it, or why

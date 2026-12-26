@@ -78,6 +78,7 @@ impl<E: Relation> InsertBuilder<E> {
         rows.insert
             .rows
             .push(slots(0, V::INSERT_COLUMNS.len()).collect());
+
         rows
     }
 }

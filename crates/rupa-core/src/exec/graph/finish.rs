@@ -18,9 +18,7 @@ impl<E: Entity, M: NestedInsert<E>, N: Arity> Write<N::Of<E::Id>, InsertOf<E, M,
     where
         M: 'm,
     {
-        let graph = Graph::inserting_all::<E, M>(models);
-
-        Self::yielding(graph, |graph, _| graph.yield_keys::<E>(), read_ids::<E, N>)
+        yielding_ids::<E, N, _>(Graph::inserting_all::<E, M>(models))
     }
 }
 
@@ -49,6 +47,11 @@ impl<E: Relation, V: Updatable<E>> Write<u64, UpdateOf<E, V, Many>> {
     pub(crate) fn matched<T: AffectedResult>(self) -> Write<T> {
         Write::counting(self.graph, read_count)
     }
+}
+
+/// The write of `graph` that gives back the ids of its roots, rows of `E`.
+fn yielding_ids<E: Entity, N: Arity, W>(graph: Graph) -> Write<N::Of<E::Id>, W> {
+    Write::yielding(graph, |graph, _| graph.yield_keys::<E>(), read_ids::<E, N>)
 }
 
 /// The id of the one written row that `values` hold, or the ids of several.
@@ -92,11 +95,7 @@ impl<E: Entity, M, N: Arity, R> Write<R, InsertOf<E, M, N>> {
     /// key columns in
     /// [`ID_COLUMNS`](crate::entity::Relation::ID_COLUMNS).
     pub fn returning_id(self) -> Write<N::Of<E::Id>> {
-        Write::yielding(
-            self.graph,
-            |graph, _| graph.yield_keys::<E>(),
-            read_ids::<E, N>,
-        )
+        yielding_ids::<E, N, _>(self.graph)
     }
 
     /// Returns the models' own rows as `E`.

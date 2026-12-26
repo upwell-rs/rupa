@@ -2,8 +2,7 @@
 
 use std::marker::PhantomData;
 
-use crate::capability::{CanUpdateColumns, RowKey, Updatable, shape_key};
-use crate::column::__private::with_values;
+use crate::capability::{CanUpdateColumns, RowKey, Updatable, set_values, shape_key};
 use crate::column::{Column, SetExpr, SetValue};
 use crate::entity::Relation;
 use crate::expr::IntoExpr;
@@ -103,6 +102,7 @@ impl<E: Relation> UpdateBuilder<E, Fresh> {
             .set
             .extend(V::SET_COLUMNS.iter().copied().zip(slots(0, set)));
         started.update.filter = Some(slot_filter::<E>(set));
+
         started
     }
 }
@@ -122,15 +122,16 @@ impl<E: Relation> UpdateBuilder<E> {
         started.push_values(value);
         started.update.filter = Some(filter);
         started.refused = refused;
+
         started
     }
 
     fn push_values<V: Updatable<E>>(&mut self, value: &V) {
-        let set = with_values(V::SET_COLUMNS.iter().copied(), value.update_values());
+        let set = set_values::<E, V>(value);
 
         self.update
             .set
-            .extend(set.filter_map(|(c, v)| v.map(|v| (c, ExprNode::Value(v.into_value())))));
+            .extend(set.map(|(c, v)| (c, ExprNode::Value(v.into_value()))));
     }
 }
 
@@ -167,6 +168,7 @@ impl<E: Relation, S> UpdateBuilder<E, S> {
         let mut started = self.started();
 
         started.push_values(value);
+
         started
     }
 
@@ -189,6 +191,7 @@ impl<E: Relation, S> UpdateBuilder<E, S> {
             .update
             .set
             .push((column.name(), ExprNode::Value(value.encode_for(&column))));
+
         started
     }
 
@@ -210,6 +213,7 @@ impl<E: Relation, S> UpdateBuilder<E, S> {
             .update
             .set
             .push((column.name(), expr.node_for(&column)));
+
         started
     }
 
@@ -220,6 +224,7 @@ impl<E: Relation, S> UpdateBuilder<E, S> {
         let mut started = self.started();
 
         and_filter(&mut started.update.filter, cond.into_node());
+
         started
     }
 

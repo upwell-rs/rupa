@@ -1,14 +1,11 @@
 //! [`Graph`]: the operations of one write, and how far they have run.
 
-use crate::capability::Updatable;
-use crate::column::__private::with_values;
 use crate::dialect::DialectId;
 use crate::entity::Relation;
 use crate::error::{ResultError, WriteError};
 use crate::exec::Outcome;
 use crate::ir::Statement;
 use crate::key::{KeyError, KeyRefs, KeyWriter, key_refs_with};
-use crate::model::{NestedInsert, NestedUpdate};
 use crate::query::Expect;
 use crate::value::{Value, ValueRef};
 
@@ -34,113 +31,10 @@ pub struct Graph {
     running: Option<Running>,
     pub(super) roots: Vec<NodeId>,
     pub(super) yields: Vec<Input>,
-    failed: Option<ResultError>,
+    pub(super) failed: Option<ResultError>,
 }
 
 impl Graph {
-    /// Inserts `model`, and yields the id of its own row. A model that can't
-    /// be written makes a graph that fails before anything is sent.
-    ///
-    /// # Panics
-    ///
-    /// If `E`, an entity written by hand, names no key columns in
-    /// [`ID_COLUMNS`](Relation::ID_COLUMNS).
-    pub fn inserting<E: Relation, M: NestedInsert<E> + ?Sized>(model: &M) -> Self {
-        let mut graph = Self::inserting_all::<E, M>([model]);
-
-        graph.yield_keys::<E>();
-
-        graph
-    }
-
-    /// Inserts every one of `models`, whose own rows are the roots of the
-    /// graph, and yields nothing yet. Without a model it runs nothing. A
-    /// model that can't be written makes a graph that fails before anything
-    /// is sent.
-    pub(super) fn inserting_all<'m, E: Relation, M: NestedInsert<E> + ?Sized + 'm>(
-        models: impl IntoIterator<Item = &'m M>,
-    ) -> Self {
-        Self::build(|graph| {
-            for model in models {
-                let node = model.insert_into(graph, &[])?;
-
-                graph.roots.push(node);
-            }
-
-            Ok(())
-        })
-    }
-
-    /// Inserts each of `rows` into `E`, a value per column, and yields their
-    /// ids in that order.
-    pub(crate) fn inserting_rows<E: Relation, R>(rows: impl IntoIterator<Item = R>) -> Self
-    where
-        R: IntoIterator<Item = (&'static str, Value)>,
-    {
-        let mut graph = Self::default();
-
-        for values in rows {
-            let node = graph.push(Row::insert_owned::<E>(values));
-
-            graph.roots.push(node);
-        }
-
-        graph.yield_keys::<E>();
-
-        graph
-    }
-
-    /// Updates `model`, whose own row is the root of the graph, and yields
-    /// nothing. A model that can't be written makes a graph that fails before
-    /// anything is sent.
-    pub fn updating<E: Relation, M: NestedUpdate<E> + ?Sized>(model: &M) -> Self {
-        Self::updating_all::<E, M>([model])
-    }
-
-    /// Updates every one of `models`, as [`updating`](Self::updating) does
-    /// one. Without a model it runs nothing.
-    pub(super) fn updating_all<'m, E: Relation, M: NestedUpdate<E> + ?Sized + 'm>(
-        models: impl IntoIterator<Item = &'m M>,
-    ) -> Self {
-        Self::build(|graph| {
-            for model in models {
-                let node = model.update_in(graph, &[])?;
-
-                graph.roots.push(node);
-            }
-
-            Ok(())
-        })
-    }
-
-    /// Updates the row that each of `shapes` identifies, if it exists. They
-    /// are the roots of the graph.
-    pub(super) fn updating_shapes<'v, E: Relation, V: Updatable<E> + 'v>(
-        shapes: impl IntoIterator<Item = &'v V>,
-    ) -> Self {
-        Self::build(|graph| {
-            for shape in shapes {
-                let set = with_values(V::SET_COLUMNS.iter().copied(), shape.update_values())
-                    .filter_map(|(column, value)| Some((column, value?)));
-                let node = graph
-                    .try_update(|graph| graph.update::<E>(|key| shape.write_key(key), set, &[]))?;
-
-                graph.roots.push(node);
-            }
-
-            Ok(())
-        })
-    }
-
-    /// The graph `add` fills, or one that only fails with its error.
-    fn build(add: impl FnOnce(&mut Self) -> Result<(), ResultError>) -> Self {
-        let mut graph = Self::default();
-
-        graph.failed = add(&mut graph).err();
-
-        graph
-    }
-
     /// Adds a new row of `E` with `values`, one per column. A column of
     /// `links` takes its value from there and never from `values`.
     pub fn insert<'v, E: Relation>(

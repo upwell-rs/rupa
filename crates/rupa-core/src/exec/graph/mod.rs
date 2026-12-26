@@ -37,6 +37,7 @@
 #[cfg(feature = "async")]
 pub(crate) mod asynchronous;
 mod batch;
+mod build;
 mod columns;
 mod delete;
 mod finish;

@@ -286,7 +286,7 @@ fn run_in_memory(
         .values(&ada)
         .affected()
         .execute(&db)
-        .unwrap();
+        .expect("updates ada");
     println!(
         "   full update -> theme is now {:?}",
         get::<User>(&1).execute(&db).unwrap().unwrap().prefs.theme

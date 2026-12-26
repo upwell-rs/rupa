@@ -217,7 +217,7 @@ fn get_update_and_delete() {
             .values(&user)
             .affected()
             .execute(&db)
-            .unwrap(),
+            .expect("updates"),
         1
     );
     assert_eq!(

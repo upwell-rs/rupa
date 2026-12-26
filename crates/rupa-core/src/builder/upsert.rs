@@ -144,6 +144,7 @@ impl<E: Relation, V: Insertable<E>, N> InsertRows<E, V, N> {
 
 /// An upsert with its conflict target, waiting for its action.
 #[derive(Debug, Clone)]
+#[must_use = "an upsert does nothing until it is built into a query and executed"]
 pub struct OnConflictBuilder<E, V, N = One> {
     insert: Insert,
     target: ConflictTarget,
@@ -204,6 +205,7 @@ impl<E: Relation, V, N> OnConflictBuilder<E, V, N> {
 /// [`One`] value or [`Many`](crate::Many): only one has an
 /// [`outcome`](Self::outcome).
 #[derive(Debug, Clone)]
+#[must_use = "an upsert does nothing until it is built into a query and executed"]
 pub struct Upsert<E, V, N = One> {
     insert: Insert,
     _p: Marker<E, V, N>,
