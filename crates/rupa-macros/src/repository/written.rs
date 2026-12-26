@@ -1,8 +1,8 @@
 //! `#[query(insert)]` methods, and `#[query(update)]` ones that write a
-//! model with nested rows or several values. Whether a value has nested rows is up to its
-//! type, so these methods call functions of `rupa-core` that choose by it:
-//! a shape runs its one statement, and a model, or anything that takes a
-//! statement per value, a write of all its rows or none.
+//! model with nested rows or several values. Whether a value has nested rows
+//! is up to its type, so these methods call functions of `rupa-core` that
+//! choose by it: a shape runs its one statement, and a model, or anything
+//! that takes a statement per value, a write of all its rows or none.
 
 use proc_macro2::{Span, TokenStream};
 use quote::{ToTokens, quote, quote_spanned};

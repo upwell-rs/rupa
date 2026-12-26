@@ -12,7 +12,7 @@ renders `INSERT .. ON DUPLICATE KEY UPDATE`.
 // Wrong: two writers can both see `None` and both insert. One then fails on
 // the unique key. With a counter, an increment is lost.
 match select::<Setting>().filter(..).one().execute(&db)? {
-    None => insert::<Setting>().value(&row).affected().execute(&db)?,
+    None => insert::<Setting>().values(&row).affected().execute(&db)?,
     Some(_) => update::<Setting>().set(..).filter(..).build().execute(&db)?,
 };
 ```
@@ -29,13 +29,13 @@ use rupa::prelude::*;
 use rupa::excluded;
 
 insert::<Setting>()
-    .value(&row)                                // borrows the row, as `insert` does
+    .values(&row)                               // borrows the row, as `insert` does
     .on_conflict((Setting::STACK, Setting::KEY)) // or .on_constraint("settings_stack_key")
     .do_update((Setting::VALUE, Setting::UPDATED_AT))
     .affected();
 
 insert::<Setting>()
-    .value(&row)
+    .values(&row)
     .on_conflict((Setting::STACK, Setting::KEY))
     .do_update_set([
         Setting::VALUE.to(excluded(Setting::VALUE)), // the proposed value
@@ -43,7 +43,7 @@ insert::<Setting>()
     ])
     .outcome();                                      // Query<Upserted>
 
-insert::<Setting>().value(&row).on_conflict(Setting::KEY).do_nothing().returning_one();
+insert::<Setting>().values(&row).on_conflict(Setting::KEY).do_nothing().returning_one();
 ```
 
 - **The target** is one column of the entity, a tuple of columns, or a named
@@ -85,9 +85,10 @@ which one happened; use `affected()` instead. MySQL reports only the affected-ro
 MySQL drivers connect with `CLIENT_FOUND_ROWS`, so an unchanged row counts 1
 rather than 0. A count of 1 therefore means either inserted or left
 unchanged, and the emulated `do_nothing` always counts 1, so `outcome()` is
-refused on MySQL with `ConflictError::OutcomeUnknown`. `outcome()` covers exactly one row and returns nothing else; an insert of
-several rows, or a hand-built clause that also asks for `RETURNING` rows
-(`ConflictError::ReportWithReturning`), is refused before it runs.
+refused on MySQL with `ConflictError::OutcomeUnknown`. `outcome()` covers exactly one row and returns nothing else: an insert of
+several values has no such method, and a hand-built clause of several rows, or
+one that also asks for `RETURNING` rows (`ConflictError::ReportWithReturning`),
+is refused before it runs.
 
 ## Dialect rules
 

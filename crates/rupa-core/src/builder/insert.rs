@@ -18,9 +18,13 @@ use super::slots;
 use super::value::IntoInsertable;
 
 /// Starts an insert into `E`. Requires the table's `insert` capability
-/// ([`CanInsert`]). Rows are added with `values`, which takes one
-/// value or several ([`IntoInsertable<E>`]): an [`Insertable<E>`] shape, which is an input struct with the columns to set
-/// or the entity itself for whole rows, or a model with nested rows.
+/// ([`CanInsert`]). Rows are added with `values`, which takes one value or
+/// several ([`IntoInsertable<E>`]): an [`Insertable<E>`] shape, which is an
+/// input struct with the columns to set or the entity itself for whole rows,
+/// or a model with nested rows.
+///
+/// `E` is inferred from the values, as in `insert().values(&user)`, unless
+/// their type writes to several entities: then name it, `insert::<User>()`.
 pub fn insert<E: Relation + CanInsert>() -> InsertBuilder<E> {
     InsertBuilder { _e: PhantomData }
 }

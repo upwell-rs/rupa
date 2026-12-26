@@ -20,6 +20,9 @@ use super::{and_filter, keyed_filter, slot_filter, slots};
 /// identify ([`IntoUpdatable<E>`]), or with `apply` (an [`Updatable<E>`]
 /// shape), `set` and `set_expr` (the table's `update_columns` capability),
 /// restricted by `filter`.
+///
+/// `E` is inferred from the values, as in `update().values(&user)`, unless
+/// their type writes to several entities: then name it, `update::<User>()`.
 pub fn update<E: Relation>() -> UpdateBuilder<E, Fresh> {
     UpdateBuilder::new()
 }
