@@ -1,5 +1,5 @@
-//! The entity and repositories the allocation cases run: a row with two
-//! `String`s, looked up by id and by both strings.
+//! The entities, write shapes and repositories the allocation cases run.
+//! The lookups read a row with two `String`s, by id and by both strings.
 
 use rupa::prelude::*;
 
@@ -199,3 +199,118 @@ pub trait Writes {
     #[query(update)]
     fn patch(&self, patch: &NickPatch) -> Result<bool, rupa::DatabaseError>;
 }
+
+/// A new note as an `Insertable` struct.
+#[derive(Debug, Clone, Insertable)]
+#[insertable(entity = Note)]
+pub struct NewNote {
+    pub member: i64,
+    pub body: String,
+}
+
+/// The same new note as a model.
+#[derive(Debug, Clone, Model)]
+#[model(entity = Note, insert)]
+pub struct NoteModel {
+    pub member: i64,
+    pub body: String,
+}
+
+/// Every column of a member but its id, set by an `Updatable` struct.
+#[derive(Debug, Clone, Updatable)]
+#[updatable(entity = Member)]
+pub struct MemberRow {
+    #[id]
+    pub id: i64,
+    pub email: Option<String>,
+    pub nick: Option<String>,
+}
+
+/// The same member as a model.
+#[derive(Debug, Clone, Model)]
+#[model(entity = Member, update)]
+pub struct MemberModel {
+    #[id]
+    pub id: i64,
+    pub email: String,
+    pub nick: String,
+}
+
+/// The author of a post: the row a post joins.
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "authors", insert)]
+pub struct Author {
+    #[id(generated)]
+    pub id: i64,
+    pub name: String,
+}
+
+/// A post by an author.
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "posts", insert)]
+pub struct Post {
+    #[id(generated)]
+    pub id: i64,
+    pub title: String,
+    #[column(references = Author)]
+    pub author_id: i64,
+}
+
+/// A comment under a post: the rows a post loads.
+#[derive(Debug, Clone, PartialEq, Entity)]
+#[entity(table = "comments", insert)]
+pub struct Comment {
+    #[id(generated)]
+    pub id: i64,
+    #[column(references = Post)]
+    pub post_id: i64,
+    pub body: String,
+}
+
+/// An author as written with a post.
+#[derive(Debug, Clone, Model)]
+#[model(entity = Author, insert, update)]
+pub struct AuthorModel {
+    #[id]
+    pub id: Option<i64>,
+    pub name: String,
+}
+
+/// A comment as written under its post.
+#[derive(Debug, Clone, Model)]
+#[model(entity = Comment, insert(parent = post_id), update)]
+pub struct CommentModel {
+    #[id]
+    pub id: Option<i64>,
+    pub body: String,
+}
+
+/// A post written with its author and its comments.
+#[derive(Debug, Clone, Model)]
+#[model(entity = Post, insert, update)]
+pub struct PostModel {
+    #[id]
+    pub id: Option<i64>,
+    pub title: String,
+    #[inner_join(insert, update)]
+    pub author: AuthorModel,
+    #[loaded(insert, update)]
+    pub comments: Vec<CommentModel>,
+}
+
+/// SQLite schema for [`Author`], [`Post`] and [`Comment`].
+pub const POSTS_SQLITE_DDL: &str = "
+CREATE TABLE authors (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL
+);
+CREATE TABLE posts (
+    id        INTEGER PRIMARY KEY,
+    title     TEXT NOT NULL,
+    author_id INTEGER NOT NULL REFERENCES authors (id)
+);
+CREATE TABLE comments (
+    id      INTEGER PRIMARY KEY,
+    post_id INTEGER NOT NULL REFERENCES posts (id),
+    body    TEXT NOT NULL
+);";
