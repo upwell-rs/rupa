@@ -16,7 +16,7 @@ fn a_primary_key_constraint_name_is_not_inferred() {
     db.register::<Setting>();
 
     let result = insert::<Setting>()
-        .value(&NewSetting::new("prod", "theme", "dark"))
+        .values(&NewSetting::new("prod", "theme", "dark"))
         .on_constraint("settings_pkey")
         .do_nothing()
         .affected()
@@ -43,19 +43,19 @@ fn a_proposed_row_breaking_not_null_is_refused_on_a_conflict() {
     let row = NewSetting::new("prod", "theme", "dark");
     let upserts = [
         insert::<Setting>()
-            .value(&row)
+            .values(&row)
             .on_conflict((Setting::STACK, Setting::KEY))
             .do_nothing()
             .affected(),
         insert::<Setting>()
-            .value(&row)
+            .values(&row)
             .on_conflict((Setting::STACK, Setting::KEY))
             .do_update(Setting::HITS)
             .affected(),
     ];
 
     insert::<Setting>()
-        .value(&row)
+        .values(&row)
         .affected()
         .execute(&db)
         .expect("the existing row");

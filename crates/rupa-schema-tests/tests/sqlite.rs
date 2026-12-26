@@ -35,7 +35,7 @@ where
     E: Entity + CanInsert + CanGet + Insertable<E> + PartialEq + Debug,
 {
     let saved = insert::<E>()
-        .value(&row)
+        .values(&row)
         .returning_one()
         .execute(db)
         .expect("insert");

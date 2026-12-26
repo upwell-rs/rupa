@@ -228,7 +228,7 @@ fn cases(d: &dyn Dialect) -> String {
             "do nothing",
             show(
                 &insert::<Setting>()
-                    .value(&ROW)
+                    .values(&ROW)
                     .on_conflict((Setting::STACK, Setting::KEY))
                     .do_nothing()
                     .affected(),
@@ -239,7 +239,7 @@ fn cases(d: &dyn Dialect) -> String {
             "do update: the proposed values",
             show(
                 &insert::<Setting>()
-                    .value(&ROW)
+                    .values(&ROW)
                     .on_conflict((Setting::STACK, Setting::KEY))
                     .do_update(Setting::VALUE)
                     .affected(),
@@ -250,7 +250,7 @@ fn cases(d: &dyn Dialect) -> String {
             "do update set: existing row, excluded and a bound value",
             show(
                 &insert::<Setting>()
-                    .value(&ROW)
+                    .values(&ROW)
                     .on_conflict((Setting::STACK, Setting::KEY))
                     .do_update_set([Setting::VALUE.to("changed"), counter()])
                     .affected(),
@@ -261,7 +261,7 @@ fn cases(d: &dyn Dialect) -> String {
             "on constraint",
             show(
                 &insert::<Setting>()
-                    .value(&ROW)
+                    .values(&ROW)
                     .on_constraint("settings_stack_key")
                     .do_update(Setting::VALUE)
                     .affected(),
@@ -272,7 +272,7 @@ fn cases(d: &dyn Dialect) -> String {
             "outcome: do update",
             show(
                 &insert::<Setting>()
-                    .value(&ROW)
+                    .values(&ROW)
                     .on_conflict((Setting::STACK, Setting::KEY))
                     .do_update(Setting::VALUE)
                     .outcome(),
@@ -283,7 +283,7 @@ fn cases(d: &dyn Dialect) -> String {
             "outcome: do nothing",
             show(
                 &insert::<Setting>()
-                    .value(&ROW)
+                    .values(&ROW)
                     .on_conflict((Setting::STACK, Setting::KEY))
                     .do_nothing()
                     .outcome(),
@@ -294,7 +294,7 @@ fn cases(d: &dyn Dialect) -> String {
             "returning",
             show(
                 &insert::<Setting>()
-                    .value(&ROW)
+                    .values(&ROW)
                     .on_conflict((Setting::STACK, Setting::KEY))
                     .do_update(Setting::VALUE)
                     .returning_one(),
@@ -316,7 +316,7 @@ fn cases(d: &dyn Dialect) -> String {
             "undeclared unique keys",
             show(
                 &insert::<Undeclared>()
-                    .value(&ROW)
+                    .values(&ROW)
                     .on_conflict(Setting::KEY_UNDECLARED)
                     .do_nothing()
                     .affected(),
@@ -329,7 +329,7 @@ fn cases(d: &dyn Dialect) -> String {
         "a table named excluded",
         show(
             &insert::<Excluded>()
-                .value(&ROW)
+                .values(&ROW)
                 .on_conflict((Excluded::STACK, Excluded::KEY))
                 .do_update_set(Excluded::HITS.to(Expr::<i64>::raw_op(
                     "+",
@@ -372,27 +372,27 @@ fn sqlite() {
 #[test]
 fn refusals_are_typed() {
     let partial = insert::<Setting>()
-        .value(&ROW)
+        .values(&ROW)
         .on_conflict(Setting::STACK)
         .do_nothing()
         .affected();
     let constraint = insert::<Setting>()
-        .value(&ROW)
+        .values(&ROW)
         .on_constraint("settings_stack_key")
         .do_nothing()
         .affected();
     let outcome_of_update = insert::<Setting>()
-        .value(&ROW)
+        .values(&ROW)
         .on_conflict((Setting::STACK, Setting::KEY))
         .do_update(Setting::VALUE)
         .outcome();
     let outcome_of_nothing = insert::<Setting>()
-        .value(&ROW)
+        .values(&ROW)
         .on_conflict((Setting::STACK, Setting::KEY))
         .do_nothing()
         .outcome();
     let reordered = insert::<Setting>()
-        .value(&ROW)
+        .values(&ROW)
         .on_conflict((Setting::STACK, Setting::KEY))
         .do_update_set([
             Setting::VALUE.to("changed"),
@@ -404,14 +404,14 @@ fn refusals_are_typed() {
         ])
         .affected();
     let outside = insert::<Setting>()
-        .value(&NewSetting {
+        .values(&NewSetting {
             stack: "a",
             key: "b",
             value: "c",
         })
         .returning_one();
     let excluded_unset = insert::<Setting>()
-        .value(&ROW)
+        .values(&ROW)
         .on_conflict((Setting::STACK, Setting::KEY))
         .do_update_set(Setting::HITS.to(excluded(Setting::ID)))
         .affected();
@@ -472,7 +472,7 @@ fn refusals_are_typed() {
 #[test]
 fn upsert_checks_see_through_a_bounded_cast() {
     let reordered = insert::<Setting>()
-        .value(&ROW)
+        .values(&ROW)
         .on_conflict((Setting::STACK, Setting::KEY))
         .do_update_set([
             Setting::VALUE.to("changed"),
@@ -499,13 +499,13 @@ fn upsert_checks_see_through_a_bounded_cast() {
 fn a_bool_of_do_nothing_is_refused_on_mysql() {
     let nothing = || {
         insert::<Setting>()
-            .value(&ROW)
+            .values(&ROW)
             .on_conflict((Setting::STACK, Setting::KEY))
             .do_nothing()
     };
     let written = nothing().build::<bool>();
     let update = insert::<Setting>()
-        .value(&ROW)
+        .values(&ROW)
         .on_conflict((Setting::STACK, Setting::KEY))
         .do_update(Setting::VALUE)
         .build::<bool>();
@@ -532,7 +532,7 @@ fn a_bool_of_do_nothing_is_refused_on_mysql() {
 #[test]
 fn mysql_refuses_a_table_named_like_its_row_alias() {
     let q = insert::<RupaExcluded>()
-        .value(&ROW)
+        .values(&ROW)
         .on_conflict((RupaExcluded::STACK, RupaExcluded::KEY))
         .do_update(RupaExcluded::VALUE)
         .affected();
@@ -564,7 +564,7 @@ fn excluded_outside_an_upsert_is_refused() {
 
 #[test]
 fn the_conflict_clause_is_part_of_the_cache_key() {
-    let base = || insert::<Setting>().value(&ROW);
+    let base = || insert::<Setting>().values(&ROW);
     let queries = [
         base().build::<u64>().into_statement(),
         base()
@@ -620,7 +620,7 @@ fn the_conflict_clause_is_part_of_the_cache_key() {
 #[test]
 fn a_sole_key_proof_is_bound_to_its_insert() {
     let Statement::Insert(built) = insert::<Setting>()
-        .value(&ROW)
+        .values(&ROW)
         .on_conflict((Setting::STACK, Setting::KEY))
         .do_update(Setting::VALUE)
         .affected()

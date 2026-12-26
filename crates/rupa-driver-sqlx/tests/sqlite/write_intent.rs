@@ -96,7 +96,7 @@ async fn add_note<E: Executor>(e: &E, title: &str) -> Result<u64, E::Error> {
         pinned: false,
     };
 
-    insert::<Note>().value(&note).affected().execute(e).await
+    insert::<Note>().values(&note).affected().execute(e).await
 }
 
 /// Whether SQLite answered with its primary result code 5 (`SQLITE_BUSY`),

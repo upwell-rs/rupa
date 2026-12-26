@@ -84,7 +84,7 @@ fn exists() {
 
 #[test]
 fn insert_one() {
-    insta::assert_snapshot!(pg(&insert::<User>().value(&User::sample()).affected()));
+    insta::assert_snapshot!(pg(&insert::<User>().values(&User::sample()).affected()));
 }
 
 #[test]
@@ -103,7 +103,9 @@ fn insert_many_with_nulls() {
 
 #[test]
 fn insert_returning() {
-    insta::assert_snapshot!(pg(&insert::<User>().value(&User::sample()).returning_one()));
+    insta::assert_snapshot!(pg(&insert::<User>()
+        .values(&User::sample())
+        .returning_one()));
 }
 
 #[test]
@@ -113,7 +115,7 @@ fn get_by_id() {
 
 #[test]
 fn update_one_and_delete_by_id() {
-    let sql = pg(&update::<User>().one(&User::sample()).affected())
+    let sql = pg(&update::<User>().values(&User::sample()).affected())
         + "
 ---
 " + &pg(&delete::<User>().by_id(&7).affected());
@@ -437,7 +439,7 @@ fn render_errors() {
         Err(RenderError::EmptyUpdate)
     ));
     let rendered = render_query(
-        &insert::<User>().value(&User::sample()).returning_one(),
+        &insert::<User>().values(&User::sample()).returning_one(),
         &rupa_core::Memory,
     );
     assert!(

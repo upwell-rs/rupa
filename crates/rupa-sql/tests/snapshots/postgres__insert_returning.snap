@@ -1,6 +1,6 @@
 ---
 source: crates/rupa-sql/tests/postgres.rs
-expression: "pg(&insert::<User>().value(&User::sample()).returning_one())"
+expression: "pg(&insert::<User>().values(&User::sample()).returning_one())"
 ---
 INSERT INTO "app"."users" ("id", "email", "nickname", "active", "created", "prefs", "old_prefs") VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING "id", "email", "nickname", "active", "created", "prefs", "old_prefs"
 $1 = I64(7)

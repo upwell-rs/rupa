@@ -13,7 +13,7 @@ fn db() -> MemoryDb {
 
 fn add<E: Executor>(e: &E, title: &str) -> Result<u64, E::Error> {
     insert::<Note>()
-        .value(&NewNote {
+        .values(&NewNote {
             title: title.into(),
             pinned: false,
         })

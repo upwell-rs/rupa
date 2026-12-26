@@ -138,7 +138,7 @@ fn an_upsert_assigning_another_tables_column_is_refused() {
     let sample = User::sample();
     let upsert = |assignment| {
         insert::<User>()
-            .value(&sample)
+            .values(&sample)
             .on_conflict(User::ID)
             .do_update_set(assignment)
             .affected()

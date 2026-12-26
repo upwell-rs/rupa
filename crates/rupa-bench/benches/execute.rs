@@ -89,7 +89,7 @@ fn sqlite(c: &mut Criterion) {
         b.iter(|| {
             let tx = exec.begin().unwrap();
             insert::<User>()
-                .value(black_box(&user))
+                .values(black_box(&user))
                 .affected()
                 .execute(&tx)
                 .unwrap();
@@ -191,7 +191,7 @@ fn memory(c: &mut Criterion) {
                     ..users.into_iter().next().unwrap()
                 };
                 insert::<User>()
-                    .value(&user)
+                    .values(&user)
                     .affected()
                     .execute(&tx)
                     .unwrap();

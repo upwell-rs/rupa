@@ -74,12 +74,12 @@ fn library(enforced: bool) -> MemoryDb {
     }
 
     insert::<Shelf>()
-        .value(&shelf("a", "1"))
+        .values(&shelf("a", "1"))
         .affected()
         .execute(&db)
         .expect("a shelf");
     insert::<Author>()
-        .value(&Author {
+        .values(&Author {
             id: 1,
             name: "Ada".into(),
         })
@@ -113,7 +113,7 @@ fn references_are_not_enforced_unless_asked_for() {
     let db = library(false);
 
     let n = insert::<Book>()
-        .value(&book(1, Some(("b", "9")), Some(9)))
+        .values(&book(1, Some(("b", "9")), Some(9)))
         .affected()
         .execute(&db)
         .expect("an orphan is accepted");
@@ -132,7 +132,7 @@ fn a_reference_with_a_null_references_nothing() {
 
     for b in &unshelved {
         insert::<Book>()
-            .value(b)
+            .values(b)
             .affected()
             .execute(&db)
             .expect("a null in the key matches no row");
@@ -140,7 +140,7 @@ fn a_reference_with_a_null_references_nothing() {
 
     assert_violation(
         insert::<Book>()
-            .value(&book(3, Some(("a", "9")), None))
+            .values(&book(3, Some(("a", "9")), None))
             .affected()
             .execute(&db),
     );
@@ -153,20 +153,20 @@ fn every_column_of_a_composite_key_must_match() {
     let shelved = book(1, Some(("a", "1")), Some(1));
 
     insert::<Book>()
-        .value(&shelved)
+        .values(&shelved)
         .affected()
         .execute(&db)
         .expect("both parts match the shelf");
 
     assert_violation(
         insert::<Book>()
-            .value(&book(2, Some(("a", "2")), Some(1)))
+            .values(&book(2, Some(("a", "2")), Some(1)))
             .affected()
             .execute(&db),
     );
     assert_violation(
         insert::<Book>()
-            .value(&book(3, Some(("b", "1")), Some(1)))
+            .values(&book(3, Some(("b", "1")), Some(1)))
             .affected()
             .execute(&db),
     );

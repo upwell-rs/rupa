@@ -73,7 +73,7 @@ fn native_row_level_security_sync() {
     };
     assert!(
         insert::<Doc>()
-            .value(&foreign)
+            .values(&foreign)
             .affected()
             .execute(&tx)
             .is_err()

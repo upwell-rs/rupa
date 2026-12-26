@@ -134,14 +134,14 @@ fn writes() -> Vec<Case> {
     let (new_post, stored_post) = (post(PostState::New), post(PostState::Stored));
 
     insert::<Post>()
-        .value(&new_post)
+        .values(&new_post)
         .execute(&saved)
         .expect("inserts");
 
     vec![
         Case::new("sqlite/insert_insertable", None, move || {
             let rows = insert::<allocs::Note>()
-                .value(&new_note)
+                .values(&new_note)
                 .affected()
                 .execute(&inserts);
 
@@ -149,7 +149,7 @@ fn writes() -> Vec<Case> {
         }),
         Case::new("sqlite/insert_model", None, move || {
             let rows = insert::<allocs::Note>()
-                .value(&note_model)
+                .values(&note_model)
                 .affected()
                 .execute(&model_inserts);
 
@@ -157,7 +157,7 @@ fn writes() -> Vec<Case> {
         }),
         Case::new("sqlite/update_updatable", None, move || {
             let rows = update::<allocs::Member>()
-                .one(&row)
+                .values(&row)
                 .affected()
                 .execute(&updates);
 
@@ -165,20 +165,20 @@ fn writes() -> Vec<Case> {
         }),
         Case::new("sqlite/update_model", None, move || {
             let rows = update::<allocs::Member>()
-                .one(&member_model)
+                .values(&member_model)
                 .affected()
                 .execute(&model_updates);
 
             assert_eq!(rows.expect("updates"), 1);
         }),
         Case::new("sqlite/nested_insert", None, move || {
-            let id = insert::<Post>().value(&new_post).execute(&graphs);
+            let id = insert::<Post>().values(&new_post).execute(&graphs);
 
             assert!(id.expect("inserts") > 0);
         }),
         Case::new("sqlite/nested_update", None, move || {
             update::<Post>()
-                .one(&stored_post)
+                .values(&stored_post)
                 .execute(&saved)
                 .expect("updates");
         }),

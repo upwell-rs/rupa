@@ -36,7 +36,7 @@ fn sync_erased(url: &str) -> Result<()> {
 
     show("boxed.begin()", &tx);
     insert::<Note>()
-        .value(&note(1, "erased, sync"))
+        .values(&note(1, "erased, sync"))
         .affected()
         .execute(&tx)?;
     tx.commit()?;
@@ -61,7 +61,7 @@ async fn async_erased(url: &str) -> Result<()> {
 
     show("boxed.begin().await", &tx);
     insert::<Note>()
-        .value(&note(1, "erased, async"))
+        .values(&note(1, "erased, async"))
         .affected()
         .execute(&tx)
         .await?;
@@ -92,7 +92,7 @@ async fn databases(url: &str) -> Result<()> {
     show("db.get().await", &conn);
     show("db.begin().await", &tx);
     insert::<Note>()
-        .value(&note(1, "through Database"))
+        .values(&note(1, "through Database"))
         .affected()
         .execute(&tx)
         .await?;

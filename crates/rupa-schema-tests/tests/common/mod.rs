@@ -130,7 +130,7 @@ macro_rules! round_trip_on {
 
             for row in rows {
                 rupa::insert::<E>()
-                    .value(row)
+                    .values(row)
                     .affected()
                     .execute(db)
                     .expect("insert");

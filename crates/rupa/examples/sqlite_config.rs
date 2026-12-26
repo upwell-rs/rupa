@@ -29,7 +29,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .execute(&db)
             .await?;
         insert::<Note>()
-            .value(&Note {
+            .values(&Note {
                 id: 1,
                 title: "pooled".into(),
             })

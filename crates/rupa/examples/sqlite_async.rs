@@ -55,7 +55,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let task = tasks.get(1).await?.expect("committed task");
     assert_eq!(task.title, "write examples");
     update::<Task>()
-        .one(&TaskPatch {
+        .values(&TaskPatch {
             id: task.id,
             done: Some(true),
         })

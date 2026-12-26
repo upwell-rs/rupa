@@ -28,7 +28,7 @@ struct Note {
 
 fn add(id: i64) -> Query<u64> {
     insert::<Note>()
-        .value(&Note {
+        .values(&Note {
             id,
             title: format!("note {id}"),
         })

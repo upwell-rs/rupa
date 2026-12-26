@@ -147,7 +147,7 @@ async fn unchanged_rows_count_as_found(exec: &MySqlExecutor) {
     let value = String::from("dark");
     exec.script(MYSQL_DDL).await.expect("reset schema");
     insert::<Setting>()
-        .value(&row)
+        .values(&row)
         .affected()
         .execute(exec)
         .await
@@ -161,7 +161,7 @@ async fn unchanged_rows_count_as_found(exec: &MySqlExecutor) {
         .await
         .expect("update to the same value");
     let skipped = insert::<Setting>()
-        .value(&row)
+        .values(&row)
         .on_conflict((Setting::STACK, Setting::KEY))
         .do_nothing()
         .affected()

@@ -26,7 +26,7 @@ fn reset_with_an_earlier_row(exec: &MySqlExecutor) {
     exec.script(MYSQL_DDL).expect("reset schema");
 
     let id = insert::<Consignment>()
-        .value(&PackedConsignment::new("earlier", &[]))
+        .values(&PackedConsignment::new("earlier", &[]))
         .execute(exec)
         .expect("inserts");
 
@@ -41,7 +41,7 @@ fn insert_flat_zero(exec: &MySqlExecutor) -> i64 {
     };
 
     insert::<Consignment>()
-        .value(&zero)
+        .values(&zero)
         .returning_id()
         .execute(exec)
         .expect("inserts")
@@ -55,7 +55,7 @@ fn insert_nested_zero(exec: &MySqlExecutor) -> Consignment {
     };
 
     insert::<Consignment>()
-        .value(&zero)
+        .values(&zero)
         .returning_one()
         .execute(exec)
         .expect("inserts")

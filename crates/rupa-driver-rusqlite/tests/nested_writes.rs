@@ -32,7 +32,7 @@ fn a_nested_insert_returns_its_row_with_generated_values() {
     let expected = first_consignment();
 
     let row = insert::<Consignment>()
-        .value(&PackedConsignment::new("a", &["pen", "ink"]))
+        .values(&PackedConsignment::new("a", &["pen", "ink"]))
         .returning_one()
         .execute(&exec)
         .expect("inserts");
@@ -50,13 +50,13 @@ fn an_insert_returns_its_one_row_as_an_option() {
     let new = NewConsignment { label: "a".into() };
 
     let flat = insert::<Consignment>()
-        .value(&new)
+        .values(&new)
         .returning::<Option<Consignment>>()
         .execute(&database())
         .expect("inserts");
 
     let nested = insert::<Consignment>()
-        .value(&PackedConsignment::new("a", &["pen"]))
+        .values(&PackedConsignment::new("a", &["pen"]))
         .returning::<Option<Consignment>>()
         .execute(&database())
         .expect("inserts");
@@ -100,7 +100,7 @@ fn a_zero_id_is_stored_and_given_back() {
     };
 
     let id = insert::<Consignment>()
-        .value(&zero)
+        .values(&zero)
         .execute(&exec)
         .expect("inserts");
 
@@ -131,7 +131,7 @@ fn nested_models_give_their_ids_and_an_update_writes_nested_rows() {
         .expect("inserts");
 
     update::<Consignment>()
-        .one(&edited)
+        .values(&edited)
         .execute(&exec)
         .expect("updates");
 
@@ -151,11 +151,11 @@ fn a_nested_row_that_fails_keeps_nothing() {
     };
 
     insert::<Consignment>()
-        .value(&PackedConsignment::new("a", &["pen"]))
+        .values(&PackedConsignment::new("a", &["pen"]))
         .execute(&exec)
         .expect("inserts");
 
-    let failed = update::<Consignment>().one(&edited).execute(&exec);
+    let failed = update::<Consignment>().values(&edited).execute(&exec);
     let consignment = get::<Consignment>(&1).execute(&exec).expect("reads");
 
     assert_eq!(

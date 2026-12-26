@@ -51,7 +51,7 @@ fn every_note() -> Query<impl Iterator<Item = Note>> {
 fn add(e: &impl Executor, count: usize) {
     for n in 1..=count {
         insert::<Note>()
-            .value(&NewNote {
+            .values(&NewNote {
                 title: format!("n{n}"),
                 pinned: false,
             })

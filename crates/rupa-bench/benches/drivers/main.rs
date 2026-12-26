@@ -177,7 +177,7 @@ async fn active_100(users: &dyn Users) {
 async fn insert_rollback(db: &Database, i: u64) {
     let tx = db.begin().await.unwrap();
     insert::<User>()
-        .value(&new_user(i))
+        .values(&new_user(i))
         .affected()
         .execute(&tx)
         .await

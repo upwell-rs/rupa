@@ -23,7 +23,7 @@ fn db(notes: usize) -> MemoryDb {
 
     for n in 1..=notes {
         insert::<Note>()
-            .value(&NewNote {
+            .values(&NewNote {
                 title: format!("n{n}"),
                 pinned: false,
             })
@@ -224,7 +224,7 @@ fn a_lent_portal_runs_a_write() {
 
     let id = pollster::block_on(complete_write_dyn_awaited(
         lent,
-        insert::<Note>().value(&new).returning_id(),
+        insert::<Note>().values(&new).returning_id(),
     ));
 
     assert_eq!(id.expect("inserts"), 2);

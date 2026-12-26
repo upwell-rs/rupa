@@ -132,7 +132,7 @@ async fn native_row_level_security() {
 
     // WITH CHECK: writing another tenant's row is refused by the database.
     let foreign = insert::<Doc>()
-        .value(&NewDoc {
+        .values(&NewDoc {
             tenant_id: 1,
             title: "x".into(),
         })
@@ -149,7 +149,7 @@ async fn native_row_level_security() {
         .await
         .unwrap();
     insert::<Doc>()
-        .value(&NewDoc {
+        .values(&NewDoc {
             tenant_id: 2,
             title: "b2".into(),
         })
@@ -203,7 +203,7 @@ async fn native_row_level_security() {
             .await
             .unwrap();
         insert::<Doc>()
-            .value(&NewDoc {
+            .values(&NewDoc {
                 tenant_id: 1,
                 title: "gone".into(),
             })

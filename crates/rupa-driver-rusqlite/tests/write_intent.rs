@@ -77,7 +77,7 @@ fn add_note<E: Executor>(e: &E, title: &str) -> Result<u64, E::Error> {
         pinned: false,
     };
 
-    insert::<Note>().value(&note).affected().execute(e)
+    insert::<Note>().values(&note).affected().execute(e)
 }
 
 fn is_busy(error: &SqliteError) -> bool {

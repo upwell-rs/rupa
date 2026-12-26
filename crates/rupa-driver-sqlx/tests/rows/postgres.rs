@@ -133,7 +133,11 @@ async fn a_stream_waits_for_the_statements_that_passed_their_check(
 
         until(|| paused.get()).await;
         answer.set(Some(
-            insert::<Note>().value(&note).affected().execute(exec).await,
+            insert::<Note>()
+                .values(&note)
+                .affected()
+                .execute(exec)
+                .await,
         ));
     };
     let reader = async {
