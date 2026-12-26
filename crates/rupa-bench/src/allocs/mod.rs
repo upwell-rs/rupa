@@ -9,10 +9,9 @@ mod cases;
 mod counter;
 mod model;
 mod postgres;
+mod seed;
 
-pub use cases::{
-    Case, Lookups, database, ids, local, memory, ready, sans_io, seed_members, seeded_pool, sqlite,
-};
+pub use cases::{Case, Lookups, ids, local, memory, ready, sans_io, sqlite};
 pub use counter::{CountingAlloc, Counts, Measured, count, installed, measure};
 pub use model::{
     AsyncMembers, AsyncMembersRepo, Author, AuthorModel, Comment, CommentModel, HANDLES_SQLITE_DDL,
@@ -22,3 +21,4 @@ pub use model::{
     handle_name, handles, member_fields, members, seats,
 };
 pub use postgres::{POSTGRES_CASES, postgres};
+pub use seed::{database, seed_members, seeded_pool};

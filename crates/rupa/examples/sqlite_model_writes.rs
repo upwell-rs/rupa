@@ -144,6 +144,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     placed.note = "second".into();
     orders.save(&placed)?;
+
     assert_eq!(
         select::<OrderEdit>()
             .filter(|order| order.id.eq(3))
