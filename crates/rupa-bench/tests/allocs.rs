@@ -12,7 +12,8 @@
 use rupa::prelude::*;
 use rupa_bench::allocs::{
     self, AuthorModel, Case, CommentModel, CountingAlloc, MEMBERS_SQLITE_DDL, MemberModel,
-    MemberRow, NOTES_SQLITE_DDL, NewNote, NoteModel, POSTS_SQLITE_DDL, Post, PostModel, members,
+    MemberRow, NOTES_SQLITE_DDL, NewNote, NoteModel, POSTS_SQLITE_DDL, Post, PostModel, database,
+    seed_members,
 };
 use rupa_driver_rusqlite::SqliteExecutor;
 
@@ -69,34 +70,27 @@ const WRITE_PINS: &[(&str, u64)] = &[
     ("sqlite/nested_update", 87),
 ];
 
-/// An in-memory SQLite database with the tables of `ddl`.
-fn database(ddl: &str) -> SqliteExecutor {
-    let mut exec = SqliteExecutor::open_in_memory().expect("SQLite opens");
-
-    exec.connection()
-        .execute_batch(ddl)
-        .expect("tables created");
-
-    exec
-}
-
 /// The seeded members' table, holding the one row the flat updates write.
 fn member_database() -> SqliteExecutor {
     let exec = database(MEMBERS_SQLITE_DDL);
 
-    insert::<allocs::Member>()
-        .values(&members())
-        .affected()
-        .execute(&exec)
-        .expect("members seeded");
+    seed_members(&exec);
 
     exec
 }
 
-/// A post of an author with two comments, new when `ids` is false, else as
-/// the first insert stores it.
-fn post(ids: bool) -> PostModel {
-    let id = |id| ids.then_some(id);
+/// Whether a [`post`] is in the database.
+#[derive(Clone, Copy)]
+enum PostState {
+    /// Not stored: its rows have no ids.
+    New,
+    /// As the first insert stores it.
+    Stored,
+}
+
+/// A post of an author with two comments.
+fn post(state: PostState) -> PostModel {
+    let id = |id| matches!(state, PostState::Stored).then_some(id);
     let comment = |key, body: &str| CommentModel {
         id: id(key),
         body: body.to_owned(),
@@ -137,7 +131,7 @@ fn writes() -> Vec<Case> {
         email: Some(member_model.email.clone()),
         nick: Some(member_model.nick.clone()),
     };
-    let (new_post, stored_post) = (post(false), post(true));
+    let (new_post, stored_post) = (post(PostState::New), post(PostState::Stored));
 
     insert::<Post>()
         .value(&new_post)
