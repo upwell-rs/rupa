@@ -9,20 +9,13 @@ mod write_shapes;
 use joined_models::{
     Above, AnyOrder, Category, CategoryEdit, City, CityEdit, Customer, CustomerEdit, NewPointer,
     Order, OrderEdit, Placed, Pointer, PointerEdit, Reassigned, Setting, SettingEdit, customer,
-    database, names, order, refused, row, stored,
+    database, load, names, order, refused, row, stored,
 };
 use rupa::core::error::WriteError;
 use rupa::core::ir::TableRef;
 use rupa::prelude::*;
-use rupa_driver_memory::{MemoryDb, MemoryError};
+use rupa_driver_memory::MemoryError;
 use write_shapes::{Inserts, Otherwise, Updates};
-
-fn load(db: &MemoryDb) -> OrderEdit {
-    select::<OrderEdit>()
-        .one()
-        .execute(db)
-        .expect("the one order")
-}
 
 fn not_linked(table: TableRef) -> WriteError {
     WriteError::NotLinked { table }

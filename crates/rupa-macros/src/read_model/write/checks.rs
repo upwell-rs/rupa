@@ -114,6 +114,85 @@ use super::field::{BaseField, may_be_base};
 /// let order = AnyOrder { id: Some(1), customer: Regional { id: None } };
 /// let _ = update::<Order>().one(&order).execute(&MemoryDb::new());
 /// ```
+///
+/// A model with a list of any line, whose insert adds the order and its lines:
+///
+/// ```
+/// # use rupa::core::model::Part;
+/// # use rupa::prelude::*;
+/// # use rupa_driver_memory::MemoryDb;
+/// # #[derive(Entity)]
+/// # #[entity(table = "orders", insert)]
+/// # struct Order { #[id(generated)] id: i64, note: String }
+/// # #[derive(Entity)]
+/// # #[entity(table = "lines", insert)]
+/// # struct Line { #[id(generated)] id: i64, #[column(references = Order)] order_id: i64, sku: String }
+/// #[derive(Model)]
+/// #[model(entity = Line, insert(parent = order_id))]
+/// struct Plain { sku: String }
+///
+/// #[derive(Model)]
+/// #[model(entity = Order, insert)]
+/// struct OrderNote { note: String }
+///
+/// #[derive(Model)]
+/// #[model(entity = Line, insert)]
+/// struct Noted { sku: String, #[inner_join(insert)] order: OrderNote }
+///
+/// #[derive(Model)]
+/// #[model(entity = Order, insert)]
+/// struct AnyLines<L: Part<Base = Line>> {
+///     note: String,
+///     #[loaded(insert)] lines: Vec<L>,
+/// }
+///
+/// let mut db = MemoryDb::new();
+/// db.register::<Order>();
+/// db.register::<Line>();
+/// let line = Plain { sku: "pen".into() };
+/// let order = AnyLines { note: "first".into(), lines: vec![line] };
+/// insert::<Order>().value(&order).execute(&db).expect("inserts");
+/// ```
+///
+/// The same list of a line that inserts its order through the column the list
+/// fills fails to build:
+///
+/// ```compile_fail,E0080
+/// # use rupa::core::model::Part;
+/// # use rupa::prelude::*;
+/// # use rupa_driver_memory::MemoryDb;
+/// # #[derive(Entity)]
+/// # #[entity(table = "orders", insert)]
+/// # struct Order { #[id(generated)] id: i64, note: String }
+/// # #[derive(Entity)]
+/// # #[entity(table = "lines", insert)]
+/// # struct Line { #[id(generated)] id: i64, #[column(references = Order)] order_id: i64, sku: String }
+/// #[derive(Model)]
+/// #[model(entity = Line, insert(parent = order_id))]
+/// struct Plain { sku: String }
+///
+/// #[derive(Model)]
+/// #[model(entity = Order, insert)]
+/// struct OrderNote { note: String }
+///
+/// #[derive(Model)]
+/// #[model(entity = Line, insert)]
+/// struct Noted { sku: String, #[inner_join(insert)] order: OrderNote }
+///
+/// #[derive(Model)]
+/// #[model(entity = Order, insert)]
+/// struct AnyLines<L: Part<Base = Line>> {
+///     note: String,
+///     #[loaded(insert)] lines: Vec<L>,
+/// }
+///
+/// let mut db = MemoryDb::new();
+/// db.register::<Order>();
+/// db.register::<Line>();
+/// let line = Noted { sku: "pen".into(), order: OrderNote { note: "second".into() } };
+/// let order = AnyLines { note: "first".into(), lines: vec![line] };
+/// insert::<Order>().value(&order).execute(&db).expect("inserts");
+/// ```
 #[derive(Default)]
 pub(super) struct Checks {
     pub(super) items: TokenStream,
