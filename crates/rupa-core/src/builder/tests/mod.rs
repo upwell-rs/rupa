@@ -1,171 +1,18 @@
 //! Tests of what inserts and updates give for a shape and for a model with
 //! nested rows: what they run, and what they refuse before anything is sent.
 
-use super::{
-    InsertRows, InsertValue, UpdateBuilder, UpdateValue, insert, insert_all_nested, insert_nested,
-    update, update_nested,
-};
-use crate::capability::{CanInsert, Insertable, Keyed, Updatable, insert_row, update_row};
+mod fixtures;
+mod shapes;
+
+use super::{InsertRows, InsertValue, insert, update};
+use crate::capability::{CanInsert, Insertable};
 use crate::dialect::DialectId;
-use crate::entity::{Entity, FromRow, Relation};
+use crate::entity::{Entity, Relation};
 use crate::error::{ResultError, WriteError};
 use crate::exec::graph::tests::{Conn, Events, Held, Order, Orders, Tokens, lines, order};
-use crate::exec::{ExecError, Execute, InsertOf, UpdateOf, Write, now};
-use crate::ir::SourceId;
-use crate::key::{KeyError, KeyWriter};
-use crate::model::Handles;
-use crate::prepared::RowRefs;
-use crate::row::Row;
-use crate::value::{Value, ValueRef};
-
-/// Makes each table an entity that can be inserted into, with this id type.
-/// Its rows hold nothing.
-macro_rules! entities {
-    ($($entity:ident: $id:ty = $none:expr),+ $(,)?) => {$(
-        impl CanInsert for $entity {}
-
-        impl FromRow for $entity {
-            fn from_row(_row: &dyn Row) -> Result<Self, ResultError> {
-                Ok(Self)
-            }
-        }
-
-        impl Entity for $entity {
-            type Id = $id;
-            type IdRef<'a> = &'a $id;
-
-            fn id(&self) -> &$id {
-                const NONE: &$id = &$none;
-
-                NONE
-            }
-
-            fn to_values(&self) -> Vec<Value> {
-                Vec::new()
-            }
-        }
-    )+};
-}
-
-// `Events` breaks the contract of `Entity`: it names no key column.
-entities!(Orders: i64 = 0, Tokens: String = String::new(), Events: i64 = 0);
-
-/// A patch of a note whose key identifies no row.
-struct Refused;
-
-impl Updatable<Orders> for Refused {
-    type Key = Keyed<i64>;
-
-    const SET_COLUMNS: &'static [&'static str] = &["note"];
-
-    fn write_key<'k>(&'k self, _key: &mut KeyWriter<'k>) -> Result<(), KeyError> {
-        Err(KeyError::Missing)
-    }
-
-    fn update_values(&self) -> impl Iterator<Item = Option<ValueRef<'_>>> {
-        [Some(ValueRef::Text("gift"))].into_iter()
-    }
-}
-
-/// An insert and update shape of a note that gives this many values for it.
-/// Only one keeps the contract of [`Insertable`] and [`Updatable`].
-struct Notes(usize);
-
-impl Updatable<Orders> for Notes {
-    type Key = Keyed<i64>;
-
-    const SET_COLUMNS: &'static [&'static str] = &["note"];
-
-    fn write_key<'k>(&'k self, key: &mut KeyWriter<'k>) -> Result<(), KeyError> {
-        key.scalar(&7_i64);
-
-        Ok(())
-    }
-
-    fn update_values(&self) -> impl Iterator<Item = Option<ValueRef<'_>>> {
-        std::iter::repeat_n(Some(ValueRef::Text("gift")), self.0)
-    }
-}
-
-impl Insertable<Orders> for Notes {
-    const INSERT_COLUMNS: &'static [&'static str] = &["note"];
-
-    fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>> {
-        std::iter::repeat_n(ValueRef::Text("gift"), self.0)
-    }
-}
-
-/// The insert shape of an order's id. Without one it breaks the contract of
-/// [`Insertable`]: it gives no value for its column.
-struct NewOrder(Option<i64>);
-
-impl Insertable<Orders> for NewOrder {
-    const INSERT_COLUMNS: &'static [&'static str] = &["id"];
-
-    fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>> {
-        self.0.map(ValueRef::I64).into_iter()
-    }
-}
-
-/// The insert shape of an order whose id the database generates.
-struct Gift;
-
-impl Insertable<Orders> for Gift {
-    const INSERT_COLUMNS: &'static [&'static str] = &["note"];
-
-    fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>> {
-        [ValueRef::Text("gift")].into_iter()
-    }
-}
-
-impl Handles for Tokens {
-    type Fields = ();
-
-    const FIELDS: () = ();
-
-    fn fields(_source: SourceId) {}
-}
-
-/// A token is its own insert shape, without the id: a default of the database
-/// makes that.
-impl Insertable<Tokens> for Tokens {
-    const INSERT_COLUMNS: &'static [&'static str] = &["name"];
-
-    fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>> {
-        [ValueRef::Text("a")].into_iter()
-    }
-}
-
-impl Insertable<Events> for Notes {
-    const INSERT_COLUMNS: &'static [&'static str] = &["note"];
-
-    fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>> {
-        std::iter::repeat_n(ValueRef::Text("gift"), self.0)
-    }
-}
-
-/// An order is written with its lines, so it is no shape.
-impl InsertValue<Orders> for Order {
-    type Insert = Write<i64, InsertOf<Orders, Self>>;
-
-    type InsertAll = Write<Vec<i64>, InsertOf<Orders, Self>>;
-
-    fn insert(value: &Self) -> Self::Insert {
-        insert_nested(value)
-    }
-
-    fn insert_all<'a>(values: impl IntoIterator<Item = &'a Self>) -> Self::InsertAll {
-        insert_all_nested(values)
-    }
-}
-
-impl UpdateValue<Orders> for Order {
-    type Update = Write<(), UpdateOf<Orders, Self>>;
-
-    fn update(builder: UpdateBuilder<Orders>, value: &Self) -> Self::Update {
-        update_nested(builder, value)
-    }
-}
+use crate::exec::{ExecError, Execute, InsertOf, Write, now};
+use crate::key::KeyError;
+use fixtures::{Gift, NewOrder, Notes, Refused};
 
 fn conn(dialect: DialectId) -> Conn {
     Conn::new(dialect)
@@ -349,56 +196,6 @@ fn mysql_refuses_the_id_of_a_generated_key_that_is_no_identity() {
 #[should_panic(expected = "expected a table with a key")]
 fn the_id_of_a_row_of_an_entity_without_a_key_is_a_bug() {
     let _ = insert::<Events>().value(&Notes(1)).returning_id();
-}
-
-#[test]
-#[should_panic(expected = "one value per column of `INSERT_COLUMNS`")]
-fn a_shape_with_another_number_of_values_than_columns_is_a_bug() {
-    let _ = insert::<Orders>().value(&NewOrder(None)).returning_id();
-}
-
-#[test]
-#[should_panic(expected = "expected a value for the column `note` to write")]
-fn an_update_shape_with_fewer_values_than_columns_is_a_bug() {
-    let _ = update::<Orders>().one(&Notes(0));
-}
-
-#[test]
-#[should_panic(expected = "expected no more values to write than columns")]
-fn an_update_shape_with_more_values_than_columns_is_a_bug() {
-    let _ = update::<Orders>().apply(&Notes(2));
-}
-
-#[test]
-#[should_panic(expected = "one value per column of `INSERT_COLUMNS`")]
-fn a_row_bound_once_with_fewer_values_than_columns_is_a_bug() {
-    let _ = insert_row::<Orders, _>(&Notes(0));
-}
-
-#[test]
-#[should_panic(expected = "one value per column of `INSERT_COLUMNS`")]
-fn a_row_bound_once_with_more_values_than_columns_is_a_bug() {
-    let _ = insert_row::<Orders, _>(&Notes(2));
-}
-
-#[test]
-#[should_panic(expected = "one value per column of `SET_COLUMNS`")]
-fn an_update_bound_once_with_fewer_values_than_columns_is_a_bug() {
-    let _ = update_row::<Orders, _>(&Notes(0));
-}
-
-/// The slot after the assignments is the key's, which an extra value took.
-#[test]
-#[should_panic(expected = "one value per column of `SET_COLUMNS`")]
-fn an_update_bound_once_never_binds_an_extra_value_as_the_key() {
-    let row = update_row::<Orders, _>(&Notes(2)).expect("no column is left unchanged");
-    let bound = RowRefs::slice(&row).expect("a key");
-
-    assert_eq!(
-        bound.get(1),
-        Some(&ValueRef::I64(7)),
-        "an extra value is bound as the key"
-    );
 }
 
 #[test]
