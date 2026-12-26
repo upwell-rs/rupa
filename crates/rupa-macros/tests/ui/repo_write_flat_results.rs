@@ -3,14 +3,17 @@
 use rupa::DatabaseError;
 use rupa::prelude::*;
 
+/// A note.
 #[derive(Debug, Entity)]
 #[entity(table = "notes", insert, update)]
 pub struct Note { #[id(generated)] id: i64, title: String }
 
+/// A note to insert.
 #[derive(Insertable)]
 #[insertable(entity = Note)]
 pub struct NewNote { title: String }
 
+/// Notes with results that only nested rows give.
 #[repository]
 pub trait Notes {
     #[query(insert)]

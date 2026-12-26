@@ -22,11 +22,13 @@ use crate::query::{AffectedResult, Query, QueryResult, RowsResult};
 /// Not public API.
 #[doc(hidden)]
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Affected {}
 
 /// A method with `returning`. Not public API.
 #[doc(hidden)]
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Returned {}
 
 /// A method that returns the id of the row it inserts. `M` is inferred:
@@ -44,6 +46,7 @@ pub struct ManyIds<M>(PhantomData<M>);
 /// The `M` of a method that returns ids. Not public API.
 #[doc(hidden)]
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Known {}
 
 /// The `M` of impls of [`InsertsAs`] that never apply. Beside them the
@@ -51,6 +54,7 @@ pub enum Known {}
 /// that trait and not as a type mismatch inside its one impl.
 #[doc(hidden)]
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum Unknown {}
 
 /// What no insert is, but could be while its entity is still to be inferred,

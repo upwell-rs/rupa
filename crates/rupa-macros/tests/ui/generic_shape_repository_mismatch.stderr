@@ -22,7 +22,7 @@ note: required for `NewUser<i32>` to implement `rupa::Insertable<User>`
    |            ^^^^^^^^^^                   - unsatisfied trait bound
    = note: required for `NewUser<i32>` to implement `InsertValue<User>`
 note: required by a bound in `rupa::__macro_support::insert_once`
-  --> $WORKSPACE/crates/rupa-core/src/repo/method.rs
+  --> $WORKSPACE/crates/rupa-core/src/repo/write/method.rs
    |
    | pub fn insert_once<'v, E, V, K, R>(
 ...
@@ -52,9 +52,9 @@ note: required for `NewUser<i32>` to implement `rupa::Insertable<User>`
  9 | pub struct NewUser<E> { id: i64, email: E }
    |            ^^^^^^^^^^                   - unsatisfied trait bound
    = note: required for `NewUser<i32>` to implement `InsertValue<User>`
-   = note: required for `repo::method::InsertOnce<'_, User, NewUser<i32>, rupa::__macro_support::Affected, u64>` to implement `repo::method::Method<u64>`
+   = note: required for `repo::write::method::InsertOnce<'_, User, NewUser<i32>, rupa::__macro_support::Affected, u64>` to implement `repo::write::method::Method<u64>`
 note: required by a bound in `rupa::__macro_support::begin`
-  --> $WORKSPACE/crates/rupa-core/src/repo/method.rs
+  --> $WORKSPACE/crates/rupa-core/src/repo/write/method.rs
    |
    | pub fn begin<R, M: Method<R>>(method: M) -> M::Run {
    |                    ^^^^^^^^^ required by this bound in `begin`

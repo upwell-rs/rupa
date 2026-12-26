@@ -70,6 +70,7 @@ where
 /// Not public API.
 #[doc(hidden)]
 #[derive(Debug)]
+#[must_use]
 pub struct InsertOnce<'v, E, V, K, R: 'static> {
     value: &'v V,
     query: &'static InsertQuery<R>,
@@ -108,6 +109,7 @@ where
 /// Inserts a value into `E`. Not public API.
 #[doc(hidden)]
 #[derive(Debug)]
+#[must_use]
 pub struct InsertOne<'v, E, V, K>(InsertBuilder<E>, &'v V, PhantomData<fn() -> K>);
 
 /// The [`InsertOne`] of `value`. Not public API.
@@ -135,6 +137,7 @@ where
 /// Inserts every one of the values `I` into `E`. Not public API.
 #[doc(hidden)]
 #[derive(Debug)]
+#[must_use]
 pub struct InsertEvery<E, I, K>(InsertBuilder<E>, I, PhantomData<fn() -> K>);
 
 /// The [`InsertEvery`] of `values`. Not public API.
@@ -164,6 +167,7 @@ where
 /// Updates the row of a model with nested rows. Not public API.
 #[doc(hidden)]
 #[derive(Debug)]
+#[must_use]
 pub struct UpdateOne<'v, E, V>(UpdateBuilder<E>, &'v V);
 
 /// The [`UpdateOne`] of `value`. Not public API.

@@ -17,7 +17,7 @@ help: the trait `Insertable<Note>` is implemented for `Note`
    |                            ^^^^^^
    = note: required for `NotInsertable` to implement `InsertValue<_>`
 note: required by a bound in `rupa::__macro_support::insert_once`
-  --> $WORKSPACE/crates/rupa-core/src/repo/method.rs
+  --> $WORKSPACE/crates/rupa-core/src/repo/write/method.rs
    |
    | pub fn insert_once<'v, E, V, K, R>(
 ...
@@ -44,9 +44,9 @@ help: the trait `Insertable<Note>` is implemented for `Note`
  5 | #[entity(table = "t", get, insert)]
    |                            ^^^^^^
    = note: required for `NotInsertable` to implement `InsertValue<_>`
-   = note: required for `repo::method::InsertOnce<'_, _, NotInsertable, rupa::__macro_support::Affected, u64>` to implement `repo::method::Method<u64>`
+   = note: required for `repo::write::method::InsertOnce<'_, _, NotInsertable, rupa::__macro_support::Affected, u64>` to implement `repo::write::method::Method<u64>`
 note: required by a bound in `rupa::__macro_support::begin`
-  --> $WORKSPACE/crates/rupa-core/src/repo/method.rs
+  --> $WORKSPACE/crates/rupa-core/src/repo/write/method.rs
    |
    | pub fn begin<R, M: Method<R>>(method: M) -> M::Run {
    |                    ^^^^^^^^^ required by this bound in `begin`

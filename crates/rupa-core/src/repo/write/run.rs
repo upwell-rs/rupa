@@ -122,6 +122,7 @@ impl<R: Send, W> Run<R> for Write<R, W> {
 /// Generated code's; not public API.
 #[doc(hidden)]
 #[derive(Debug)]
+#[must_use]
 pub struct Call<'q, 'v, R> {
     pub(super) query: &'q StaticQuery<R>,
     pub(super) row: Result<RowRefs<'v>, KeyError>,

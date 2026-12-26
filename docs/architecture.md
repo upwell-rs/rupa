@@ -897,14 +897,14 @@ finds the row also where `NO_AUTO_VALUE_ON_ZERO` has it stored as it is.
 A `#[repository]` method that writes can't ask what its value is: the macro
 sees only the name of the parameter's type. An `insert` therefore expands to
 the same code for a shape and for a model with nested rows, a call to a
-helper of `repo/method.rs` bounded by `InsertValue`. What that gives has to
-implement `InsertsAs` (`repo/written.rs`) for the method's return type,
+helper of `repo/write/method.rs` bounded by `InsertValue`. What that gives has to
+implement `InsertsAs` (`repo/write/written.rs`) for the method's return type,
 which picks the finisher: a count, an id, the stored rows or the model read
 back. An `update` that returns a count is built as the statement it always
 was, which a model with nested rows fails to compile. One that returns `()`
 or has `returning` goes through `UpdateValue` and `UpdatesAs`. A wrong return
 type is an error at those bounds. What a method runs is a `Run`
-(`repo/run.rs`): a `Query` or a `Write`, on whatever connection the
+(`repo/write/run.rs`): a `Query` or a `Write`, on whatever connection the
 repository holds. An insert of one shape that returns a count or the stored
 row keeps a statement built once (`InsertsOnce`). A model with nested rows
 has none, so that method is left out of what `rupa::verify!` renders.
