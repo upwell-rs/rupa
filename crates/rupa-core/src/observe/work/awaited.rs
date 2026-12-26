@@ -10,6 +10,7 @@ use super::Work;
 use super::observation::Observation;
 use crate::observe::Failure;
 use crate::observe::event::End;
+use crate::observe::inline::inline_when_silent;
 use crate::observe::signals::{Active, Signals};
 
 impl Work<'_> {
@@ -58,12 +59,19 @@ where
 {
     type Output = Result<T, E>;
 
-    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        let this = self.project();
-        let result = ready!(this.observation.within(|| this.run.poll(cx)));
+    inline_when_silent! {
+        fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+            let this = self.project();
 
-        this.observation.finish(End::of(&result));
+            if !S::LISTENS {
+                return this.run.poll(cx);
+            }
 
-        Poll::Ready(result)
+            let result = ready!(this.observation.within(|| this.run.poll(cx)));
+
+            this.observation.finish(End::of(&result));
+
+            Poll::Ready(result)
+        }
     }
 }

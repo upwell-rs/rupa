@@ -11,6 +11,7 @@ use super::work::{Work, work};
 const STATEMENT: &str = "rupa::statement";
 const TRANSACTION: &str = "rupa::transaction";
 const FETCH: &str = "rupa::fetch";
+const POOL: &str = "rupa::pool";
 
 /// The fields a statement's span and its event both carry.
 const SHARED: [&str; 5] = [
@@ -42,11 +43,11 @@ impl Observation {
     }
 }
 
-/// A failure reported by an event of its own: of a transaction's step, or of
-/// reading more rows of a stream.
+/// A failure reported by an event of its own: of a transaction's step, of
+/// reading more rows of a stream, or of waiting for a pool's connection.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Failure {
-    /// The step or the operation that failed.
+    /// The step or the operation that failed, or the database of the pool.
     pub(super) what: Option<String>,
     pub(super) error: Option<String>,
     /// The name of the span it was reported in.
@@ -78,6 +79,8 @@ pub(super) struct Reported {
     pub(super) failed_steps: Vec<Failure>,
     /// The streams whose later rows could not be read.
     pub(super) failed_fetches: Vec<Failure>,
+    /// The checkouts for which no connection was free in time.
+    pub(super) timed_out_checkouts: Vec<Failure>,
     /// The connections, migration runs, migrations and schema changes, in the
     /// order they started.
     pub(super) work: Vec<Work>,
@@ -144,6 +147,11 @@ impl Reported {
             .filter(|event| event.target == FETCH)
             .map(|event| Failure::of(event, "db.operation.name", &log))
             .collect();
+        let timed_out_checkouts = events
+            .iter()
+            .filter(|event| event.target == POOL)
+            .map(|event| Failure::of(event, "db.system.name", &log))
+            .collect();
 
         assert!(log.entered.is_empty(), "every span was left");
         assert_eq!(
@@ -157,6 +165,7 @@ impl Reported {
             transactions,
             failed_steps,
             failed_fetches,
+            timed_out_checkouts,
             work: work(&log),
             everything: format!(
                 "{:?}{events:?}",

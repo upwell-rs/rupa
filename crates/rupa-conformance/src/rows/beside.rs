@@ -1,9 +1,10 @@
-//! Reading a cursor with a statement run beside it after its first row,
+//! Reading a cursor with a statement run beside it after its first read,
 //! written once and emitted for both modes: what a driver read ahead, or
 //! reads in full to free its connection, is lent once and in order.
 
 use std::future::poll_fn;
 use std::num::NonZeroUsize;
+use std::ops::RangeInclusive;
 
 use rupa::core::ir::Statement;
 use rupa::core::query::QueryResult;
@@ -14,9 +15,9 @@ use rupa::prelude::*;
 use super::{TWO, numbered, titles};
 use crate::fixture::Note;
 
-/// How many rows the results have: none, one that is also the last, and
-/// more than a batch of two.
-const COUNTS: [usize; 3] = [0, 1, 3];
+/// How many rows the results have: none, up to more than two batches of two,
+/// with and without a full last batch.
+const COUNTS: RangeInclusive<usize> = 0..=5;
 
 fn notes() -> Query<Vec<Note>> {
     select::<Note>().order_by(Note::ID.asc()).all()
@@ -56,32 +57,30 @@ macro_rules! beside_cases {
             use rupa::$mode::{Portal, Transactional};
 
             /// Reads the notes `statement` selects through a cursor of `e`,
-            /// running `beside` after the first, and returns them with its
-            /// answer, if there was a first.
+            /// running `beside` after the first read, and returns them with
+            /// its answer.
             pub(crate) $($async)* fn read_with_a_statement_beside<E, R>(
                 e: &E,
                 statement: Statement,
                 batch: Option<NonZeroUsize>,
                 beside: &Query<R>,
-            ) -> (Vec<Note>, Option<R>)
+            ) -> (Vec<Note>, R)
             where
                 E: Portal,
                 R: QueryResult,
             {
                 let mut cursor = e.cursor(statement, Expect::Many, batch).expect("opens");
-                let mut read = Vec::new();
-                let mut answer = None;
+                let mut read = Vec::from_iter(next_note!($mode, cursor));
+                let answer = run_beside!($mode, cursor, beside)
+                    .expect("the cursor runs statements")
+                    .expect("it runs")
+                    .decode_for(beside)
+                    .expect("decodes");
 
-                while let Some(note) = next_note!($mode, cursor) {
-                    if read.is_empty() {
-                        let outcome = run_beside!($mode, cursor, beside)
-                            .expect("the cursor runs statements")
-                            .expect("it runs");
-
-                        answer = Some(outcome.decode_for(beside).expect("decodes"));
+                if !read.is_empty() {
+                    while let Some(note) = next_note!($mode, cursor) {
+                        read.push(note);
                     }
-
-                    read.push(note);
                 }
 
                 (read, answer)
@@ -96,14 +95,13 @@ macro_rules! beside_cases {
                         read_with_a_statement_beside(e, notes().into_statement(), batch, &notes())
                             $($await)*;
 
-                    assert_eq!(answer.is_some(), count > 0);
-                    assert_eq!(answer.unwrap_or_default(), read, "batches of {batch:?}");
+                    assert_eq!(answer, read, "batches of {batch:?}");
                     assert_eq!(titles(read), numbered(count), "batches of {batch:?}");
                 }
             }
 
             /// A result of no, one or several rows is read in full and in
-            /// order around a statement run after its first row, in and out
+            /// order around a statement run after its first read, in and out
             /// of a transaction.
             pub $($async)* fn rows_around_a_statement_beside_them<'e, E>(e: &'e E)
             where

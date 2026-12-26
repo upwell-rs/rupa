@@ -71,6 +71,8 @@ impl Signals for Recorder {
     type Held<T> = Option<T>;
     type Span = String;
 
+    const LISTENS: bool = true;
+
     fn hold<T>(open: impl FnOnce() -> T) -> Option<T> {
         Some(open())
     }
@@ -79,6 +81,7 @@ impl Signals for Recorder {
         match work {
             Work::Statement { info, .. } => info.operation.as_str().to_owned(),
             Work::Connection(_) => "connect".to_owned(),
+            Work::Checkout(_) => "checkout".to_owned(),
             Work::MigrationRun(run) => format!("run {}", run.command.as_str()),
             Work::Migration(info) => format!("migration {}", info.version),
             Work::SchemaChange(change) => change.kind().as_str().to_owned(),
@@ -106,6 +109,7 @@ impl Signals for Recorder {
             Event::Statement { elapsed, .. }
             | Event::Transaction { elapsed, .. }
             | Event::Connection { elapsed, .. }
+            | Event::Checkout { elapsed, .. }
             | Event::MigrationRun { elapsed, .. }
             | Event::Migration { elapsed, .. }
             | Event::SchemaChange { elapsed, .. } => Some(elapsed),

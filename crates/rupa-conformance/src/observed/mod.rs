@@ -1,12 +1,14 @@
 //! What a SQL driver reports through `tracing`: one observation for each
-//! statement it sends for the application, transaction, connection, migration
-//! and schema change, and none for rupa's own bookkeeping, with no value,
-//! run-time text or name, connection setting or database message in it. The memory backend sends no
-//! SQL, so it does not run these.
+//! statement it sends for the application, transaction, connection, checkout
+//! that waited in vain, migration and schema change, and none for rupa's own
+//! bookkeeping, with no value, run-time text or name, connection setting or
+//! database message in it. The memory backend sends no SQL, so it does not run
+//! these.
 //!
 //! The cases are written once and emitted for both modes. Each observes only
 //! the calls it captures, on the thread or future that makes them.
 
+mod checkouts;
 mod connections;
 mod failing_streams;
 mod locks;
@@ -26,6 +28,7 @@ mod capture;
 
 use crate::fixture::NewNote;
 
+pub use checkouts::{impatient_pool_of_one, run_observed_checkout, run_observed_checkout_sync};
 pub use connections::{
     run_observed_connection, run_observed_connection_sync, run_observed_connection_timeout,
     run_observed_initialized_connection,

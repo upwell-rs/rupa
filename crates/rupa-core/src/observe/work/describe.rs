@@ -22,6 +22,10 @@ pub enum Work<'a> {
     /// It opens a connection to a database of this dialect. No setting of the
     /// connection is reported.
     Connection(DialectId),
+    /// It checks a connection out of a pool to a database of this dialect,
+    /// which may wait for one, open one or clean one. Only metrics tell how it
+    /// ended, unless the wait ran out.
+    Checkout(DialectId),
     /// It carries out a migration command.
     MigrationRun(MigrationRun<'a>),
     /// It applies or undoes a migration.
@@ -49,6 +53,11 @@ impl<'a> Work<'a> {
                 slow: slow.includes(elapsed),
             },
             Self::Connection(dialect) => Event::Connection {
+                dialect,
+                end,
+                elapsed,
+            },
+            Self::Checkout(dialect) => Event::Checkout {
                 dialect,
                 end,
                 elapsed,

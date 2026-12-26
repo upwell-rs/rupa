@@ -27,6 +27,13 @@ impl Harness for Sqlite {
     }
 }
 
+/// A manager for `config` whose connections create the conformance schema.
+fn initialized(config: &DbConfig) -> SqliteManager {
+    SqliteManager::from_config(config)
+        .expect("a manager")
+        .init([SQLITE_ATTACH.to_owned(), SQLITE_DDL.to_owned()])
+}
+
 #[tokio::test]
 async fn conformance() {
     let exec = SqliteExecutor::connect("sqlite::memory:").await.unwrap();
@@ -77,9 +84,7 @@ async fn observed(h: &mut Sqlite) {
 
 /// What opening a pool with init statements reports, and that they ran.
 async fn observed_init() {
-    let manager = SqliteManager::from_config(&DbConfig::new("sqlite::memory:"))
-        .expect("a manager")
-        .init([SQLITE_ATTACH.to_owned(), SQLITE_DDL.to_owned()]);
+    let manager = initialized(&DbConfig::new("sqlite::memory:"));
 
     let pool = rupa_conformance::run_observed_initialized_connection(async || {
         SqlitePool::new(manager, &PoolConfig::default()).await
@@ -137,9 +142,7 @@ async fn an_in_memory_pool_keeps_its_connection_after_a_dropped_transaction() {
     use rupa::asynchronous::Pool;
     use rupa_conformance::NewNote;
 
-    let manager = SqliteManager::from_config(&DbConfig::new("sqlite::memory:"))
-        .unwrap()
-        .init([SQLITE_ATTACH.to_owned(), SQLITE_DDL.to_owned()]);
+    let manager = initialized(&DbConfig::new("sqlite::memory:"));
     let pool = SqlitePool::new(manager, &PoolConfig::default())
         .await
         .unwrap();
@@ -260,10 +263,9 @@ async fn statement_cache_size_is_configurable() {
         "statement_cache_size": 2,
     }))
     .unwrap();
-    let manager = SqliteManager::from_config(&config)
-        .unwrap()
-        .init([SQLITE_ATTACH.to_owned(), SQLITE_DDL.to_owned()]);
-    let pool = SqlitePool::new(manager, &config.pool).await.unwrap();
+    let pool = SqlitePool::new(initialized(&config), &config.pool)
+        .await
+        .expect("a pool");
     let mut conn = pool.get().await.unwrap();
     for n in 1..=4i64 {
         let ids: Vec<i64> = (0..n).collect();

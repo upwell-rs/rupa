@@ -123,6 +123,12 @@ async fn observed(server: &Server, h: &mut Pg) {
         PgPool::connect_one(&DbConfig::new(url)).await
     })
     .await;
+    rupa_conformance::run_observed_checkout(
+        &PgPool::connect(&rupa_conformance::impatient_pool_of_one(&server.url))
+            .await
+            .expect("pool"),
+    )
+    .await;
     rupa_conformance::run_observed_connection_timeout(DialectId::Postgres, async |url| {
         let pool = PoolConfig::default().acquire_timeout(Some(Duration::from_millis(100)));
 

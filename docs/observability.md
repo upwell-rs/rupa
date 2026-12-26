@@ -1,10 +1,10 @@
 # Observability
 
 rupa can report the work it does on a database: statements, transactions,
-connections and migrations. It reports through the `tracing` crate or the
-`log` crate. Both are cargo features of `rupa`, off by default and not part of
-`full`. Without them nothing is measured: no clock is read and nothing is
-allocated.
+connections, pools and migrations. It reports through the `tracing` crate or the
+`log` crate, and counts and times through the `metrics` crate. All three are
+cargo features of `rupa`, off by default and not part of `full`. Without them
+nothing is measured: no clock is read and nothing is allocated.
 
 ## Turning it on
 
@@ -13,6 +13,8 @@ Enable the feature that matches the application:
 ```toml
 rupa = { version = "0.1.0-pre.5", features = ["sqlite", "tracing"] }
 ```
+
+This section is about events. For counts and times, see [Metrics](#metrics).
 
 Choose `tracing` if the application has a `tracing` subscriber, `log` if it
 has a logger such as `env_logger`. rupa installs neither: the application sets
@@ -37,6 +39,7 @@ Each piece of work is one event, written when the work ends:
 | `rupa::fetch` | a stream that failed after its first rows |
 | `rupa::transaction` | a transaction or savepoint |
 | `rupa::connection` | opening a connection |
+| `rupa::pool` | waiting for a connection of a pool, only if none was free in time |
 | `rupa::migration` | a migration command, a migration, or a schema change |
 
 Messages look like this:
@@ -46,6 +49,7 @@ select on sqlite took 412µs: SELECT "id", "name" FROM "users" WHERE "id" = ?1
 slow raw on postgresql took 1.2s
 transaction on sqlite committed after 3.1ms
 connecting to mysql failed after 2.1ms (Connection(Refused))
+waiting for a connection to postgresql failed after 5s (Timeout(Pool))
 create_table on postgresql took 5.2ms
 apply of migration 0007 of app on postgresql took 18.4ms
 migration run apply of app on postgresql took 31.9ms
@@ -59,6 +63,7 @@ Events are `DEBUG`, except for these, which are `WARN`:
 - a stream that failed after its first rows
 - a transaction or savepoint that failed to begin, commit or roll back
 - a connection that could not be opened, or whose opening was cancelled
+- a pool that had no connection to hand out within its `acquire_timeout`
 - a migration command or migration that failed or was cancelled
 - a schema change that failed
 
@@ -67,7 +72,7 @@ that is dropped and rolled back ends as `dropped`, which is not a warning.
 
 Work is cancelled when its future is dropped before it is done, or when it
 panics. An async pool drops a connection attempt when its `acquire_timeout`
-passes, so that attempt is reported as cancelled.
+passes, so that attempt is reported as cancelled, and the wait as timed out.
 
 ### Connections
 
@@ -75,6 +80,14 @@ rupa reports the connections it opens: those of its pools, and those from
 `connect`, `open` and `open_in_memory`. What rupa sends to set a connection up
 is part of opening it. A connection the application opens itself and hands to
 rupa is not reported.
+
+### Pools
+
+A statement, stream or transaction on a pool first waits for one of its
+connections. If the pool's `acquire_timeout` passes, there is a warning with
+the target `rupa::pool`. It says how long the wait was. A wait that ends in any
+other way has no event: it got a connection, failed for another reason, or was
+cancelled. [Metrics](#metrics) count and time every checkout, however it ends.
 
 ### Migrations
 
@@ -108,8 +121,8 @@ the same target as its event:
 
 Spans are nested as the work is: a statement is inside the span of its
 transaction, and a schema change inside its migration, which is inside its
-command. A failed stream has no span of its own. Spans are created only once a
-`tracing` subscriber has been set. `log` has no spans.
+command. A failed stream and a wait for a pool have no span of their own. Spans
+are created only once a `tracing` subscriber has been set. `log` has no spans.
 
 ## Fields
 
@@ -191,7 +204,80 @@ A connection opened without a pool takes the threshold from
 on. The time of a streamed query runs up to its first row or batch; reading
 later rows is not timed.
 
-## Both features at once
+## Metrics
+
+The `metrics` feature counts and times the same work, and every pool checkout:
+
+```toml
+rupa = { version = "0.1.0-pre.5", features = ["sqlite", "metrics"] }
+```
+
+rupa installs no recorder. The application installs one for the `metrics`
+crate, such as an exporter like `metrics-exporter-prometheus`. Without a
+recorder nothing is recorded.
+
+With `tracing` or `log` also on, metrics count beside them. A migration's
+statements are counted as statements too.
+
+### The metrics
+
+| metric | type | labels | what it means |
+|---|---|---|---|
+| `rupa_statement_duration_seconds` | histogram | `dialect`, `operation`, `outcome` | how long statements took; for a stream, up to its first row or batch |
+| `rupa_fetch_failures_total` | counter | `dialect`, `operation` | streams that failed after their first rows |
+| `rupa_transactions_total` | counter | `dialect`, `kind`, `outcome`, `failed_step` | transactions and savepoints that ended |
+| `rupa_transaction_duration_seconds` | histogram | `dialect`, `kind`, `outcome` | how long they were open, from sending `BEGIN` |
+| `rupa_connection_open_duration_seconds` | histogram | `dialect`, `outcome` | how long opening connections took |
+| `rupa_pool_acquire_duration_seconds` | histogram | `dialect`, `outcome` | how long pool checkouts took |
+| `rupa_pool_timeouts_total` | counter | `dialect` | checkouts that found no connection within `acquire_timeout` |
+| `rupa_migration_run_duration_seconds` | histogram | `dialect`, `command`, `outcome` | how long migration commands took |
+| `rupa_migration_duration_seconds` | histogram | `dialect`, `direction`, `outcome` | how long single migrations took |
+| `rupa_schema_change_duration_seconds` | histogram | `dialect`, `kind`, `outcome` | how long schema changes took |
+
+Durations are in seconds. A histogram also counts how often something
+happened.
+
+### The labels
+
+| label | values |
+|---|---|
+| `dialect` | `postgresql`, `mysql`, `sqlite` or `memory` |
+| `operation` | `select`, `exists`, `count`, `insert`, `update`, `delete`, `raw`, `lock` or `security` |
+| `outcome`, of transactions | `committed`, `rolled_back`, `dropped` or `failed` |
+| `outcome`, of all else | `succeeded`, `failed` or `cancelled` |
+| `failed_step` | `begin`, `commit` or `rollback` if the outcome is `failed`, else `none` |
+| `kind`, of transactions | `transaction` or `savepoint` |
+| `kind`, of schema changes | `create_table`, `drop_table`, `rename_table`, `add_column`, `drop_column`, `rename_column`, `create_index`, `drop_index`, `add_constraint`, `drop_constraint`, `comment_table`, `comment_column`, `create_type`, `alter_type`, `rename_type` or `drop_type` |
+| `command` | `apply`, `revert`, `recover`, `adopt`, `inspect` or `read_schema` |
+| `direction` | `apply` or `undo` |
+
+The labels rupa sets never hold text made at run time. So none of them has SQL
+text, a migration's stream or version, or an error kind. There is no label for
+slow statements.
+
+Some recorders also add the fields of `tracing` spans as labels, such as the one
+of the `metrics-tracing-context` crate. With `tracing` on, rupa counts work that
+is part of other rupa work while the spans around it are still entered. Such a
+recorder then adds their fields too, such as `stream`, `version` and `depth`.
+Set its label filter to leave them out: a migration's `version` would make one
+series for each migration.
+
+rupa registers no descriptions or units. Set them in the application if the
+recorder should show them.
+
+### Checkouts
+
+The time of a checkout is not only waiting. It includes opening or cleaning a
+connection, if the checkout does that.
+
+The async pools check one connection out when they open, so it is counted too.
+A checkout made directly on the underlying `r2d2` or `deadpool` pool is not
+seen.
+
+The sync pools report every failed checkout as a timeout. So a server that
+can't be reached counts in `rupa_pool_timeouts_total`.
+
+## `tracing` and `log` together
 
 Nothing is written twice. rupa emits the `tracing` event only. While no
 `tracing` subscriber has been set, `tracing` itself passes the event on to
@@ -232,7 +318,7 @@ Some work has no event of its own:
   lock. If one fails, the command is reported as failed.
 - Reading the later rows of a stream, unless it fails.
 - Closing a server cursor.
-- Waiting for a free connection of a pool.
+- Waiting for a connection of a pool, unless none was free in time.
 - A statement that rupa refuses before it is sent, for example because a
   stream is still open on the connection.
 - Statements the application sends through the driver's own connection.
@@ -250,5 +336,5 @@ again.
 
 ## Stability
 
-Targets, span names, field names and texts may change until 1.0. Do not parse
-the messages.
+Targets, span names, field names, texts, metric names and labels may change
+until 1.0. Do not parse the messages.

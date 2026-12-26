@@ -1,12 +1,15 @@
-//! [`Signals`]: who listens to observations, and [`emit`], the one way out.
+//! [`Signals`]: who listens to observations, and [`report`], the one way out.
 
 use super::Work;
 use super::event::{Event, Level};
 use crate::dialect::DialectId;
 
 /// The signals this build reports to.
-#[cfg(not(any(feature = "tracing", feature = "log")))]
+#[cfg(not(any(feature = "tracing", feature = "log", feature = "metrics")))]
 pub(super) type Active = super::silent::Silent;
+/// The signals this build reports to.
+#[cfg(all(feature = "metrics", not(any(feature = "tracing", feature = "log"))))]
+pub(super) type Active = super::measured::Measured;
 /// The signals this build reports to.
 #[cfg(all(feature = "log", not(feature = "tracing")))]
 pub(super) type Active = super::records::Records;
@@ -19,13 +22,18 @@ pub(super) type Active = super::spans::Spans;
 ///
 /// [`write`](Self::write) is the only method that produces log output, so an
 /// implementation with several crates to choose from picks one there and an
-/// event is never written twice. A crate that also logs the spans it creates
+/// event is never written twice. Metrics are no log output: `meters` counts
+/// every event beside these signals. A crate that also logs the spans it creates
 /// must return a disabled span as long as nothing subscribes to spans.
 pub(super) trait Signals {
     /// Where an observation keeps its state: nowhere, when nothing listens.
     type Held<T>: Held<T>;
     /// The span of a piece of work or a transaction.
     type Span;
+
+    /// Whether anything is told about observed work. Where nothing is, a call
+    /// that would only be observed is run as it is.
+    const LISTENS: bool;
 
     /// Keeps what `open` returns, or does not call it when nothing listens.
     fn hold<T>(open: impl FnOnce() -> T) -> Self::Held<T>;
@@ -47,9 +55,25 @@ pub(super) trait Signals {
     fn write(level: Level, target: &'static str, event: &Event<'_>);
 }
 
-/// Emits `event`: the entry point of all log output, whatever it is about.
+/// Reports `event`: the entry point of everything that is said, whatever it
+/// is about. It is emitted inside `span`, if there is one, and then counted
+/// outside it.
+pub(super) fn report<S: Signals>(span: Option<&S::Span>, event: &Event<'_>) {
+    match span {
+        Some(span) => S::within(span, || emit::<S>(event)),
+        None => emit::<S>(event),
+    }
+
+    #[cfg(feature = "metrics")]
+    super::meters::count(event);
+}
+
+/// Emits `event`, if it is one to write: the entry point of all log output,
+/// whatever it is about.
 pub(super) fn emit<S: Signals>(event: &Event<'_>) {
-    S::write(event.level(), event.target(), event);
+    if let Some(level) = event.level() {
+        S::write(level, event.target(), event);
+    }
 }
 
 /// What an observation kept, if it kept anything.

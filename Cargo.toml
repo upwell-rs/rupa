@@ -60,6 +60,9 @@ aquifer = { version = "0.1.0-pre.2", default-features = false, features = ["deri
 tracing = { version = "0.1.41", default-features = false, features = ["std"] }
 # The `log` feature of rupa-core: the same events as records.
 log = { version = "0.4", default-features = false }
+# The `metrics` feature of rupa-core: counts and times of the same work. It
+# has no features to turn off.
+metrics = "0.25"
 clap = { version = "4", features = ["derive", "env"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 pin-project-lite = "0.2"

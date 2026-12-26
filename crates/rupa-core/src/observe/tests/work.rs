@@ -1,4 +1,4 @@
-//! Connections, migrations and schema changes: how each end is reported.
+//! Connections, pools, migrations and schema changes: how each end is reported.
 
 use std::future;
 use std::pin::pin;
@@ -7,7 +7,7 @@ use std::task::Poll;
 use super::recorder::{Recorder, Written};
 use crate::dialect::DialectId;
 use crate::observe::event::Level;
-use crate::observe::test_support::{Refused, migration, poll, run, schema_change};
+use crate::observe::test_support::{NoneFree, Refused, migration, poll, run, schema_change};
 use crate::observe::work::{Observed, run_now};
 use crate::observe::{MigrationCommand, MigrationDirection, MigrationVersion, Work};
 
@@ -103,6 +103,35 @@ fn a_connection_attempt_cancelled_in_flight_warns() {
         [(
             Level::Warn,
             "connecting to mysql cancelled after <time>".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn a_checkout_is_written_only_if_its_wait_ran_out() {
+    let checkout = Work::Checkout(DIALECT);
+
+    assert!(run_now::<Recorder, _, Refused>(checkout, || Ok(1)).is_ok());
+    assert!(run_now::<Recorder, (), _>(checkout, || Err(Refused)).is_err());
+
+    {
+        let mut waiting = pin!(Observed::<_, Recorder>::new(
+            checkout,
+            future::pending::<Result<(), Refused>>()
+        ));
+
+        assert!(poll(waiting.as_mut()).is_pending());
+    }
+
+    assert!(Recorder::written().is_empty());
+    assert!(run_now::<Recorder, (), _>(checkout, || Err(NoneFree)).is_err());
+    assert_eq!(
+        Recorder::written(),
+        [written(
+            Level::Warn,
+            "rupa::pool",
+            "waiting for a connection to sqlite failed after <time> (Timeout(Pool))",
+            "checkout"
         )]
     );
 }

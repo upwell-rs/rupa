@@ -50,11 +50,11 @@ fn results_pass_through() {
     assert_eq!(inside, 3);
     assert_eq!(inside_too, Poll::Ready(4));
 
-    #[cfg(not(any(feature = "tracing", feature = "log")))]
+    #[cfg(not(any(feature = "tracing", feature = "log", feature = "metrics")))]
     assert_eq!(crate::observe::clock::READS.get(), 0);
 }
 
-#[cfg(not(any(feature = "tracing", feature = "log")))]
+#[cfg(not(any(feature = "tracing", feature = "log", feature = "metrics")))]
 #[test]
 fn an_observation_takes_no_space() {
     let run = future::ready(Ok::<_, Refused>(1_u64));
@@ -76,6 +76,7 @@ fn every_kind_of_work_passes_its_result_through() {
 
     for work in [
         Work::Connection(DialectId::MySql),
+        Work::Checkout(DialectId::MySql),
         Work::MigrationRun(run),
         Work::Migration(migration),
         Work::SchemaChange(change),
@@ -84,9 +85,9 @@ fn every_kind_of_work_passes_its_result_through() {
         let size = size_of_val(&run);
         let mut observed = pin!(work.awaited(run));
 
-        #[cfg(not(any(feature = "tracing", feature = "log")))]
+        #[cfg(not(any(feature = "tracing", feature = "log", feature = "metrics")))]
         assert_eq!(size_of_val(&*observed), size);
-        #[cfg(any(feature = "tracing", feature = "log"))]
+        #[cfg(any(feature = "tracing", feature = "log", feature = "metrics"))]
         assert!(size_of_val(&*observed) > size);
 
         assert!(matches!(work.now(|| Ok::<_, Refused>(1)), Ok(1)));
@@ -98,7 +99,7 @@ fn every_kind_of_work_passes_its_result_through() {
 
     fetches.failed(&Refused);
 
-    #[cfg(not(any(feature = "tracing", feature = "log")))]
+    #[cfg(not(any(feature = "tracing", feature = "log", feature = "metrics")))]
     {
         assert_eq!(Arc::strong_count(&text), 1);
         assert_eq!(crate::observe::clock::READS.get(), 0);

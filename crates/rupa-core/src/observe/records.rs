@@ -23,6 +23,8 @@ impl Signals for Records {
     type Held<T> = Option<T>;
     type Span = ();
 
+    const LISTENS: bool = true;
+
     fn hold<T>(open: impl FnOnce() -> T) -> Option<T> {
         Some(open())
     }
@@ -89,6 +91,11 @@ impl fmt::Display for Line<'_, '_> {
                 field(f, ELAPSED_SECONDS, elapsed.as_secs_f64())
             }
             Event::Connection {
+                dialect,
+                end,
+                elapsed,
+            }
+            | Event::Checkout {
                 dialect,
                 end,
                 elapsed,

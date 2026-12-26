@@ -18,7 +18,6 @@ use cursor::{
 };
 use first::{
     a_query_that_fails_on_its_first_row_fails_once, a_stream_dropped_while_its_first_batch_runs,
-    rows_around_a_statement_beside_them,
 };
 use futures_util::StreamExt;
 use rupa::asynchronous::{Executor, Pool, Transaction, Transactional, TxConnection};
@@ -104,7 +103,6 @@ async fn rows() {
     a_failed_fetch_is_the_drivers_error(&h.0, &observer).await;
     a_query_that_fails_on_its_first_row_fails_once(&h.0, &observer).await;
     a_stream_dropped_while_its_first_batch_runs(&h.0, &observer).await;
-    rows_around_a_statement_beside_them(&h.0).await;
     a_column_read_failure_is_a_structured_row_error(&h.0).await;
     let pool = async |size| {
         let config = DbConfig::new(url).max_connections(size);

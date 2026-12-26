@@ -105,6 +105,9 @@ fn observed(server: &Server, h: &mut My) {
     rupa_conformance::run_observed_connection_sync(DialectId::MySql, &server.url, |url| {
         MySqlPool::connect_one(&DbConfig::new(url))
     });
+    rupa_conformance::run_observed_checkout_sync(
+        &MySqlPool::connect(&rupa_conformance::impatient_pool_of_one(&server.url)).expect("pool"),
+    );
 }
 
 /// A transaction dropped while a stream holds the connection owes its

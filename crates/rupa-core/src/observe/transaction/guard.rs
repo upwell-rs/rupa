@@ -4,6 +4,7 @@
 use crate::dialect::DialectId;
 use crate::observe::Failure;
 use crate::observe::event::{Event, TransactionEnd, TransactionStep};
+use crate::observe::inline::inline_when_silent;
 use crate::observe::running::Running;
 use crate::observe::signals::{Active, Held, Signals};
 
@@ -45,14 +46,18 @@ impl TransactionGuard {
         self.0.0.get().is_some()
     }
 
-    /// Reports that the transaction was committed or the savepoint released.
-    pub fn committed(&mut self) {
-        self.0.finish(TransactionEnd::Committed);
+    inline_when_silent! {
+        /// Reports that the transaction was committed or the savepoint released.
+        pub fn committed(&mut self) {
+            self.0.finish(TransactionEnd::Committed);
+        }
     }
 
-    /// Reports that the transaction or savepoint was rolled back.
-    pub fn rolled_back(&mut self) {
-        self.0.finish(TransactionEnd::RolledBack);
+    inline_when_silent! {
+        /// Reports that the transaction or savepoint was rolled back.
+        pub fn rolled_back(&mut self) {
+            self.0.finish(TransactionEnd::RolledBack);
+        }
     }
 
     /// Reports that `step` of the transaction failed with `error`. How the

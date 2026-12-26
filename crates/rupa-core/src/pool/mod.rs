@@ -54,6 +54,8 @@ pub mod r2d2;
 mod status;
 #[cfg(feature = "sync")]
 pub(crate) mod sync;
+#[cfg(all(test, feature = "deadpool"))]
+pub(crate) mod test_support;
 
 use std::fmt;
 use std::ops::{Deref, DerefMut};

@@ -9,7 +9,8 @@ use tracing::{Span, debug_span};
 
 use super::Work;
 use super::event::target::{
-    CONNECTION_TARGET, FETCH_TARGET, MIGRATION_TARGET, STATEMENT_TARGET, TRANSACTION_TARGET,
+    CONNECTION_TARGET, FETCH_TARGET, MIGRATION_TARGET, POOL_TARGET, STATEMENT_TARGET,
+    TRANSACTION_TARGET,
 };
 use super::event::{Event, Level, TransactionStep};
 use super::fields::{
@@ -34,12 +35,27 @@ macro_rules! write_event {
     };
 }
 
+/// [`write_event!`] for work that ended: the given fields, then its outcome,
+/// the kind of its failure and how long it took.
+macro_rules! write_ended {
+    ($level:ident, $event:ident, $target:ident, $end:ident, $elapsed:ident, { $($fields:tt)* }) => {
+        write_event!($level, $event, $target, {
+            $($fields)*
+            { OUTCOME } = $end.as_str(),
+            { ERROR_TYPE } = $end.error_type().map(debug),
+            { ELAPSED_SECONDS } = $elapsed.as_secs_f64(),
+        })
+    };
+}
+
 /// Reports to `tracing`.
 pub(super) struct Spans;
 
 impl Signals for Spans {
     type Held<T> = Option<T>;
     type Span = Span;
+
+    const LISTENS: bool = true;
 
     fn hold<T>(open: impl FnOnce() -> T) -> Option<T> {
         Some(open())
@@ -67,6 +83,7 @@ impl Signals for Spans {
                 { OUTCOME } = Empty,
                 { ERROR_TYPE } = Empty,
             ),
+            Work::Checkout(_) => Span::none(),
             Work::MigrationRun(run) => debug_span!(
                 target: MIGRATION_TARGET,
                 "migration_run",
@@ -121,6 +138,7 @@ impl Signals for Spans {
         let (outcome, kind) = match event {
             Event::Statement { end, .. }
             | Event::Connection { end, .. }
+            | Event::Checkout { end, .. }
             | Event::MigrationRun { end, .. }
             | Event::Migration { end, .. }
             | Event::SchemaChange { end, .. } => (end.as_str(), end.error_type()),
@@ -181,43 +199,38 @@ impl Signals for Spans {
                 dialect,
                 end,
                 elapsed,
-            } => write_event!(level, event, CONNECTION_TARGET, {
+            } => write_ended!(level, event, CONNECTION_TARGET, end, elapsed, {
                 { DB_SYSTEM } = dialect.as_str(),
-                { OUTCOME } = end.as_str(),
-                { ERROR_TYPE } = end.error_type().map(debug),
-                { ELAPSED_SECONDS } = elapsed.as_secs_f64(),
+            }),
+            Event::Checkout {
+                dialect,
+                end,
+                elapsed,
+            } => write_ended!(level, event, POOL_TARGET, end, elapsed, {
+                { DB_SYSTEM } = dialect.as_str(),
             }),
             Event::MigrationRun { run, end, elapsed } => {
-                write_event!(level, event, MIGRATION_TARGET, {
+                write_ended!(level, event, MIGRATION_TARGET, end, elapsed, {
                     { DB_SYSTEM } = run.dialect.as_str(),
                     { STREAM } = run.stream,
                     { COMMAND } = run.command.as_str(),
-                    { OUTCOME } = end.as_str(),
-                    { ERROR_TYPE } = end.error_type().map(debug),
-                    { ELAPSED_SECONDS } = elapsed.as_secs_f64(),
                 })
             }
             Event::Migration { info, end, elapsed } => {
-                write_event!(level, event, MIGRATION_TARGET, {
+                write_ended!(level, event, MIGRATION_TARGET, end, elapsed, {
                     { DB_SYSTEM } = info.dialect.as_str(),
                     { STREAM } = info.stream,
                     { VERSION } = %info.version,
                     { DIRECTION } = info.direction.as_str(),
-                    { OUTCOME } = end.as_str(),
-                    { ERROR_TYPE } = end.error_type().map(debug),
-                    { ELAPSED_SECONDS } = elapsed.as_secs_f64(),
                 })
             }
             Event::SchemaChange {
                 change,
                 end,
                 elapsed,
-            } => write_event!(level, event, MIGRATION_TARGET, {
+            } => write_ended!(level, event, MIGRATION_TARGET, end, elapsed, {
                 { DB_SYSTEM } = change.dialect().as_str(),
                 { KIND } = change.kind().as_str(),
-                { OUTCOME } = end.as_str(),
-                { ERROR_TYPE } = end.error_type().map(debug),
-                { ELAPSED_SECONDS } = elapsed.as_secs_f64(),
             }),
         }
     }

@@ -112,7 +112,7 @@ fn a_refused_begin_opens_no_transaction() {
 }
 
 // With a feature that listens, the guard keeps what it reports.
-#[cfg(not(any(feature = "tracing", feature = "log")))]
+#[cfg(not(any(feature = "tracing", feature = "log", feature = "metrics")))]
 #[test]
 fn a_transaction_does_not_grow_while_nothing_listens() {
     let unobserved = size_of::<(&Conn, u32, bool)>();

@@ -22,14 +22,18 @@ enumset = ["dep:enumset"]
 # Unstable until aquifer itself is stable: it follows aquifer's pre-releases,
 # so any rupa release may move to an incompatible aquifer version.
 aquifer = ["dep:aquifer"]
-# Spans and events for statements, transactions, connections and migrations
-# through `tracing`, with failures and slow statements as warnings. Off
-# by default: without it, nothing is read or allocated for observation.
+# Spans and events for statements, transactions, connections, pool timeouts and
+# migrations through `tracing`, with failures and slow statements as warnings.
+# Off by default: without it, nothing is read or allocated for observation.
 tracing = ["dep:tracing"]
 # The same events as `log` records. Off by default. Together with `tracing`,
 # only the `tracing` event is emitted, and tracing's own `log` feature, which
 # this turns on, makes a record of it until a subscriber is set.
 log = ["dep:log", "tracing?/log"]
+# Counts and times of the same work and of every pool checkout, through the
+# `metrics` crate, beside `tracing` or `log` or alone. Off by default. The
+# application installs the recorder. Names and labels may change until 1.0.
+metrics = ["dep:metrics"]
 # Sync executors, transactions and pools: the `sync` module.
 sync = ["dep:self_cell"]
 # Async executors, transactions and pools (runtime-agnostic): the
@@ -59,6 +63,7 @@ enumset = { workspace = true, optional = true }
 aquifer = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 log = { workspace = true, optional = true }
+metrics = { workspace = true, optional = true }
 r2d2 = { workspace = true, optional = true }
 deadpool = { workspace = true, optional = true, features = ["rt_tokio_1"] }
 # A pool's streamed result owns the connection it checked out and the

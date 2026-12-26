@@ -1,7 +1,7 @@
 //! Each event is written once and reads the same, whichever crate writes it:
 //! with `log` alone as rupa's own record; with `tracing` too as the record
 //! `tracing` makes of its event until a subscriber is set, and to the
-//! subscriber only from then on.
+//! subscriber only from then on. `metrics` counts it beside any of them.
 //!
 //! The logger, and whether a subscriber was ever set, belong to the process,
 //! so this file holds a single test.
@@ -10,6 +10,9 @@
 
 #[path = "../src/observe/records/tests/capture.rs"]
 mod logger;
+#[cfg(feature = "metrics")]
+#[path = "../src/observe/meters/tests/capture.rs"]
+mod recorder;
 #[cfg(feature = "tracing")]
 #[path = "../src/observe/spans/tests/capture.rs"]
 mod subscriber;
@@ -19,11 +22,13 @@ use std::time::Duration;
 
 use log::Level;
 use rupa_core::dialect::DialectId;
+use rupa_core::error::{ErrorKind, TimeoutKind};
 use rupa_core::exec::ExecError;
 use rupa_core::ir::TableRef;
 use rupa_core::observe::{
-    Fetches, MigrationCommand, MigrationDirection, MigrationInfo, MigrationRun, MigrationVersion,
-    SchemaChange, SqlText, StatementInfo, TransactionGuard, TransactionStep, Work, now,
+    Failure, Fetches, MigrationCommand, MigrationDirection, MigrationInfo, MigrationRun,
+    MigrationVersion, SchemaChange, SqlText, StatementInfo, TransactionGuard, TransactionStep,
+    Work, now,
 };
 use rupa_core::raw;
 use rupa_core::schema::SchemaOp;
@@ -33,11 +38,16 @@ use logger::logged_during;
 const DIALECT: DialectId = DialectId::Postgres;
 
 /// The records of [`work`], with `<time>` for each duration.
-const RECORDS: [(Level, &str, &str); 9] = [
+const RECORDS: [(Level, &str, &str); 10] = [
     (
         Level::Warn,
         "rupa::connection",
         r#"connecting to postgresql failed after <time> (Other) db.system.name="postgresql" outcome="failed" error.type=Other elapsed_seconds=<time>"#,
+    ),
+    (
+        Level::Warn,
+        "rupa::pool",
+        r#"waiting for a connection to postgresql failed after <time> (Timeout(Pool)) db.system.name="postgresql" outcome="failed" error.type=Timeout(Pool) elapsed_seconds=<time>"#,
     ),
     (
         Level::Warn,
@@ -81,6 +91,25 @@ const RECORDS: [(Level, &str, &str); 9] = [
     ),
 ];
 
+/// What [`work`] adds to, whoever else listens.
+#[cfg(feature = "metrics")]
+const SERIES: [&str; 14] = [
+    r#"histogram rupa_connection_open_duration_seconds{dialect="postgresql",outcome="failed"}"#,
+    r#"histogram rupa_pool_acquire_duration_seconds{dialect="postgresql",outcome="succeeded"}"#,
+    r#"histogram rupa_pool_acquire_duration_seconds{dialect="postgresql",outcome="failed"}"#,
+    r#"counter rupa_pool_timeouts_total{dialect="postgresql"}"#,
+    r#"histogram rupa_statement_duration_seconds{dialect="postgresql",operation="raw",outcome="succeeded"}"#,
+    r#"histogram rupa_statement_duration_seconds{dialect="postgresql",operation="raw",outcome="failed"}"#,
+    r#"counter rupa_fetch_failures_total{dialect="postgresql",operation="raw"}"#,
+    r#"counter rupa_transactions_total{dialect="postgresql",kind="savepoint",outcome="committed",failed_step="none"}"#,
+    r#"histogram rupa_transaction_duration_seconds{dialect="postgresql",kind="savepoint",outcome="committed"}"#,
+    r#"counter rupa_transactions_total{dialect="postgresql",kind="transaction",outcome="failed",failed_step="commit"}"#,
+    r#"histogram rupa_transaction_duration_seconds{dialect="postgresql",kind="transaction",outcome="failed"}"#,
+    r#"histogram rupa_schema_change_duration_seconds{dialect="postgresql",kind="drop_table",outcome="succeeded"}"#,
+    r#"histogram rupa_migration_duration_seconds{dialect="postgresql",direction="undo",outcome="failed"}"#,
+    r#"histogram rupa_migration_run_duration_seconds{dialect="postgresql",command="revert",outcome="failed"}"#,
+];
+
 /// A statement's error, of which only the kind is reported.
 #[derive(Debug, thiserror::Error)]
 #[error("postgres://ada:secret@db.internal refused the value 42")]
@@ -98,9 +127,19 @@ impl ExecError for Failed {
     }
 }
 
-/// Every kind of event: a refused connection; a transaction that fails to
-/// commit, with a slow and a failed statement, a broken stream and a
-/// savepoint; and a run whose migration fails after a schema change.
+/// A pool that had no free connection in time.
+struct NoneFree;
+
+impl Failure for NoneFree {
+    fn failure_kind(&self) -> ErrorKind {
+        ErrorKind::Timeout(TimeoutKind::Pool)
+    }
+}
+
+/// Every kind of event: a refused connection; a pool that hands out a
+/// connection, which is only counted, and one that has none; a transaction
+/// that fails to commit, with a slow and a failed statement, a broken stream
+/// and a savepoint; and a run whose migration fails after a schema change.
 fn work() {
     let query = raw().sql("SELECT 1").rows::<i64>();
     let text = Arc::from("SELECT $1");
@@ -111,6 +150,8 @@ fn work() {
     let drop_table = SchemaOp::DropTable(TableRef::new("made_at_run_time"));
 
     let connected = Work::Connection(DIALECT).now(|| Err::<(), _>(Failed));
+    let checked_out = Work::Checkout(DIALECT).now(|| Ok::<_, Failed>(()));
+    let timed_out = Work::Checkout(DIALECT).now(|| Err::<(), _>(NoneFree));
     let mut transaction = TransactionGuard::open(DIALECT, 0);
 
     transaction.within(|| {
@@ -134,6 +175,7 @@ fn work() {
     });
 
     assert!(connected.is_err() && migrated.is_err());
+    assert!(checked_out.is_ok() && timed_out.is_err());
 }
 
 /// `text` with `<time>` for each duration in it.
@@ -170,12 +212,26 @@ fn each_event_is_written_once() {
 
     assert_eq!(seen, RECORDS);
 
+    #[cfg(feature = "metrics")]
+    each_event_is_counted_beside_its_record(RECORDS.len());
     #[cfg(feature = "tracing")]
     a_subscriber_takes_over();
+    #[cfg(all(feature = "tracing", feature = "metrics"))]
+    each_event_is_counted_beside_its_record(0);
 }
 
-/// Once a subscriber is set, it gets each event once, in the span of its work,
-/// and the logger nothing, also after the subscriber is gone.
+/// Counts [`work`] with a recorder, while the logger gets `records` of it.
+#[cfg(feature = "metrics")]
+fn each_event_is_counted_beside_its_record(records: usize) {
+    let mut logged = Vec::new();
+    let recorded = recorder::recorded_during(|| logged = logged_during(work));
+
+    assert_eq!(recorder::series(&recorded), SERIES);
+    assert_eq!(logged.len(), records);
+}
+
+/// Once a subscriber is set, it gets each event once, in the span of its work
+/// if that has one, and the logger nothing, also after the subscriber is gone.
 #[cfg(feature = "tracing")]
 fn a_subscriber_takes_over() {
     let capture = subscriber::Capture::new(tracing::Level::TRACE);
@@ -217,9 +273,20 @@ fn a_subscriber_takes_over() {
     );
     assert_eq!(
         parents,
-        [0, 2, 3, 1, 4, 1, 7, 6, 5].map(Some),
+        [
+            Some(0),
+            None,
+            Some(2),
+            Some(3),
+            Some(1),
+            Some(4),
+            Some(1),
+            Some(7),
+            Some(6),
+            Some(5)
+        ],
         "each event is in the span of its work"
     );
-    assert_eq!(log.events[1].field("slow"), Some("true"));
+    assert_eq!(log.events[2].field("slow"), Some("true"));
     assert!(log.entered.is_empty());
 }
