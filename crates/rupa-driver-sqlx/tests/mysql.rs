@@ -79,10 +79,13 @@ async fn conformance() {
 
     let config = DbConfig::new(url)
         .max_connections(3)
-        .driver(rupa::DriverConfig::SqlxMySql(MySqlOptions {
-            statement_cache_size: Some(64),
-            init: vec!["SET SESSION sql_mode = CONCAT(@@sql_mode, ',STRICT_ALL_TABLES')".into()],
-        }));
+        .driver(rupa::DriverConfig::SqlxMySql(
+            MySqlOptions::default()
+                .statement_cache_size(Some(64))
+                .init(vec![
+                    "SET SESSION sql_mode = CONCAT(@@sql_mode, ',STRICT_ALL_TABLES')".into(),
+                ]),
+        ));
     let db = Registry::new()
         .with(MySqlDriver::new())
         .connect(&config)

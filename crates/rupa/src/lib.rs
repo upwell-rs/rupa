@@ -204,7 +204,7 @@ pub use registry::{connect, registry};
 pub use rupa_core::aggregate;
 pub use rupa_core::aggregate::{avg, count, count_all, count_distinct, max, min, sum};
 pub use rupa_core::config::{
-    DbConfig, DriverConfig, MySqlOptions, PoolConfig, PostgresOptions, SqliteOptions,
+    DbConfig, DriverConfig, JournalMode, MySqlOptions, PoolConfig, PostgresOptions, SqliteOptions,
 };
 #[cfg(feature = "async")]
 pub use rupa_core::connection::PortalConnection;

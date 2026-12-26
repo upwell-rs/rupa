@@ -25,6 +25,7 @@ impl PoolBackend for sqlx::Sqlite {
             foreign_keys,
             journal_mode,
             statement_cache_size,
+            ..
         } = config.driver.sqlite()?;
         let target = SqliteTarget::parse(&config.url).map_err(ConnectError::invalid_url)?;
         let mut options = match &target {
@@ -38,8 +39,8 @@ impl PoolBackend for sqlx::Sqlite {
         options = options
             .busy_timeout(busy_timeout.unwrap_or_default())
             .foreign_keys(foreign_keys);
-        if let Some(mode) = &journal_mode {
-            let mode = SqliteJournalMode::from_str(mode)
+        if let Some(mode) = journal_mode {
+            let mode = SqliteJournalMode::from_str(mode.as_str())
                 .map_err(|e| ConnectError::invalid_option_value("journal_mode", e))?;
             options = options.journal_mode(mode);
         }

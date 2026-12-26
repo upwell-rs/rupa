@@ -18,6 +18,10 @@ uuid = ["dep:uuid"]
 decimal = ["dep:rust_decimal"]
 # Set columns: `enumset::EnumSet` of an enum that derives `EnumValue`.
 enumset = ["dep:enumset"]
+# The config structs as `aquifer::Config` types, with a schema and defaults.
+# Unstable until aquifer itself is stable: it follows aquifer's pre-releases,
+# so any rupa release may move to an incompatible aquifer version.
+aquifer = ["dep:aquifer"]
 # Sync executors, transactions and pools: the `sync` module.
 sync = ["dep:self_cell"]
 # Async executors, transactions and pools (runtime-agnostic): the
@@ -44,6 +48,7 @@ chrono = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 rust_decimal = { workspace = true, optional = true }
 enumset = { workspace = true, optional = true }
+aquifer = { workspace = true, optional = true }
 r2d2 = { workspace = true, optional = true }
 deadpool = { workspace = true, optional = true, features = ["rt_tokio_1"] }
 # A pool's streamed result owns the connection it checked out and the
@@ -51,6 +56,8 @@ deadpool = { workspace = true, optional = true, features = ["rt_tokio_1"] }
 self_cell = { workspace = true, optional = true }
 
 [dev-dependencies]
+# Tests read the config types from TOML text.
+aquifer = { workspace = true, features = ["toml"] }
 serde.workspace = true
 chrono.workspace = true
 trybuild.workspace = true

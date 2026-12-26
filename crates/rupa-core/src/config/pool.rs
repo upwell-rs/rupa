@@ -10,6 +10,7 @@ use super::duration;
 /// without pooling (the in-memory one) ignores them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
 pub struct PoolConfig {
     /// The most connections open at once. Default: 10.
     pub max_size: u32,
@@ -17,13 +18,13 @@ pub struct PoolConfig {
     pub min_idle: Option<u32>,
     /// How long `get` waits for a connection (including connecting) before
     /// failing. `None` waits forever. Default: 30 s.
-    #[serde(with = "duration")]
+    #[serde(with = "duration::acquire_timeout")]
     pub acquire_timeout: Option<Duration>,
     /// Idle connections older than this are closed. Default: 10 min.
-    #[serde(with = "duration")]
+    #[serde(with = "duration::idle_timeout")]
     pub idle_timeout: Option<Duration>,
     /// Connections older than this are closed when returned. Default: 30 min.
-    #[serde(with = "duration")]
+    #[serde(with = "duration::max_lifetime")]
     pub max_lifetime: Option<Duration>,
 }
 
@@ -43,6 +44,12 @@ impl PoolConfig {
     /// Sets [`max_size`](Self::max_size).
     pub fn max_size(mut self, n: u32) -> Self {
         self.max_size = n;
+        self
+    }
+
+    /// Sets [`min_idle`](Self::min_idle).
+    pub fn min_idle(mut self, n: Option<u32>) -> Self {
+        self.min_idle = n;
         self
     }
 
