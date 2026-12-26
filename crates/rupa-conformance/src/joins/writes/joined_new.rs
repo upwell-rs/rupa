@@ -220,7 +220,7 @@ pub async fn case_write_joined_new_row_only_updated<E: Transactional>(e: &E) {
     let refused = HeldCart {
         note: "changed".into(),
         codes: vec![held("0", None), held("a", Some(buyer(None, "Ada", None)))],
-        ..cart.clone()
+        ..cart
     };
     let error = result_error(update::<Cart>().one(&refused).execute(e).await);
 
