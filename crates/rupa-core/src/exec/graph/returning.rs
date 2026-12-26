@@ -128,7 +128,7 @@ impl<M: Part> OfModels<M> for Vec<M> {
 
 /// The queries that read models `M` back by `keys`, as many keys in each as
 /// one statement can bind, with the statements of their `#[loaded]` fields.
-struct ReadModels<M: Part> {
+pub(super) struct ReadModels<M: Part> {
     keys: Vec<Key>,
     asked: usize,
     chunk: usize,
@@ -141,7 +141,7 @@ struct ReadModels<M: Part> {
 /// The query of [`ReadModels`] that runs.
 enum Reading<M: Part> {
     /// Its rows are to be read.
-    Rows(Query<KeyedRows<M>>),
+    Rows(Box<Query<KeyedRows<M>>>),
     /// The `#[loaded]` fields of its rows are.
     Loads(Pending<KeyedRows<M>>),
     /// Every key was asked for.
@@ -150,7 +150,7 @@ enum Reading<M: Part> {
 
 impl<M: Part> ReadModels<M> {
     /// Reads the models of `keys`, the key values of one after the other.
-    fn new(keys: Vec<Value>, dialect: DialectId) -> Self {
+    pub(super) fn new(keys: Vec<Value>, dialect: DialectId) -> Self {
         let width = M::Base::ID_COLUMNS.len();
         let select = KeyedRows::<M>::select();
         let mut models = Self {
@@ -178,7 +178,7 @@ impl<M: Part> ReadModels<M> {
             keys => {
                 let query = KeyedRows::query(self.select.clone(), keys);
 
-                Reading::Rows(query.in_dialect(self.dialect))
+                Reading::Rows(Box::new(query.in_dialect(self.dialect)))
             }
         };
         self.asked = end;

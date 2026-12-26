@@ -6,13 +6,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::writes::{insert_order, update_order};
 use super::*;
-use crate::asynchronous::Transaction as _;
+use crate::asynchronous::{SingleConnection, Transaction as _};
+use crate::connection::{DynConnection, complete_write_dyn, complete_write_dyn_awaited};
+use crate::error::DatabaseError;
 use crate::pool::{PoolStatus, Pooled};
 use crate::sync::Transaction as _;
 
 /// Where a write is executed.
 #[derive(Debug, Clone, Copy)]
-enum On {
+pub(super) enum On {
     /// The connection itself.
     Connection,
     /// An open transaction on it.
@@ -20,9 +22,10 @@ enum On {
 }
 
 /// Executes `write` on `conn` in both modes, `on` the connection or an open
-/// transaction, which commits afterwards. Both must send the same; the sync
-/// result, and what was sent.
-fn execute<R: Send>(
+/// transaction, which commits afterwards, and once more in both behind a
+/// `dyn` connection. All must send the same; the sync result, and what was
+/// sent.
+pub(super) fn execute<R: Send>(
     conn: impl Fn() -> Conn,
     on: On,
     write: impl Fn() -> Write<R>,
@@ -50,10 +53,50 @@ fn execute<R: Send>(
     assert_eq!(result.is_ok(), other.is_ok(), "both modes agree");
     assert_eq!(blocking.sent(), awaited.conn.sent(), "both modes agree");
 
+    let erased = execute_dyn(conn, on, write);
+
+    assert_eq!(result.is_ok(), erased.0, "a `dyn` connection agrees");
+    assert_eq!(blocking.sent(), erased.1, "a `dyn` connection agrees");
+
     (result, blocking.sent())
 }
 
-fn sqlite() -> Conn {
+/// [`execute`] behind a `dyn` connection, whether it succeeded only.
+fn execute_dyn<R: Send>(
+    conn: impl Fn() -> Conn,
+    on: On,
+    write: impl Fn() -> Write<R>,
+) -> (bool, Vec<String>) {
+    let blocking = conn();
+    let awaited = Held::new(conn(), None);
+    let run = |conn: &dyn DynConnection<Immediate>| complete_write_dyn(conn, write()).is_ok();
+    let wait =
+        |conn: &dyn DynConnection<Awaited>| now(complete_write_dyn_awaited(conn, write())).is_ok();
+
+    let (done, other) = match on {
+        On::Connection => (run(&blocking), wait(&awaited)),
+        On::Transaction => {
+            let tx = sync::Transactional::begin(&blocking).expect("begins");
+            let done = run(&tx);
+
+            tx.commit().expect("the transaction is usable");
+
+            let tx = now(asynchronous::Transactional::begin(&awaited)).expect("begins");
+            let other = wait(&tx);
+
+            now(tx.commit()).expect("the transaction is usable");
+
+            (done, other)
+        }
+    };
+
+    assert_eq!(done, other, "both modes agree");
+    assert_eq!(blocking.sent(), awaited.conn.sent(), "both modes agree");
+
+    (done, blocking.sent())
+}
+
+pub(super) fn sqlite() -> Conn {
     Conn::new(DialectId::Sqlite)
 }
 
@@ -67,7 +110,7 @@ fn unreadable() -> Write<i64> {
 }
 
 /// Whether `result` is the write error of a row of `table` that was not found.
-fn is_not_found<R>(result: &Result<R, Fake>, table: &str) -> bool {
+pub(super) fn is_not_found<R>(result: &Result<R, Fake>, table: &str) -> bool {
     matches!(
         result,
         Err(Fake::Result(ResultError::Write(WriteError::NotFound { table: missing })))
@@ -290,6 +333,41 @@ fn a_pool_checks_out_one_connection_for_the_whole_write() {
 
     assert_eq!(insert_order(1).execute(&pool).expect("inserts"), 7);
     assert_eq!(pool.gets.load(Ordering::Relaxed), 1);
+
+    let erased = complete_write_dyn(&pool, insert_order(1)).expect("inserts");
+    let awaited = now(complete_write_dyn_awaited(&pool, insert_order(1))).expect("inserts");
+
+    assert_eq!((erased, awaited), (7, 7));
+    assert_eq!(pool.gets.load(Ordering::Relaxed), 3, "one for each write");
+}
+
+#[test]
+fn an_async_pool_runs_a_write_behind_a_dyn_connection() {
+    let pool = SingleConnection::new(Held::new(sqlite(), None));
+
+    let id = now(complete_write_dyn_awaited(&pool, insert_order(1)));
+    let conn = now(asynchronous::Pool::get(&pool)).expect("the write gave it back");
+
+    assert_eq!(id.expect("inserts"), 7);
+    assert_eq!(
+        conn.conn.sent(),
+        ["BEGIN", "INSERT orders", "INSERT lines", "COMMIT"]
+    );
+}
+
+#[test]
+fn a_dyn_connection_keeps_the_error_of_the_write() {
+    let missed = sqlite().with("UPDATE orders", Odd::NoRow);
+    let error: DatabaseError =
+        complete_write_dyn(&missed, update_order(Some(7))).expect_err("no such order");
+
+    assert!(
+        matches!(
+            error.result_error(),
+            Some(ResultError::Write(WriteError::NotFound { .. }))
+        ),
+        "{error:?}"
+    );
 }
 
 #[test]
