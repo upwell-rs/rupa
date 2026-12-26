@@ -6,14 +6,6 @@ use super::nested::{
 use super::*;
 use crate::model::{insert_children, insert_new_children, save_children, update_children};
 
-fn wrote(rows: u64) -> Outcome {
-    Outcome::Affected(rows)
-}
-
-fn key(id: i64) -> Outcome {
-    row(vec![Value::I64(id)])
-}
-
 /// A graph that inserts an order and `parcels` below it.
 fn new_order(children: &[Parcel]) -> Graph {
     let mut graph = Graph::default();

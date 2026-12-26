@@ -203,6 +203,16 @@ pub(super) fn read(table: TableRef, columns: &[&'static str], filter: ExprNode) 
     })
 }
 
+/// The answer to a statement that wrote `rows` rows.
+pub(super) fn wrote(rows: u64) -> Outcome {
+    Outcome::Affected(rows)
+}
+
+/// The answer that reads back the one key `id`.
+pub(super) fn key(id: i64) -> Outcome {
+    row(vec![Value::I64(id)])
+}
+
 pub(super) fn rows(rows: Vec<Vec<Value>>) -> Outcome {
     Outcome::Rows(Box::new(ValueRows::new(rows)))
 }
