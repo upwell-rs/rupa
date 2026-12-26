@@ -164,11 +164,7 @@ pub async fn case_write_joined_new_row_of_a_listed_row<E: Transactional>(e: &E) 
         note: "first".into(),
         codes: vec![gift("a", "Ada")],
     };
-    let id = insert::<Cart>()
-        .value(&cart)
-        .execute(e)
-        .await
-        .expect("inserts the cart");
+    let id = place(e, &cart).await;
 
     cart.id = Some(id);
     cart.codes = vec![gift("a", "Bea"), gift("b", "Cid")];
@@ -209,11 +205,7 @@ pub async fn case_write_joined_new_row_only_updated<E: Transactional>(e: &E) {
         note: "first".into(),
         codes: vec![held("a", None)],
     };
-    let id = insert::<Cart>()
-        .value(&cart)
-        .execute(e)
-        .await
-        .expect("inserts the cart");
+    let id = place(e, &cart).await;
 
     cart.id = Some(id);
 
