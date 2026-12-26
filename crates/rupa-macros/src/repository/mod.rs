@@ -561,7 +561,7 @@ fn per_call(
     Ok(match Written::of(m, &sig)? {
         Some(written) => (written.begin(ms), target.run(mode, ms, &m.ok)),
         None => {
-            let query = query(m, ms)?;
+            let query = query_body(ms, &m.attr, &sig)?;
 
             (quote!(let __query = { #query };), target.complete(mode, ms))
         }

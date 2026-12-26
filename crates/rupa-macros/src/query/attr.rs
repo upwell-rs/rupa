@@ -2,7 +2,8 @@
 
 use std::collections::BTreeSet;
 
-use proc_macro2::Span;
+use proc_macro2::{Span, TokenStream};
+use quote::{quote, quote_spanned};
 use syn::ext::IdentExt;
 use syn::parse::{Parse, ParseStream};
 use syn::{Ident, LitInt, LitStr, Token, Type};
@@ -137,6 +138,16 @@ pub struct QueryAttr {
     /// their `#[loaded]` fields runs in one snapshot; the model's own
     /// `snapshot` otherwise.
     pub snapshot: Option<syn::LitBool>,
+}
+
+impl QueryAttr {
+    /// The `entity`, or `_` at `span` to infer it from the value.
+    pub(crate) fn entity_or_inferred(&self, span: Span) -> TokenStream {
+        match &self.entity {
+            Some(entity) => quote!(#entity),
+            None => quote_spanned!(span=> _),
+        }
+    }
 }
 
 /// `as name`, if present.

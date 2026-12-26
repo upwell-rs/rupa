@@ -10,8 +10,8 @@ use syn::{Ident, Type};
 
 use super::Method;
 use crate::query::{
-    Crud, Shape, Signature, deref_type, is_many, respan, shape_of, single_generic, value_param,
-    value_ref, value_type,
+    Crud, RETURNED_ROWS, Shape, Signature, deref_type, element_type, is_many, respan, shape_of,
+    single_generic, value_param, value_ref, value_type,
 };
 
 /// What a method writes, and what it returns of it.
@@ -74,18 +74,23 @@ impl<'a> Written<'a> {
         }
 
         let (param, ty) = value_param(&m.attr, sig)?;
-        let write = match (crud, is_many(ty)) {
-            (Crud::Update, _) => update(m.attr.returning, sig, ty)?,
-            (_, false) => Write::Insert(insert_kind(m.attr.returning, counts, sig, ty)?),
-            (_, true) => Write::InsertAll(insert_kind(m.attr.returning, counts, sig, ty)?),
+        let many = is_many(ty);
+        let write = match crud {
+            Crud::Update => update(m.attr.returning, counts, many, sig, ty)?,
+            _ => {
+                let kind = insert_kind(m.attr.returning, counts, many, sig, ty)?;
+
+                if many {
+                    Write::InsertAll(kind)
+                } else {
+                    Write::Insert(kind)
+                }
+            }
         };
 
         Ok(Some(Self {
             write,
-            entity: match &m.attr.entity {
-                Some(entity) => quote!(#entity),
-                None => quote_spanned!(span=> _),
-            },
+            entity: m.attr.entity_or_inferred(span),
             param,
             ty,
             result: &sig.result,
@@ -171,25 +176,33 @@ pub(super) struct Once {
     pub(super) value: TokenStream,
 }
 
-/// What an insert of a `ty` returns, or why it can't be the declared result.
-fn insert_kind(returning: bool, counts: bool, sig: &Signature, ty: &Type) -> syn::Result<Kind> {
+/// What an insert of a `ty`, which holds `many` values or one, returns, or why
+/// it can't be the declared result.
+fn insert_kind(
+    returning: bool,
+    counts: bool,
+    many: bool,
+    sig: &Signature,
+    ty: &Type,
+) -> syn::Result<Kind> {
     let several = single_generic(&sig.result, "Vec");
-    let refuse = |message: &str| Err(syn::Error::new_spanned(&sig.result, message));
 
-    match (returning, counts, is_many(ty)) {
-        (true, true, _) => refuse("`insert, returning` returns the stored row(s): `T` or `Vec<T>`"),
+    match (returning, counts, many) {
+        (true, true, _) => refuse(&sig.result, RETURNED_ROWS),
         (true, false, _) => Ok(Kind::Returned),
         (false, true, _) => Ok(Kind::Affected),
         (false, false, false) if several.is_none() && !holds_rows(&sig.result, ty) => {
             Ok(Kind::OneId)
         }
         (false, false, false) => refuse(
+            &sig.result,
             "an `insert` returns `u64`, `bool` or the row's id; add `returning` to get the stored row(s)",
         ),
         (false, false, true) if several.is_some_and(|row| !holds_rows(row, ty)) => {
             Ok(Kind::ManyIds)
         }
         (false, false, true) => refuse(
+            &sig.result,
             "an `insert` of several values returns `u64`, `bool` or, for models with nested rows, \
              a `Vec` of their ids; add `returning` to get the stored row(s)",
         ),
@@ -198,35 +211,40 @@ fn insert_kind(returning: bool, counts: bool, sig: &Signature, ty: &Type) -> syn
 
 /// Whether `result` is no id for sure: an `Option`, or the type `ty` holds.
 fn holds_rows(result: &Type, ty: &Type) -> bool {
-    let inner = deref_type(ty).unwrap_or(ty);
-    let row = match inner {
-        Type::Slice(slice) => &*slice.elem,
-        other => single_generic(other, "Vec").unwrap_or(other),
-    };
-
     single_generic(result, "Option").is_some()
-        || result.to_token_stream().to_string() == row.to_token_stream().to_string()
+        || result.to_token_stream().to_string() == element_type(ty).to_token_stream().to_string()
 }
 
 /// The update of a model with nested rows, or why the declared result or the
 /// parameter's type `ty` can't be right.
-fn update(returning: bool, sig: &Signature, ty: &Type) -> syn::Result<Write> {
+fn update(
+    returning: bool,
+    counts: bool,
+    many: bool,
+    sig: &Signature,
+    ty: &Type,
+) -> syn::Result<Write> {
     let nothing = matches!(&sig.result, Type::Tuple(tuple) if tuple.elems.is_empty());
-    let counts = matches!(shape_of(&sig.result), Shape::U64 | Shape::Bool);
-    let refuse = |message: &str| Err(syn::Error::new_spanned(&sig.result, message));
 
-    if is_many(ty) {
+    if many {
         return Err(syn::Error::new_spanned(ty, "an `update` takes one value"));
     }
 
     match returning {
-        true if nothing || counts => {
-            refuse("`update, returning` returns the stored model, read back with its nested rows")
-        }
+        true if nothing || counts => refuse(
+            &sig.result,
+            "`update, returning` returns the stored model, read back with its nested rows",
+        ),
         false if !nothing => refuse(
+            &sig.result,
             "an `update` returns `u64` (rows updated) or `bool` (any updated), or `()` for a model \
              with nested rows; add `returning` to get that model back",
         ),
         _ => Ok(Write::Update),
     }
+}
+
+/// `message`, as an error at the declared `result`.
+fn refuse<T>(result: &Type, message: &str) -> syn::Result<T> {
+    Err(syn::Error::new_spanned(result, message))
 }

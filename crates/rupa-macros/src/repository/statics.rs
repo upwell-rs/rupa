@@ -18,27 +18,40 @@ use super::{Method, Mode, Target};
 use crate::query::{Crud, Signature, built_once, query_body, single_generic, value_ref};
 
 /// A method's statement built once.
-pub(super) struct Static {
+pub(super) struct Static<'a> {
     /// The `static` holding it.
     name: Ident,
     /// The `static` item.
     item: TokenStream,
-    /// Statements that bind `__values`, the call's values: a
-    /// `Result<&[ValueRef], KeyError>`, which only a key can fail.
-    values: TokenStream,
-    /// For an update: its values (`Option<Result<RowRefs, KeyError>>`, `None`
-    /// when it leaves a column unchanged) and the statement such a call
-    /// builds instead.
-    fallback: Option<(TokenStream, TokenStream)>,
-    /// For an insert, which only a shape builds once: the statement
-    /// that makes `__query`, what a call runs, and what the method returns.
-    insert: Option<(TokenStream, Type)>,
+    /// How a call runs it.
+    kind: Kind<'a>,
 }
 
-impl Static {
+/// How a call of a [`Static`] runs.
+enum Kind<'a> {
+    /// Binds its values and runs the statement. `values` are the statements
+    /// that make `__values`: a `Result<&[ValueRef], KeyError>`, which only a
+    /// key can fail.
+    Bound { values: TokenStream },
+    /// An update. `values` binds `__row`, which `row` makes: an
+    /// `Option<Result<RowRefs, KeyError>>`, `None` when the value leaves a
+    /// column unchanged, for which `query` is the statement such a call
+    /// builds instead.
+    Update {
+        values: TokenStream,
+        row: TokenStream,
+        query: TokenStream,
+    },
+    /// An insert, which only a shape builds once. `begin` is the statement
+    /// that makes `__query`, what a call runs, and `ok` what the method
+    /// returns.
+    Insert { begin: TokenStream, ok: &'a Type },
+}
+
+impl<'a> Static<'a> {
     /// The statement of `m`, a method of `tr`, built once; `None` when it is
     /// built per call (`built_once`).
-    pub(super) fn of(tr: &ItemTrait, m: &Method, ms: &TokenStream) -> syn::Result<Option<Self>> {
+    pub(super) fn of(tr: &ItemTrait, m: &'a Method, ms: &TokenStream) -> syn::Result<Option<Self>> {
         let mut sig = Signature::from_sig(&m.item.sig, &m.attr)?;
 
         if m.stream.is_some() {
@@ -91,10 +104,7 @@ impl Static {
             Some((Crud::Upsert, span)) => {
                 let (param, ty) = &sig.params[0];
                 let value = value_ref(param, ty);
-                let entity = match &m.attr.entity {
-                    Some(entity) => quote!(#entity),
-                    None => quote_spanned!(span=> _),
-                };
+                let entity = m.attr.entity_or_inferred(span);
 
                 quote_spanned! {span=>
                     let __row = #ms::insert_row::<#entity, _>(#value);
@@ -130,18 +140,17 @@ impl Static {
             }
         };
 
-        Ok(Some(Self {
-            name,
-            item,
-            values,
-            fallback,
-            insert: None,
-        }))
+        let kind = match fallback {
+            Some((row, query)) => Kind::Update { values, row, query },
+            None => Kind::Bound { values },
+        };
+
+        Ok(Some(Self { name, item, kind }))
     }
 
     /// The insert `once` with the result `ok`, whose statement the `static`
     /// `name` holds.
-    fn insert(name: Ident, ok: &Type, once: &Once, ms: &TokenStream) -> Self {
+    fn insert(name: Ident, ok: &'a Type, once: &Once, ms: &TokenStream) -> Self {
         let Once { query, call, value } = once;
         let begin = begin(quote!(#call(#value, &#name)), ok, ms);
 
@@ -150,9 +159,7 @@ impl Static {
                 #[allow(non_upper_case_globals)]
                 static #name: #ms::InsertQuery<#ok> = #query;
             },
-            values: TokenStream::new(),
-            fallback: None,
-            insert: Some((begin, ok.clone())),
+            kind: Kind::Insert { begin, ok },
             name,
         }
     }
@@ -172,13 +179,7 @@ impl Static {
         ms: &TokenStream,
         error: &TokenStream,
     ) -> TokenStream {
-        let Self {
-            name,
-            values,
-            fallback,
-            insert,
-            ..
-        } = self;
+        let Self { name, kind, .. } = self;
         let awaited = (mode == Mode::Async).then(|| quote!(.await));
         let run = match (target, mode) {
             (Target::Repo, Mode::Sync) => {
@@ -192,8 +193,8 @@ impl Static {
                 #ms::complete_static_dyn_awaited(#ms::RepoOn::connection(self), &#name, __values)
             },
         };
-        let body = match (insert, fallback) {
-            (Some((begin, ok)), _) => {
+        let body = match kind {
+            Kind::Insert { begin, ok } => {
                 let run = target.run(mode, ms, ok);
 
                 quote! {
@@ -202,11 +203,11 @@ impl Static {
                     #run #awaited .map_err(#error)
                 }
             }
-            (None, None) => quote! {
+            Kind::Bound { values } => quote! {
                 #values
                 #run #awaited .map_err(#error)
             },
-            (None, Some((row, query))) => {
+            Kind::Update { values, row, query } => {
                 let complete = target.complete(mode, ms);
 
                 quote! {
@@ -253,16 +254,18 @@ fn item(name: &Ident, ok: &Type, query: &TokenStream, ms: &TokenStream) -> Token
 /// name, for `rupa::verify!`. An insert of a model with nested rows has none.
 pub(super) fn listing(
     tr: &ItemTrait,
-    statics: &[(&Method, Static)],
+    statics: &[(&Method, Static<'_>)],
     ms: &TokenStream,
 ) -> TokenStream {
     let (trait_ident, visibility) = (&tr.ident, &tr.vis);
     let count = statics.len();
     let entries = statics.iter().map(|(m, s)| {
         let (method, name) = (m.item.sig.ident.to_string(), &s.name);
-        let listed = match s.insert {
-            Some(_) => quote!(#name.listed()),
-            None => quote!(::core::option::Option::Some(&#name)),
+        let listed = match s.kind {
+            Kind::Insert { .. } => quote!(#name.listed()),
+            Kind::Bound { .. } | Kind::Update { .. } => {
+                quote!(::core::option::Option::Some(&#name))
+            }
         };
 
         quote!((#method, #listed))
