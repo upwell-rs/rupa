@@ -11,6 +11,7 @@ use crate::model;
 /// A `#[column(references = Target)]` field: a type check, a marker type, the
 /// two `JoinTo` impls (this entity joined onto `Target`, and the reverse), and
 /// the relation accessor (`relation = name`, or the field name without `_id`).
+/// A name that would be a keyword, such as `type` from `type_id`, is refused.
 pub(crate) fn relation(
     ms: &TokenStream,
     input: &DeriveInput,
@@ -18,15 +19,16 @@ pub(crate) fn relation(
     target: &syn::Path,
 ) -> syn::Result<TokenStream> {
     let (ty, column, ident) = (&f.ty, &f.column, &input.ident);
+    let derived;
     let name = match &f.relation {
-        Some(name) => name.clone(),
+        Some(name) => name,
         None => {
             let base = f
                 .name
                 .strip_suffix("_id")
                 .filter(|b| !b.is_empty())
                 .unwrap_or(&f.name);
-            // `type_id` would make `fn type()`: keywords can't be accessor names.
+
             syn::parse_str::<Ident>(base).map_err(|_| {
                 syn::Error::new(
                     f.ident.span(),
@@ -36,7 +38,10 @@ pub(crate) fn relation(
                     ),
                 )
             })?;
-            Ident::new(base, f.ident.span())
+
+            derived = Ident::new(base, f.ident.span());
+
+            &derived
         }
     };
     let span = target.span();
@@ -45,7 +50,7 @@ pub(crate) fn relation(
         ms,
         input,
         &Relation {
-            name: &name,
+            name,
             through: &f.name,
             target,
             columns: vec![column],
