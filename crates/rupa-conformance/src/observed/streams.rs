@@ -52,7 +52,7 @@ macro_rules! stream_cases {
 
                 for _ in 0..3 {
                     insert::<Note>()
-                        .value(&note(STREAMED))
+                        .values(&note(STREAMED))
                         .affected()
                         .execute(e)
                         $($await)*

@@ -50,7 +50,10 @@ pub(super) fn case_a_default_of_now_compares_with_bound_values<H: Harness>(h: &m
 
     wait!(
         h,
-        insert::<Stamp>().value(&blank).affected().execute(&session)
+        insert::<Stamp>()
+            .values(&blank)
+            .affected()
+            .execute(&session)
     )
     .expect("the defaults date the row");
 

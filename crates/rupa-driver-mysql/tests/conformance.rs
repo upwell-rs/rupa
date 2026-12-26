@@ -119,7 +119,7 @@ fn a_script_follows_an_owed_rollback(exec: &MySqlExecutor) {
     let tx = exec.begin().expect("begun");
 
     insert::<Note>()
-        .value(&NewNote {
+        .values(&NewNote {
             title: "dropped".into(),
             pinned: false,
         })
