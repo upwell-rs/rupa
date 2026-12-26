@@ -6,39 +6,21 @@ use std::task::Poll;
 
 use super::recorder::{Recorder, Written};
 use crate::dialect::DialectId;
-use crate::ir::TableRef;
 use crate::observe::event::Level;
-use crate::observe::test_support::{Refused, poll};
+use crate::observe::test_support::{Refused, migration, poll, run, schema_change};
 use crate::observe::work::{Observed, run_now};
-use crate::observe::{
-    MigrationCommand, MigrationDirection, MigrationInfo, MigrationRun, MigrationVersion,
-    SchemaChange, Work,
-};
-use crate::schema::SchemaOp;
+use crate::observe::{MigrationCommand, MigrationDirection, MigrationVersion, Work};
 
-fn run() -> Work<'static> {
-    Work::MigrationRun(MigrationRun::new(
-        DialectId::Sqlite,
-        Some("app"),
-        MigrationCommand::Apply,
-    ))
+const DIALECT: DialectId = DialectId::Sqlite;
+
+fn apply() -> Work<'static> {
+    run(DIALECT, Some("app"), MigrationCommand::Apply)
 }
 
-fn migration(direction: MigrationDirection) -> Work<'static> {
+fn seventh(direction: MigrationDirection) -> Work<'static> {
     let version = MigrationVersion::new(7, 4);
 
-    Work::Migration(MigrationInfo::new(
-        DialectId::Sqlite,
-        "app",
-        version,
-        direction,
-    ))
-}
-
-fn schema_change() -> Work<'static> {
-    let op = SchemaOp::DropTable(TableRef::new("made_at_run_time"));
-
-    Work::SchemaChange(SchemaChange::of(DialectId::Sqlite, &op))
+    migration(DIALECT, version, direction)
 }
 
 fn written(level: Level, target: &'static str, text: &str, span: &str) -> Written {
@@ -60,19 +42,19 @@ fn each_kind_of_work_has_its_own_span_target_and_text() {
             "connect",
         ),
         (
-            run(),
+            apply(),
             "rupa::migration",
             "migration run apply of app on sqlite",
             "run apply",
         ),
         (
-            migration(MigrationDirection::Undo),
+            seventh(MigrationDirection::Undo),
             "rupa::migration",
             "undo of migration 0007 of app on sqlite",
             "migration 0007",
         ),
         (
-            schema_change(),
+            schema_change(DIALECT),
             "rupa::migration",
             "drop_table on sqlite",
             "drop_table",
@@ -128,10 +110,12 @@ fn a_connection_attempt_cancelled_in_flight_warns() {
 #[test]
 fn a_migration_cancelled_in_flight_ends_with_its_run_and_warns() {
     {
-        let change =
-            Observed::<_, Recorder>::new(schema_change(), future::pending::<Result<(), Refused>>());
-        let migration = Observed::<_, Recorder>::new(migration(MigrationDirection::Apply), change);
-        let mut run = pin!(Observed::<_, Recorder>::new(run(), migration));
+        let change = Observed::<_, Recorder>::new(
+            schema_change(DIALECT),
+            future::pending::<Result<(), Refused>>(),
+        );
+        let migration = Observed::<_, Recorder>::new(seventh(MigrationDirection::Apply), change);
+        let mut run = pin!(Observed::<_, Recorder>::new(apply(), migration));
 
         assert!(poll(run.as_mut()).is_pending());
         assert!(Recorder::entered().is_empty());

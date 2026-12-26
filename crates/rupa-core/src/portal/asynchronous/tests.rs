@@ -80,7 +80,7 @@ fn a_failed_commit_leaves_the_snapshot_to_roll_back() {
 }
 
 // With a feature that listens, the guard keeps what it reports.
-#[cfg(not(feature = "tracing"))]
+#[cfg(not(any(feature = "tracing", feature = "log")))]
 #[test]
 fn a_snapshot_does_not_grow_while_nothing_listens() {
     let unobserved = size_of::<(&HeldConn, Stage)>();

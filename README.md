@@ -278,6 +278,8 @@ cargo feature of `rupa`:
 | `migration-cli` | `migration-commands` plus an embeddable clap command line |
 | `full` | every driver, plus `dynamic` and `migrations` |
 | `aquifer` | the config structs as `aquifer::Config` types, with a schema and defaults; unstable; not part of `full` |
+| `tracing` | spans and events for statements, transactions, connections and migrations, with failures and slow statements as warnings; not part of `full` ([guide](docs/observability.md)) |
+| `log` | the same events as `log` records, for applications that use the `log` crate; not part of `full` ([guide](docs/observability.md)) |
 
 Most applications know their database: use its pool directly
 (`rupa::drivers::sqlite::SqlitePool`, `rupa::drivers::postgres::PgPool`), which
@@ -356,6 +358,7 @@ journal_mode = "wal"
 [database.pool]
 max_size = 8
 acquire_timeout = "5s"
+slow_statement = "500ms"       # report slower statements as warnings (feature tracing or log)
 ```
 
 ```rust
