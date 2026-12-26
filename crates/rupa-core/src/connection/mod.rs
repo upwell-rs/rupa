@@ -66,6 +66,9 @@ pub use complete::complete_static;
 #[doc(hidden)]
 pub use complete::complete_write;
 #[cfg(feature = "sync")]
+#[doc(hidden)]
+pub use complete::complete_write_now;
+#[cfg(feature = "sync")]
 pub use complete::{complete_now, complete_static_now};
 pub use portal::DynPortal;
 #[cfg(feature = "async")]

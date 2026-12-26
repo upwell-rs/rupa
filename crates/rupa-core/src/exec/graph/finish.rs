@@ -5,7 +5,7 @@ use super::{Graph, InsertOf, Write};
 use crate::entity::{Entity, IdValues};
 use crate::error::{ResultError, WriteError};
 use crate::model::NestedInsert;
-use crate::query::{Output, RowsResult};
+use crate::query::{AffectedResult, Output, RowsResult};
 use crate::row::ValueRows;
 use crate::value::Value;
 
@@ -110,12 +110,19 @@ impl<E: Entity, M, R> Write<R, InsertOf<E, M>> {
     /// Returns how many of the models' own rows were inserted, which is one
     /// per model. Rows nested in them are not counted.
     pub fn affected(self) -> Write<u64> {
+        self.counted()
+    }
+
+    /// [`affected`](Self::affected), as the count or whether it is above zero.
+    pub(crate) fn counted<T: AffectedResult>(self) -> Write<T> {
         Write::yielding(
             self.graph,
             |graph, _| graph.yield_count(),
             |values| match values.as_slice() {
                 [Value::I64(count)] => {
-                    u64::try_from(*count).map_err(|_| ResultError::ShapeMismatch)
+                    let count = u64::try_from(*count).map_err(|_| ResultError::ShapeMismatch)?;
+
+                    T::from_output(Output::Affected(count))
                 }
                 _ => Err(ResultError::ShapeMismatch),
             },

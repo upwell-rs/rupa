@@ -15,12 +15,26 @@
 
 #[cfg(feature = "async")]
 mod future;
+#[cfg(any(feature = "sync", feature = "async"))]
+mod method;
+#[cfg(any(feature = "sync", feature = "async"))]
+mod run;
 mod stream;
 #[cfg(all(test, feature = "async"))]
 mod tests;
+#[cfg(any(feature = "sync", feature = "async"))]
+mod written;
 
 #[cfg(feature = "async")]
 pub use future::RepoFuture;
+#[cfg(any(feature = "sync", feature = "async"))]
+#[doc(hidden)]
+pub use method::{
+    InsertQuery, begin, insert_every, insert_once, insert_one, insert_query, listed, update_one,
+};
+#[cfg(any(feature = "sync", feature = "async"))]
+#[doc(hidden)]
+pub use run::Run;
 pub use stream::{ErrInto, RepoIter};
 #[cfg(feature = "async")]
 pub use stream::{
@@ -29,6 +43,9 @@ pub use stream::{
 };
 #[cfg(feature = "sync")]
 pub use stream::{open_rows, open_rows_dyn, rows, rows_dyn};
+#[cfg(any(feature = "sync", feature = "async"))]
+#[doc(hidden)]
+pub use written::{Affected, ManyIds, OneId, Returned};
 
 /// A repository trait object that can be built over a connection `C`.
 ///

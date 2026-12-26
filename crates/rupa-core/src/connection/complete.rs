@@ -117,9 +117,8 @@ where
 }
 
 /// Runs `write` on a connection of either mode, all or nothing: what a
-/// repository's methods that write models with nested rows do. A sync
-/// connection's future is already complete, so its value is taken with
-/// `now`. Not public API.
+/// repository's methods that write models with nested rows do. Not public
+/// API.
 #[doc(hidden)]
 #[cfg(any(feature = "sync", feature = "async"))]
 pub async fn complete_write<C, R, W>(connection: &C, write: Write<R, W>) -> Result<R, C::Error>
@@ -130,6 +129,22 @@ where
     let mut program = write.finished();
 
     connection.run_script(&mut program).await?;
+
+    Ok(program.into_result())
+}
+
+/// [`complete_write`] on a blocking `connection`, which needn't be [`Sync`].
+/// Not public API.
+#[doc(hidden)]
+#[cfg(feature = "sync")]
+pub fn complete_write_now<C, R, W>(connection: &C, write: Write<R, W>) -> Result<R, C::Error>
+where
+    C: Connection<Mode = Immediate> + ?Sized,
+    R: Send,
+{
+    let mut program = write.finished();
+
+    crate::exec::now(connection.run_script(&mut program))?;
 
     Ok(program.into_result())
 }
