@@ -145,14 +145,6 @@ fn new() -> Order {
     order(None, Vec::new())
 }
 
-fn wrote(rows: u64) -> Outcome {
-    Outcome::Affected(rows)
-}
-
-fn key(id: i64) -> Outcome {
-    row(vec![Value::I64(id)])
-}
-
 #[test]
 fn a_new_joined_row_is_inserted_and_then_referred_to() {
     let base = "UPDATE orders SET note = 'gift' WHERE id = 7";
@@ -339,18 +331,16 @@ fn another_join_by_the_same_column_is_checked_against_the_new_row() {
 
 #[test]
 fn a_deletion_keeps_the_joined_row_inserted_before_it() {
-    const PINNED: &[(&str, &str)] = &[("id", "customer_id")];
-
     let pinned = parcel(None, "new");
     let mut graph = Graph::default();
     let mut links = Vec::new();
     let base = update_order(&mut graph, &["note"], &[]);
 
-    insert_new_joined::<Parcels, Orders, _>(&mut graph, &mut links, PINNED, Some(&pinned))
+    insert_new_joined::<Parcels, Orders, _>(&mut graph, &mut links, CUSTOMER, Some(&pinned))
         .expect("a parcel");
 
     let base = graph.refer(base, &links);
-    let beside = joined_beside::<Parcels, Parcels, _>(PINNED, Some(&pinned)).expect("a parcel");
+    let beside = joined_beside::<Parcels, Parcels, _>(CUSTOMER, Some(&pinned)).expect("a parcel");
 
     delete_children::<Parcels, _, Parcel>(
         &mut graph,

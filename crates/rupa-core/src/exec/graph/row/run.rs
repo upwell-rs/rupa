@@ -1,145 +1,33 @@
-//! The row an operation writes: its statements, and what is read back.
+//! Writing a row: its statements, and reading back what they answer.
 
 use std::mem;
 
-use crate::column::{ColumnMeta, Generated, column_named};
-use crate::entity::Relation;
+use crate::column::{Generated, column_named};
 use crate::error::{ResultError, RowError, WriteError};
+use crate::exec::graph::columns::{Columns, all_equal, resolve_all, select_from};
+use crate::exec::graph::identity;
+use crate::exec::graph::keys::{Input, NodeId, StoredColumn};
+use crate::exec::graph::op::{Answer, Fate, ReadBack, Running, Step};
 use crate::ir::{ColumnRef, ExprNode, Insert, Statement, TableRef, Update};
 use crate::row::RowCursor;
-use crate::value::{Value, ValueRef};
+use crate::value::Value;
 
-use super::columns::{Columns, all_equal, is_linked, linked, resolve_all, select_from, unlinked};
-use super::identity;
-use super::keys::{Input, Link, NodeId, StoredColumn};
-use super::op::{Answer, Fate, ReadBack, Running, Step};
-
-/// A row to write, and what is read back from it.
-#[derive(Debug)]
-pub(super) struct Row {
-    table: TableRef,
-    columns: &'static [ColumnMeta],
-    key: &'static [&'static str],
-    write: RowWrite,
-    wanted: Vec<&'static ColumnMeta>,
-    found: Vec<Value>,
-    may_miss: bool,
-    fate: Option<Fate>,
-}
-
-/// How a [`Row`] is written.
-#[derive(Debug)]
-enum RowWrite {
-    /// Inserts a row of these values.
-    Insert(Columns),
-    /// Sets columns of the one row with the values of `filter`: its key and
-    /// its links.
-    Update { set: Columns, filter: Columns },
-}
+use super::types::{Row, RowWrite};
 
 impl Row {
-    /// Inserts a row of `E` with `values`, and with those of `links` in
-    /// place of its own.
-    pub(super) fn insert<'v, E: Relation>(
-        values: impl IntoIterator<Item = (&'static str, ValueRef<'v>)>,
-        links: &[Link],
-    ) -> Self {
-        let mut values = unlinked(values, links);
-
-        values.extend(linked(links));
-
-        Self::new::<E>(RowWrite::Insert(values))
-    }
-
-    /// Inserts a row of `E` with `values`, which are not borrowed.
-    pub(super) fn insert_owned<E: Relation>(
-        values: impl IntoIterator<Item = (&'static str, Value)>,
-    ) -> Self {
-        let values = values
-            .into_iter()
-            .map(|(column, value)| (column, Input::Value(value)))
-            .collect();
-
-        Self::new::<E>(RowWrite::Insert(values))
-    }
-
-    /// Sets `set` on the row of `E` with the key `key`, if it has the values
-    /// of `links`, which take the place of the row's own.
-    pub(super) fn update<'v, E: Relation>(
-        key: Vec<Value>,
-        set: impl IntoIterator<Item = (&'static str, ValueRef<'v>)>,
-        links: &[Link],
-    ) -> Self {
-        let mut filter: Columns = E::ID_COLUMNS
-            .iter()
-            .copied()
-            .zip(key.into_iter().map(Input::Value))
-            .filter(|(column, _)| !is_linked(links, column))
-            .collect();
-
-        filter.extend(linked(links));
-
-        Self::new::<E>(RowWrite::Update {
-            set: unlinked(set, links),
-            filter,
-        })
-    }
-
-    /// Sets the columns of `links` on the row that this update finds.
-    pub(super) fn referring(&self, links: &[Link]) -> Self {
-        let RowWrite::Update { filter, .. } = &self.write else {
-            panic!("expected an updated row to change what it refers to");
-        };
-
-        assert!(
-            !filter.iter().any(|(column, _)| is_linked(links, column)),
-            "expected no change to a column that `{}` finds its row by",
-            self.table.name
-        );
-
-        let write = RowWrite::Update {
-            set: linked(links).collect(),
-            filter: filter.clone(),
-        };
-
-        Self::of(self.table, self.columns, self.key, write)
-    }
-
-    fn new<E: Relation>(write: RowWrite) -> Self {
-        Self::of(E::TABLE, E::COLUMNS, E::ID_COLUMNS, write)
-    }
-
-    fn of(
-        table: TableRef,
-        columns: &'static [ColumnMeta],
-        key: &'static [&'static str],
-        write: RowWrite,
-    ) -> Self {
-        Self {
-            table,
-            columns,
-            key,
-            write,
-            wanted: Vec::new(),
-            found: Vec::new(),
-            may_miss: false,
-            fate: None,
-        }
-    }
-
     /// Lets an update find no row, which is no error then.
-    pub(super) fn allow_missing(&mut self) {
+    pub(in crate::exec::graph) fn allow_missing(&mut self) {
         self.may_miss = true;
     }
 
     /// What became of the row; `None` before it is written.
-    pub(super) fn fate(&self) -> Option<Fate> {
+    pub(in crate::exec::graph) fn fate(&self) -> Option<Fate> {
         self.fate
     }
 
     /// Takes the table and the values of a new row that nothing is read back
     /// from; `None` for any other row.
-    pub(super) fn take_unread_insert(&mut self) -> Option<(TableRef, Columns)> {
+    pub(in crate::exec::graph) fn take_unread_insert(&mut self) -> Option<(TableRef, Columns)> {
         match &mut self.write {
             RowWrite::Insert(values) if self.wanted.is_empty() => {
                 Some((self.table, mem::take(values)))
@@ -151,7 +39,7 @@ impl Row {
     /// The value of `column`, where `node` is this row: the one it is
     /// written with, if the database stores that one, or else a reference to
     /// the one read back.
-    pub(super) fn column(&mut self, node: NodeId, column: &str) -> Input {
+    pub(in crate::exec::graph) fn column(&mut self, node: NodeId, column: &str) -> Input {
         if let Some(value) = self.known(column) {
             return value.clone();
         }
@@ -161,7 +49,7 @@ impl Row {
 
     /// The value of `column` as the database stored it, where `node` is this
     /// row: a reference to the one read back, whatever it is written with.
-    pub(super) fn stored(&mut self, node: NodeId, column: &str) -> Input {
+    pub(in crate::exec::graph) fn stored(&mut self, node: NodeId, column: &str) -> Input {
         let known = self.wanted.iter().position(|wanted| wanted.name == column);
         let at = known.unwrap_or_else(|| {
             let meta = column_named(self.columns, column)
@@ -176,7 +64,7 @@ impl Row {
     }
 
     /// The value read back at position `at` of the wanted columns.
-    pub(super) fn found(&self, at: usize) -> Option<&Value> {
+    pub(in crate::exec::graph) fn found(&self, at: usize) -> Option<&Value> {
         self.found.get(at)
     }
 
@@ -202,7 +90,7 @@ impl Row {
 
     /// Refuses a row whose wanted columns `back` can't read: a `SELECT`
     /// finds a new row by a key the row supplies or an identity key.
-    pub(super) fn ensure_readable(&self, back: ReadBack) -> Result<(), WriteError> {
+    pub(in crate::exec::graph) fn ensure_readable(&self, back: ReadBack) -> Result<(), WriteError> {
         let by_key = matches!(self.write, RowWrite::Insert(_)) && back == ReadBack::Select;
         let findable = |column: &&str| self.known(column).is_some() || self.is_identity(column);
 
@@ -223,7 +111,7 @@ impl Row {
     }
 
     /// Whether writing the row takes a single statement.
-    pub(super) fn is_one_statement(&self, back: ReadBack) -> bool {
+    pub(in crate::exec::graph) fn is_one_statement(&self, back: ReadBack) -> bool {
         match &self.write {
             RowWrite::Insert(_) => self.wanted.is_empty() || back == ReadBack::Returning,
             RowWrite::Update { set, .. } => self.wanted.is_empty() || set.is_empty(),
@@ -232,7 +120,7 @@ impl Row {
 
     /// The row's first statement, with its values moved in. An update that
     /// sets nothing reads the row instead, so that a missing one is noticed.
-    pub(super) fn start(&mut self, earlier: &[Step], back: ReadBack) -> Running {
+    pub(in crate::exec::graph) fn start(&mut self, earlier: &[Step], back: ReadBack) -> Running {
         let wants = !self.wanted.is_empty();
 
         match &mut self.write {
@@ -336,12 +224,12 @@ impl Row {
     }
 
     /// Whether it updates a row of `table`.
-    pub(super) fn updates(&self, table: TableRef) -> bool {
+    pub(in crate::exec::graph) fn updates(&self, table: TableRef) -> bool {
         self.table == table && matches!(self.write, RowWrite::Update { .. })
     }
 
     /// Checks that a statement wrote one row, or none where that is allowed.
-    pub(super) fn count(&mut self, written: u64) -> Result<(), ResultError> {
+    pub(in crate::exec::graph) fn count(&mut self, written: u64) -> Result<(), ResultError> {
         match written {
             0 => self.miss(),
             1 => {
@@ -366,7 +254,7 @@ impl Row {
     }
 
     /// Keeps the wanted columns of the one row `cursor` has.
-    pub(super) fn read(
+    pub(in crate::exec::graph) fn read(
         &mut self,
         cursor: &mut dyn RowCursor<Error = RowError>,
     ) -> Result<(), ResultError> {
