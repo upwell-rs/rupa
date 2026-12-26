@@ -218,7 +218,7 @@ fn a_cancelled_slow_statement_is_a_warning() {
         slow: true,
     };
 
-    assert_eq!(event.level(), Level::Warn);
+    assert_eq!(event.level(), Some(Level::Warn));
     assert_eq!(
         event.to_string(),
         "slow raw on postgresql cancelled after 1s: SELECT $1"

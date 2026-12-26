@@ -110,6 +110,9 @@ fn must_close<C: TxConnection>(conn: &C, retention: Retention) -> bool {
 /// Checks a connection out of `pool`; returned owing any rollback, it is
 /// closed ([`Retention::Close`]). The manager's own errors are returned as
 /// they are; pool failures (timeouts, a closed pool) are wrapped by `wrap`.
+///
+/// The pool does not know its dialect, so a driver's `Pool::get` observes the
+/// checkout itself, as [`Work::Checkout`](crate::observe::Work::Checkout).
 pub async fn get<M, E>(
     pool: &Pool<M>,
     wrap: impl FnOnce(Box<dyn StdError + Send + Sync>) -> E,

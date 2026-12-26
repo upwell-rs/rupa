@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use super::target::{
-    CONNECTION_TARGET, FETCH_TARGET, MIGRATION_TARGET, STATEMENT_TARGET, TRANSACTION_TARGET,
+    CONNECTION_TARGET, FETCH_TARGET, MIGRATION_TARGET, POOL_TARGET, STATEMENT_TARGET,
+    TRANSACTION_TARGET,
 };
 use super::{End, TransactionEnd};
 use crate::dialect::DialectId;
@@ -16,7 +17,7 @@ pub(in crate::observe) enum Level {
     /// Ordinary work.
     Debug,
     /// A failure, a slow statement, or a migration or connection attempt that
-    /// was interrupted.
+    /// was interrupted, or a pool without a free connection.
     Warn,
 }
 
@@ -62,6 +63,16 @@ pub(in crate::observe) enum Event<'a> {
         /// How long that took.
         elapsed: Duration,
     },
+    /// A pool handed out a connection, or did not. It is written only if the
+    /// wait ran out.
+    Checkout {
+        /// The database's dialect.
+        dialect: DialectId,
+        /// How waiting ended.
+        end: End,
+        /// How long that took, with opening or cleaning the connection.
+        elapsed: Duration,
+    },
     /// A migration command ended.
     MigrationRun {
         /// The run.
@@ -92,9 +103,12 @@ pub(in crate::observe) enum Event<'a> {
 }
 
 impl Event<'_> {
-    /// The level the event is emitted at.
-    pub(in crate::observe) const fn level(&self) -> Level {
-        match self {
+    /// The level the event is written at. `None`: it is not written, only
+    /// counted.
+    pub(in crate::observe) const fn level(&self) -> Option<Level> {
+        let level = match self {
+            Self::Checkout { end, .. } if end.is_pool_timeout() => Level::Warn,
+            Self::Checkout { .. } => return None,
             Self::Statement { slow: true, .. }
             | Self::FetchFailed { .. }
             | Self::Transaction {
@@ -122,7 +136,9 @@ impl Event<'_> {
                 End::Succeeded | End::Cancelled => Level::Debug,
             },
             Self::Transaction { .. } => Level::Debug,
-        }
+        };
+
+        Some(level)
     }
 
     /// The target the event is emitted under.
@@ -132,6 +148,7 @@ impl Event<'_> {
             Self::FetchFailed { .. } => FETCH_TARGET,
             Self::Transaction { .. } => TRANSACTION_TARGET,
             Self::Connection { .. } => CONNECTION_TARGET,
+            Self::Checkout { .. } => POOL_TARGET,
             Self::MigrationRun { .. } | Self::Migration { .. } | Self::SchemaChange { .. } => {
                 MIGRATION_TARGET
             }

@@ -51,4 +51,8 @@ fn conformance() {
     rupa_conformance::run_observed_connection_sync(DialectId::Sqlite, "sqlite::memory:", |url| {
         SqlitePool::connect_one(&DbConfig::new(url))
     });
+    rupa_conformance::run_observed_checkout_sync(
+        &SqlitePool::connect(&rupa_conformance::impatient_pool_of_one("sqlite::memory:"))
+            .expect("pool"),
+    );
 }

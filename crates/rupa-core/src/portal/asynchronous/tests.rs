@@ -3,21 +3,7 @@
 
 use super::*;
 use crate::tx::test_support::Fake;
-use crate::tx::test_support::asynchronous::{HeldConn, now};
-
-/// A snapshot on `conn` whose `BEGIN` was answered.
-fn open(conn: &HeldConn) -> Snapshot<'_, HeldConn> {
-    let mut snapshot = Snapshot::claim(conn)
-        .expect("the slot is free")
-        .expect("no transaction is open");
-    let begin = snapshot.begin();
-
-    snapshot.answered(&now(conn.control(begin)));
-
-    assert!(snapshot.is_open());
-
-    snapshot
-}
+use crate::tx::test_support::asynchronous::{HeldConn, now, open};
 
 #[test]
 fn a_committed_snapshot_owes_nothing() {
@@ -80,7 +66,7 @@ fn a_failed_commit_leaves_the_snapshot_to_roll_back() {
 }
 
 // With a feature that listens, the guard keeps what it reports.
-#[cfg(not(any(feature = "tracing", feature = "log")))]
+#[cfg(not(any(feature = "tracing", feature = "log", feature = "metrics")))]
 #[test]
 fn a_snapshot_does_not_grow_while_nothing_listens() {
     let unobserved = size_of::<(&HeldConn, Stage)>();

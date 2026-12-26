@@ -2,18 +2,18 @@
 //! value, the statements and work to observe and a poll without a runtime.
 
 use std::pin::Pin;
-#[cfg(any(feature = "tracing", feature = "log"))]
+#[cfg(any(feature = "tracing", feature = "log", feature = "metrics"))]
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
-#[cfg(any(feature = "tracing", feature = "log"))]
+#[cfg(any(feature = "tracing", feature = "log", feature = "metrics"))]
 use super::Fetches;
 use super::{
-    MigrationCommand, MigrationDirection, MigrationInfo, MigrationRun, MigrationVersion,
+    Failure, MigrationCommand, MigrationDirection, MigrationInfo, MigrationRun, MigrationVersion,
     SchemaChange, SqlText, StatementInfo, Work,
 };
 use crate::dialect::DialectId;
-use crate::error::{ConstraintKind, ErrorKind, ResultError};
+use crate::error::{ConstraintKind, ErrorKind, ResultError, TimeoutKind};
 use crate::exec::ExecError;
 use crate::ir::TableRef;
 use crate::raw;
@@ -38,6 +38,16 @@ impl ExecError for Refused {
 
     fn kind(&self) -> ErrorKind {
         ErrorKind::Constraint(ConstraintKind::Unique)
+    }
+}
+
+/// A pool that had no free connection in time.
+#[derive(Debug)]
+pub(super) struct NoneFree;
+
+impl Failure for NoneFree {
+    fn failure_kind(&self) -> ErrorKind {
+        ErrorKind::Timeout(TimeoutKind::Pool)
     }
 }
 
@@ -71,7 +81,7 @@ pub(super) fn schema_change(dialect: DialectId) -> Work<'static> {
 
 /// Fails the later rows of a statement with a fixed text and of one with a
 /// run-time text, twice each, and drops the rows of one that did not fail.
-#[cfg(any(feature = "tracing", feature = "log"))]
+#[cfg(any(feature = "tracing", feature = "log", feature = "metrics"))]
 pub(super) fn fail_later_fetches() {
     let text = Arc::from("SELECT $1");
 

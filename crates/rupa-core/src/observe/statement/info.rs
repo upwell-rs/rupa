@@ -2,6 +2,7 @@
 
 use crate::dialect::DialectId;
 use crate::ir::{AggregateArg, AggregateFn, ExprNode, Select, Statement};
+use crate::observe::inline::inline_when_silent;
 
 /// What is reported about a statement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -133,7 +134,9 @@ impl<'a> SqlText<'a> {
 
 /// `None` stands for text that may not be reported.
 impl<'a> From<Option<&'a str>> for SqlText<'a> {
-    fn from(sql: Option<&'a str>) -> Self {
-        sql.map_or(Self::Runtime, Self::Fixed)
+    inline_when_silent! {
+        fn from(sql: Option<&'a str>) -> Self {
+            sql.map_or(Self::Runtime, Self::Fixed)
+        }
     }
 }

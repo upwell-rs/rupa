@@ -8,6 +8,7 @@ use rupa::DialectId;
 use tracing::Level;
 
 use super::capture::Capture;
+use super::checkouts::assert_timed_out;
 use super::reported::Reported;
 use super::{captured_async, captured_sync};
 
@@ -33,8 +34,9 @@ fn refused_url(dialect: DialectId) -> &'static str {
 }
 
 /// Checks that a pool whose `acquire_timeout` passes while it connects to a
-/// server that never answers warns that connecting was cancelled. `open` opens
-/// a pool of `dialect` with a short timeout.
+/// server that never answers warns that connecting was cancelled, and that no
+/// connection was free in time. `open` opens a pool of `dialect` with a short
+/// timeout.
 pub async fn run_observed_connection_timeout<C, E>(
     dialect: DialectId,
     open: impl AsyncFn(String) -> Result<C, E>,
@@ -55,6 +57,7 @@ pub async fn run_observed_connection_timeout<C, E>(
         (attempt.what.as_str(), attempt.outcome.as_str()),
         ("connect", "cancelled")
     );
+    assert_timed_out(&reported, dialect.as_str(), 1);
 }
 
 /// Checks that `open`, which opens a pool whose connections run init

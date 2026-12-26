@@ -247,7 +247,9 @@ impl Pool for PgPool {
     type Conn = PgConn;
 
     async fn get(&self) -> Result<PgConn, PgError> {
-        glue::get(&self.pool, PgError::Pool).await
+        Work::Checkout(DialectId::Postgres)
+            .awaited(glue::get(&self.pool, PgError::Pool))
+            .await
     }
 
     fn status(&self) -> PoolStatus {

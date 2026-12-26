@@ -4,7 +4,7 @@ use std::future;
 use std::pin::pin;
 
 use super::capture::logged_during;
-use super::{ELAPSED, assert_hidden, ends, logged};
+use super::expected::{ELAPSED, assert_hidden, ends, logged};
 use crate::dialect::DialectId;
 use crate::exec::ExecError;
 use crate::observe::event::{End, Event};

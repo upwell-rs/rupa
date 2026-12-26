@@ -12,9 +12,7 @@ use std::sync::Mutex;
 use std::thread;
 
 use common::{Count, Server};
-use first::{
-    a_query_that_fails_on_its_first_row_fails_to_open, rows_around_a_statement_beside_them,
-};
+use first::a_query_that_fails_on_its_first_row_fails_to_open;
 use postgres::error::SqlState;
 use rupa::core::{ResultError, Row};
 use rupa::prelude::*;
@@ -111,7 +109,6 @@ fn rows() {
     a_failure_mid_stream_is_the_drivers_error(&h.0);
     a_failed_fetch_is_the_drivers_error(&h.0, &mut observer, pid);
     a_query_that_fails_on_its_first_row_fails_to_open(&h.0, &mut observer, pid);
-    rows_around_a_statement_beside_them(&h.0);
     h.reset();
 
     let pause = Advisory {

@@ -331,7 +331,11 @@ impl<DB: Backend> Pool for SqlxPool<DB> {
     type Conn = SqlxConn<DB>;
 
     async fn get(&self) -> Result<SqlxConn<DB>, SqlxError> {
-        glue::get_with(&self.pool, self.pool.manager().retention, SqlxError::Pool).await
+        let retention = self.pool.manager().retention;
+
+        Work::Checkout(self.dialect.id())
+            .awaited(glue::get_with(&self.pool, retention, SqlxError::Pool))
+            .await
     }
 
     fn status(&self) -> PoolStatus {

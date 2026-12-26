@@ -1,10 +1,13 @@
-//! Connections, migrations, schema changes and the later rows of a stream.
+//! Connections, pools, migrations, schema changes and the later rows of a
+//! stream.
 
 use tracing::Level;
 
 use super::capture::Capture;
 use crate::dialect::DialectId;
-use crate::observe::test_support::{Refused, fail_later_fetches, migration, run, schema_change};
+use crate::observe::test_support::{
+    NoneFree, Refused, fail_later_fetches, migration, run, schema_change,
+};
 use crate::observe::{MigrationCommand, MigrationDirection, MigrationVersion, Work};
 
 const DIALECT: DialectId = DialectId::Postgres;
@@ -32,6 +35,33 @@ fn a_failed_connection_is_a_warning_with_nothing_but_its_kind() {
     }
 
     assert!(!format!("{log:?}").contains("ada@example.org"));
+}
+
+#[test]
+fn a_pool_timeout_is_a_warning_without_a_span() {
+    let capture = Capture::new(Level::TRACE);
+
+    capture.during(|| {
+        let checkout = Work::Checkout(DIALECT);
+
+        assert!(checkout.now(|| Ok::<_, Refused>(())).is_ok());
+        assert!(checkout.now(|| Err::<(), _>(NoneFree)).is_err());
+    });
+
+    let log = capture.log();
+    let [event] = &log.events[..] else {
+        panic!("one event: {log:?}");
+    };
+
+    assert!(log.spans.is_empty());
+    assert_eq!(
+        (event.target.as_str(), event.level),
+        ("rupa::pool", Level::WARN)
+    );
+    assert_eq!(event.field("db.system.name"), Some("postgresql"));
+    assert_eq!(event.field("outcome"), Some("failed"));
+    assert_eq!(event.field("error.type"), Some("Timeout(Pool)"));
+    assert!(event.field("elapsed_seconds").is_some());
 }
 
 #[test]

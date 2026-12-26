@@ -27,7 +27,9 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       # `log` reports only without `tracing`, which `--all-features` turns on.
       - run: cargo clippy -p rupa-core --all-targets --features log,sync,async -- -D warnings
-      - run: cargo doc --workspace --no-deps --features rupa/full,rupa/tls-rustls,rupa/log
+      # `metrics` without either of them has signals of its own.
+      - run: cargo clippy -p rupa-core --all-targets --features metrics,sync,async -- -D warnings
+      - run: cargo doc --workspace --no-deps --features rupa/full,rupa/tls-rustls,rupa/log,rupa/metrics
         env:
           RUSTDOCFLAGS: -D warnings
 
@@ -46,7 +48,7 @@ jobs:
       - run: |
           set -e
           cargo check -p rupa --no-default-features
-          for f in migrations migrations-postgres chrono uuid aquifer tracing log sync async dynamic postgres postgres-sync sqlite sqlite-unbundled mysql memory sqlx-postgres sqlx-mysql sqlx-sqlite sqlx-sqlite-unbundled tls-rustls full; do
+          for f in migrations migrations-postgres chrono uuid aquifer tracing log metrics sync async dynamic postgres postgres-sync sqlite sqlite-unbundled mysql memory sqlx-postgres sqlx-mysql sqlx-sqlite sqlx-sqlite-unbundled tls-rustls full; do
             echo "::group::rupa/$f"
             cargo check -p rupa --features "$f"
             echo "::endgroup::"
@@ -132,17 +134,20 @@ jobs:
       # trybuild snapshots are pinned to MSRV diagnostics; nightly wording drifts.
       # Allocation pins (rupa-bench::allocs) are pinned to the MSRV's std,
       # whose allocations nightly may change.
-      # `aquifer`, `tracing` and `log` are outside `full`, so their tests need them
-      # named.
+      # `aquifer`, `tracing`, `log` and `metrics` are outside `full`, so their
+      # tests need them named.
       - if: matrix.toolchain == '1.100'
-        run: cargo nextest run --profile ci --workspace --features rupa/full,rupa/aquifer,rupa/tracing,rupa/log
+        run: cargo nextest run --profile ci --workspace --features rupa/full,rupa/aquifer,rupa/tracing,rupa/log,rupa/metrics
       - if: matrix.toolchain == 'nightly'
-        run: cargo nextest run --profile ci --workspace --features rupa/full,rupa/aquifer,rupa/tracing,rupa/log -E 'not test(ui) and not binary_id(rupa-bench::allocs)'
+        run: cargo nextest run --profile ci --workspace --features rupa/full,rupa/aquifer,rupa/tracing,rupa/log,rupa/metrics -E 'not test(ui) and not binary_id(rupa-bench::allocs)'
       # With `tracing` too, `log` reports through it, so its own records need a
       # run without.
       - run: cargo nextest run --profile ci -p rupa-core --features log,sync,async -E 'test(observe::) or test(tx::) or test(portal::) or binary(log_bridge)'
-      # Without `tracing` or `log`, observations must cost nothing; the runs
-      # above turn them on, which leaves those tests out.
+      # `metrics` alone writes nothing and must still count everything, pools
+      # included.
+      - run: cargo nextest run --profile ci -p rupa-core --features metrics,sync,async,r2d2,deadpool -E 'test(observe::) or test(tx::) or test(portal::)'
+      # Without a feature that listens, observations must cost nothing; the runs
+      # above turn one on, which leaves those tests out.
       - run: cargo nextest run --profile ci -p rupa-core --features sync,async -E 'test(observe::) or test(tx::) or test(portal::)'
       - run: cargo run -p rupa-example-app -- primary apply
       - run: cargo run -p rupa-example-app -- reporting apply

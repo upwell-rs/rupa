@@ -1,7 +1,7 @@
 //! The records of transactions and savepoints.
 
 use super::capture::logged_during;
-use super::{ELAPSED, logged};
+use super::expected::{ELAPSED, logged};
 use crate::dialect::DialectId;
 use crate::exec::ExecError;
 use crate::observe::event::{Event, TransactionEnd, TransactionStep};

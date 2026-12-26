@@ -156,3 +156,21 @@ impl Transactional for Conn {
         Tx::begin(self, options)
     }
 }
+
+/// Reads `cursor` to its end and counts its rows, with a statement beside
+/// each.
+pub(crate) fn read(cursor: &mut impl RowCursor) -> usize {
+    let mut rows = 0;
+
+    while let Some(row) = cursor.next_row() {
+        assert!(row.is_ok());
+        assert!(matches!(
+            cursor.run_beside(&probe(), Expect::Affected),
+            Some(Ok(_))
+        ));
+
+        rows += 1;
+    }
+
+    rows
+}

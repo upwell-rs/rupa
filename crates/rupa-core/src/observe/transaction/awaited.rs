@@ -7,6 +7,7 @@ use std::task::{Context, Poll};
 use pin_project_lite::pin_project;
 
 use super::guard::{Observation, TransactionGuard};
+use crate::observe::inline::inline_when_silent;
 use crate::observe::signals::Signals;
 
 impl TransactionGuard {
@@ -42,9 +43,15 @@ pin_project! {
 impl<F: Future, S: Signals> Future for Within<'_, F, S> {
     type Output = F::Output;
 
-    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
-        let this = self.project();
+    inline_when_silent! { always:
+        fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
+            let this = self.project();
 
-        this.transaction.within(|| this.run.poll(cx))
+            if !S::LISTENS {
+                return this.run.poll(cx);
+            }
+
+            this.transaction.within(|| this.run.poll(cx))
+        }
     }
 }

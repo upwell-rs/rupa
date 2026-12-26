@@ -69,6 +69,16 @@ impl fmt::Display for Event<'_> {
                 dialect.as_str(),
                 Ended(end, elapsed)
             ),
+            Self::Checkout {
+                dialect,
+                end,
+                elapsed,
+            } => write!(
+                f,
+                "waiting for a connection to {} {}",
+                dialect.as_str(),
+                Ended(end, elapsed)
+            ),
             Self::MigrationRun { run, end, elapsed } => {
                 write!(f, "{run} {}", Ended(end, elapsed))
             }

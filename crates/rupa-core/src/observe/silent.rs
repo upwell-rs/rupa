@@ -35,6 +35,8 @@ impl Signals for Silent {
     type Held<T> = Nothing<T>;
     type Span = ();
 
+    const LISTENS: bool = false;
+
     fn hold<T>(_open: impl FnOnce() -> T) -> Nothing<T> {
         Nothing::none()
     }

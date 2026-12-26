@@ -82,4 +82,7 @@ fn observed(server: &Server, h: &mut Pg) {
     rupa_conformance::run_observed_connection_sync(DialectId::Postgres, &server.url, |url| {
         PgPool::connect_one(&DbConfig::new(url))
     });
+    rupa_conformance::run_observed_checkout_sync(
+        &PgPool::connect(&rupa_conformance::impatient_pool_of_one(&server.url)).expect("pool"),
+    );
 }
