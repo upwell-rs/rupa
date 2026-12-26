@@ -317,7 +317,7 @@ pub fn stored() -> (MemoryDb, OrderEdit) {
     let db = database();
 
     insert::<Order>()
-        .value(&order())
+        .values(&order())
         .execute(&db)
         .expect("inserts");
 
@@ -343,7 +343,10 @@ pub fn row(db: &MemoryDb) -> Order {
 #[allow(unused_macros, reason = "each test binary uses a part of it")]
 macro_rules! refused {
     ($db:expr, $entity:ty, $model:expr) => {
-        match rupa::prelude::update::<$entity>().one($model).execute($db) {
+        match rupa::prelude::update::<$entity>()
+            .values($model)
+            .execute($db)
+        {
             Err(rupa_driver_memory::MemoryError::Result(
                 rupa::core::error::ResultError::Write(error),
             )) => error,

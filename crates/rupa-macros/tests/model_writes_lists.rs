@@ -229,7 +229,10 @@ fn a_new_row_stays_when_another_list_would_have_loaded_it() {
         votes: 0,
     });
 
-    update::<Board>().one(&board).execute(&db).expect("saves");
+    update::<Board>()
+        .values(&board)
+        .execute(&db)
+        .expect("saves");
 
     let titles: Vec<_> = tasks(&db).into_iter().map(|t| t.title).collect();
 
@@ -248,7 +251,10 @@ fn a_row_moved_to_another_list_is_updated_and_not_deleted() {
         done: true,
     });
 
-    update::<Board>().one(&board).execute(&db).expect("saves");
+    update::<Board>()
+        .values(&board)
+        .execute(&db)
+        .expect("saves");
 
     assert_eq!(
         tasks(&db),
@@ -267,7 +273,10 @@ fn a_list_that_is_only_loaded_keeps_no_row_from_being_deleted() {
 
     board.open.clear();
 
-    update::<Board>().one(&board).execute(&db).expect("saves");
+    update::<Board>()
+        .values(&board)
+        .execute(&db)
+        .expect("saves");
 
     assert_eq!(board.all.len(), 2);
     assert_eq!(tasks(&db), [task(2, "read", true, 4)]);
@@ -289,7 +298,10 @@ fn links_after(leaving: &[(i64, i64)], reaching: &[(i64, i64)]) -> Vec<Link> {
         .affected()
         .execute(&db)
         .expect("inserts");
-    update::<Board>().one(&board).execute(&db).expect("saves");
+    update::<Board>()
+        .values(&board)
+        .execute(&db)
+        .expect("saves");
 
     stored_links(&db)
 }

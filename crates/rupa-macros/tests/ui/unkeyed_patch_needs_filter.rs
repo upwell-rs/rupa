@@ -6,5 +6,5 @@ struct User { #[id] id: i64, email: String }
 #[updatable(entity = User)]
 struct Rename { email: Option<String> }
 fn main() {
-    let _ = update::<User>().one(&Rename { email: None });
+    let _ = update::<User>().values(&Rename { email: None });
 }

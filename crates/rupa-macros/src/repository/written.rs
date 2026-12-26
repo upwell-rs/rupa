@@ -1,7 +1,8 @@
 //! `#[query(insert)]` methods, and `#[query(update)]` ones that write a
-//! model with nested rows. Whether a value has nested rows is up to its
+//! model with nested rows or several values. Whether a value has nested rows is up to its
 //! type, so these methods call functions of `rupa-core` that choose by it:
-//! a shape runs its one statement, a model a write of all its rows or none.
+//! a shape runs its one statement, and a model, or anything that takes a
+//! statement per value, a write of all its rows or none.
 
 use proc_macro2::{Span, TokenStream};
 use quote::{ToTokens, quote, quote_spanned};
@@ -34,7 +35,7 @@ enum Write {
     Insert(Kind),
     /// Several values, returning what the kind says.
     InsertAll(Kind),
-    /// The row of one model.
+    /// The row of one model, or the rows of several values.
     Update,
 }
 
@@ -43,8 +44,7 @@ enum Write {
 enum Kind {
     Affected,
     Returned,
-    OneId,
-    ManyIds,
+    Ids,
 }
 
 impl Kind {
@@ -53,8 +53,7 @@ impl Kind {
         match self {
             Self::Affected => quote_spanned!(span=> #ms::Affected),
             Self::Returned => quote_spanned!(span=> #ms::Returned),
-            Self::OneId => quote_spanned!(span=> #ms::OneId<_>),
-            Self::ManyIds => quote_spanned!(span=> #ms::ManyIds<_>),
+            Self::Ids => quote_spanned!(span=> #ms::Ids<_>),
         }
     }
 }
@@ -69,14 +68,15 @@ impl<'a> Written<'a> {
         };
         let counts = matches!(shape_of(&sig.result), Shape::U64 | Shape::Bool);
 
-        if crud == Crud::Update && counts && !m.attr.returning {
+        let (param, ty) = value_param(&m.attr, sig)?;
+        let many = is_many(ty);
+
+        if crud == Crud::Update && counts && !many && !m.attr.returning {
             return Ok(None);
         }
 
-        let (param, ty) = value_param(&m.attr, sig)?;
-        let many = is_many(ty);
         let write = match crud {
-            Crud::Update => update(m.attr.returning, counts, many, sig, ty)?,
+            Crud::Update => update(m.attr.returning, counts, many, sig)?,
             _ => {
                 let kind = insert_kind(m.attr.returning, counts, many, sig, ty)?;
 
@@ -132,20 +132,15 @@ impl<'a> Written<'a> {
         let span = self.value_span();
         let at = respan(ms, span);
         let method = match self.write {
-            Write::Insert(kind) => {
+            Write::Insert(kind) | Write::InsertAll(kind) => {
                 let kind = kind.marker(ms, self.span);
 
-                quote_spanned!(span=> #at::insert_one::<#entity, _, #kind>(#insert, #value))
-            }
-            Write::InsertAll(kind) => {
-                let kind = kind.marker(ms, self.span);
-
-                quote_spanned!(span=> #at::insert_every::<#entity, _, _, #kind>(#insert, #value))
+                quote_spanned!(span=> #at::insert_values::<#entity, _, _, #kind>(#insert, #value))
             }
             Write::Update => {
                 let update = quote_spanned!(self.span=> #ms::update::<_>());
 
-                quote_spanned!(span=> #at::update_one::<_, _>(#update, #value))
+                quote_spanned!(span=> #at::update_values::<_, _, _>(#update, #value))
             }
         };
 
@@ -191,20 +186,16 @@ fn insert_kind(
         (true, true, _) => refuse(&sig.result, RETURNED_ROWS),
         (true, false, _) => Ok(Kind::Returned),
         (false, true, _) => Ok(Kind::Affected),
-        (false, false, false) if several.is_none() && !holds_rows(&sig.result, ty) => {
-            Ok(Kind::OneId)
-        }
+        (false, false, false) if several.is_none() && !holds_rows(&sig.result, ty) => Ok(Kind::Ids),
         (false, false, false) => refuse(
             &sig.result,
             "an `insert` returns `u64`, `bool` or the row's id; add `returning` to get the stored row(s)",
         ),
-        (false, false, true) if several.is_some_and(|row| !holds_rows(row, ty)) => {
-            Ok(Kind::ManyIds)
-        }
+        (false, false, true) if several.is_some_and(|row| !holds_rows(row, ty)) => Ok(Kind::Ids),
         (false, false, true) => refuse(
             &sig.result,
-            "an `insert` of several values returns `u64`, `bool` or, for models with nested rows, \
-             a `Vec` of their ids; add `returning` to get the stored row(s)",
+            "an `insert` of several values returns `u64`, `bool` or a `Vec` of their ids; add \
+             `returning` to get the stored row(s)",
         ),
     }
 }
@@ -215,30 +206,20 @@ fn holds_rows(result: &Type, ty: &Type) -> bool {
         || result.to_token_stream().to_string() == element_type(ty).to_token_stream().to_string()
 }
 
-/// The update of a model with nested rows, or why the declared result or the
-/// parameter's type `ty` can't be right.
-fn update(
-    returning: bool,
-    counts: bool,
-    many: bool,
-    sig: &Signature,
-    ty: &Type,
-) -> syn::Result<Write> {
+/// The update of `many` values, or of one model with nested rows, or why the
+/// declared result can't be right.
+fn update(returning: bool, counts: bool, many: bool, sig: &Signature) -> syn::Result<Write> {
     let nothing = matches!(&sig.result, Type::Tuple(tuple) if tuple.elems.is_empty());
-
-    if many {
-        return Err(syn::Error::new_spanned(ty, "an `update` takes one value"));
-    }
 
     match returning {
         true if nothing || counts => refuse(
             &sig.result,
             "`update, returning` returns the stored model, read back with its nested rows",
         ),
-        false if !nothing => refuse(
+        false if !nothing && !(many && counts) => refuse(
             &sig.result,
-            "an `update` returns `u64` (rows updated) or `bool` (any updated), or `()` for a model \
-             with nested rows; add `returning` to get that model back",
+            "an `update` returns `u64` (rows updated) or `bool` (any updated), or `()` for models \
+             with nested rows; add `returning` to get those back",
         ),
         _ => Ok(Write::Update),
     }

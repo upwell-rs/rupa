@@ -26,26 +26,6 @@ pub enum WriteError {
         /// The table.
         table: TableRef,
     },
-    /// `update::<E>().one(..)` was given a model with nested rows on a
-    /// builder that already had assignments or a filter, which such an update
-    /// can't take. Raised before anything is sent.
-    #[error(
-        "the update of `{table}` can't combine a model with nested rows with `set`, `apply`, \
-         `filter` or another `one`"
-    )]
-    Combined {
-        /// The table.
-        table: TableRef,
-    },
-    /// The id of the one inserted row was asked of an insert of another
-    /// number of rows. Raised before anything is sent.
-    #[error("the insert into `{table}` gives back the id of one row, but it has {rows} rows")]
-    NotOneRow {
-        /// The table.
-        table: TableRef,
-        /// How many rows the insert has, those nested in them not counted.
-        rows: usize,
-    },
     /// The statement writing a row wrote none: no row has the key, or the
     /// one that has it belongs to another parent.
     #[error("no row of `{table}` was written: it does not exist, or belongs to another parent")]
@@ -72,10 +52,11 @@ pub enum WriteError {
     /// `returning_model` found no row for a model that was written, because
     /// the model's own joins leave it out, as an `inner_join` that finds no
     /// row does, or because the database stored the row under another key than
-    /// the one supplied, as a trigger may. The write is rolled back.
+    /// the one supplied, as a trigger may. So it is when several updated
+    /// models name the same row. The write is rolled back.
     #[error(
-        "the model written to `{table}` can't be read back: its joins leave the row out, or the \
-         database changed its key"
+        "the model written to `{table}` can't be read back: its joins leave the row out, the \
+         database changed its key, or several models name the row"
     )]
     NotReadBack {
         /// The table.

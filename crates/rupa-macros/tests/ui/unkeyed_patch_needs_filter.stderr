@@ -1,13 +1,19 @@
-error[E0277]: this update value does not identify a row (its key is `rupa::NoKey`)
- --> tests/ui/unkeyed_patch_needs_filter.rs:9:30
+error[E0277]: `&Rename` can't update rows of `User`
+ --> tests/ui/unkeyed_patch_needs_filter.rs:9:37
   |
-9 |     let _ = update::<User>().one(&Rename { email: None });
-  |                              ^^^ the trait `RowKey` is not implemented for `rupa::NoKey`
+9 |     let _ = update::<User>().values(&Rename { email: None });
+  |                              ------ ^^^^^^^^^^^^^^^^^^^^^^^ not a value that updates a row of `User`, nor several
+  |                              |
+  |                              required by a bound introduced by this call
   |
-  = note: give the patch struct an `#[id]` field, or use `.apply(&value).filter(..)` to update the rows a filter matches
-help: the trait `RowKey` is implemented for `Keyed<I>`
- --> $WORKSPACE/crates/rupa-core/src/capability.rs
+  = help: the trait `IntoUpdatable<User, _>` is not implemented for `&Rename`
+  = note: `.values(..)` takes a reference to one value, or a slice, array, `Vec` or iterator of references to several
+  = note: a value derives `Updatable` with `#[updatable(entity = User)]`, or `Model` with `#[model(entity = User, update)]`, and marks the key with `#[id]`; `update` in the options of `#[entity(..)]` writes whole rows back
+  = note: a value without an `#[id]` field updates the rows a filter matches: `.apply(&value).filter(..)`
+note: required by a bound in `UpdateBuilder::<E, rupa::rupa_core::builder::Fresh>::values`
+ --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
   |
-  | impl<I: IdValues> RowKey for Keyed<I> {}
-  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  = note: required for `Rename` to implement `UpdateValue<User>`
+  | impl<E: Relation> UpdateBuilder<E, Fresh> {
+...
+  |     pub fn values<N, V: IntoUpdatable<E, N>>(self, values: V) -> V::Update {
+  |                         ^^^^^^^^^^^^^^^^^^^ required by this bound in `UpdateBuilder::<E, Fresh>::values`

@@ -27,13 +27,13 @@ pub use raw::{RawBuilder, raw};
 #[doc(hidden)]
 pub use select::get_slots;
 pub use select::{SelectBuilder, get, select};
-pub use update::{UpdateBuilder, update};
+pub use update::{Fresh, Started, UpdateBuilder, update};
 pub use upsert::{Assignment, ColumnSet, IntoAssignments, OnConflictBuilder, Upsert};
 #[doc(hidden)]
 pub use upsert::{UpsertEntity, upsert_entity};
-pub use value::{InsertValue, UpdateValue};
+pub use value::{InsertValue, IntoInsertable, IntoUpdatable, UpdateValue};
 #[doc(hidden)]
-pub use value::{insert_all_nested, insert_nested, update_nested};
+pub use value::{insert_all_nested, insert_nested, update_all_nested, update_nested};
 
 /// SQL LIMIT/OFFSET are signed 64-bit; anything larger means "no bound".
 pub(crate) fn count_param(n: u64) -> ExprNode {

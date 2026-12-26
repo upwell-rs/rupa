@@ -1,4 +1,4 @@
-//! An update takes one value.
+//! Several updates of a shape return a count, not `()`.
 use rupa::DatabaseError;
 use rupa::prelude::*;
 /// A note.

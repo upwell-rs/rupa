@@ -144,7 +144,7 @@ fn a_marker_inserts_through_a_derived_insertable() {
             theme: "dark".into(),
         },
     };
-    let insert = insert::<Accounts>().value(&new).affected();
+    let insert = insert::<Accounts>().values(&new).affected();
 
     assert_eq!(
         sql(&insert),

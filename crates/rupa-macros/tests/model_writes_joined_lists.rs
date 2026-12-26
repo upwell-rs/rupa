@@ -54,7 +54,10 @@ fn stored() -> (MemoryDb, Whole) {
         steps: vec![step("pack", customer(None, "Grace"))],
     };
 
-    insert::<Order>().value(&new).execute(&db).expect("inserts");
+    insert::<Order>()
+        .values(&new)
+        .execute(&db)
+        .expect("inserts");
 
     let stored = load(&db);
 
@@ -77,7 +80,10 @@ fn a_save_keeps_a_joined_row_that_its_list_lacks() {
     whole.main = Some(line(Some(1), "screw"));
     whole.lines = vec![line(Some(2), "washer")];
 
-    update::<Order>().one(&whole).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&whole)
+        .execute(&db)
+        .expect("saves");
 
     assert_eq!(skus(&db), ["screw", "washer"]);
 }
@@ -88,7 +94,10 @@ fn listed_rows_write_the_rows_they_join() {
     whole.steps[0].owner.name = "Grace H".into();
     whole.steps.push(step("ship", customer(None, "Edsger")));
 
-    update::<Order>().one(&whole).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&whole)
+        .execute(&db)
+        .expect("saves");
 
     assert_eq!(names(&db), ["Ada", "Grace H", "Edsger"]);
     assert_eq!(load(&db).steps[1].owner.id, Some(3));
@@ -101,7 +110,10 @@ fn a_row_held_by_a_join_and_a_list_is_saved_as_the_list_has_it() {
     whole.main = Some(line(Some(1), "joined"));
     whole.lines[0].sku = "listed".into();
 
-    update::<Order>().one(&whole).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&whole)
+        .execute(&db)
+        .expect("saves");
 
     assert_eq!(skus(&db), ["listed", "nut"]);
 }

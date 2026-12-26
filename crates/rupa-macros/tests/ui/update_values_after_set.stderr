@@ -1,0 +1,15 @@
+error[E0599]: no method named `values` found for struct `UpdateBuilder<User>` in the current scope
+  --> tests/ui/update_values_after_set.rs:12:51
+   |
+12 |     let _ = update::<User>().set(User::NAME, "x").values(&user);
+   |                                                   ^^^^^^ method not found in `UpdateBuilder<User>`
+   |
+   = note: the method was found for `UpdateBuilder<E, rupa::rupa_core::builder::Fresh>`
+
+error[E0599]: no method named `values` found for struct `UpdateBuilder<User>` in the current scope
+  --> tests/ui/update_values_after_set.rs:13:53
+   |
+13 |     let _ = update::<User>().filter(User::ID.eq(1)).values(&[user]);
+   |                                                     ^^^^^^ method not found in `UpdateBuilder<User>`
+   |
+   = note: the method was found for `UpdateBuilder<E, rupa::rupa_core::builder::Fresh>`

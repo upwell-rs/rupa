@@ -2,8 +2,9 @@
 //! write.
 
 use super::super::{
-    InsertValue, UpdateBuilder, UpdateValue, insert_all_nested, insert_nested, update_nested,
+    InsertValue, UpdateValue, insert_all_nested, insert_nested, update_all_nested, update_nested,
 };
+use crate::arity::Many;
 use crate::capability::{CanInsert, Insertable, Keyed, Updatable};
 use crate::entity::{Entity, FromRow, Relation};
 use crate::error::ResultError;
@@ -138,7 +139,7 @@ impl Insertable<Tokens> for Tokens {
 impl InsertValue<Orders> for Order {
     type Insert = Write<i64, InsertOf<Orders, Self>>;
 
-    type InsertAll = Write<Vec<i64>, InsertOf<Orders, Self>>;
+    type InsertAll = Write<Vec<i64>, InsertOf<Orders, Self, Many>>;
 
     fn insert(value: &Self) -> Self::Insert {
         insert_nested(value)
@@ -152,7 +153,13 @@ impl InsertValue<Orders> for Order {
 impl UpdateValue<Orders> for Order {
     type Update = Write<(), UpdateOf<Orders, Self>>;
 
-    fn update(builder: UpdateBuilder<Orders>, value: &Self) -> Self::Update {
-        update_nested(builder, value)
+    type UpdateAll = Write<(), UpdateOf<Orders, Self, Many>>;
+
+    fn update(value: &Self) -> Self::Update {
+        update_nested(value)
+    }
+
+    fn update_all<'a>(values: impl IntoIterator<Item = &'a Self>) -> Self::UpdateAll {
+        update_all_nested(values)
     }
 }

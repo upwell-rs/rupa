@@ -9,5 +9,5 @@ struct Audit { #[id] id: i64, message: String }
 struct NewAudit { id: i64, message: String }
 fn main() {
     let a = NewAudit { id: 1, message: String::new() };
-    let _ = insert::<Audit>().value(&a);
+    let _ = insert::<Audit>().values(&a);
 }

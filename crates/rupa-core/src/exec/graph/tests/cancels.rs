@@ -5,6 +5,7 @@ use std::pin::pin;
 
 use super::writes::{insert_order, update_order};
 use super::*;
+use crate::arity::One;
 use crate::connection::complete_write_dyn_awaited;
 
 /// A connection that never answers the statement `holds`.
@@ -77,7 +78,7 @@ fn a_write_cancelled_at_a_statement_is_rolled_back_before_the_next_one() {
 fn a_write_cancelled_behind_a_dyn_connection_owes_its_rollback() {
     for statement in ["INSERT lines", "SELECT"] {
         let conn = held(statement);
-        let write = insert_order(1).reading_back::<Order, Order>();
+        let write = insert_order(1).reading_back::<Order, One>();
 
         cancel(complete_write_dyn_awaited(&conn, write));
         conn.release();

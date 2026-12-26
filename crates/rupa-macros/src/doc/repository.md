@@ -34,10 +34,13 @@ method returns says what it gives back:
 |---|---|---|
 | `insert` -> `u64` or `bool` | how many of the models' own rows were inserted, or whether any was | the same |
 | `insert` -> the entity's id | the id of the model's own row | the id of the row |
-| `insert` -> `Vec` of ids, for several | the ids, in the order given | refused |
+| `insert` -> `Vec` of ids, for several | the ids, in the order given | the same |
 | `insert, returning` | the model read back: `M`, or `Vec<M>` for several | the stored row(s) of the entity |
-| `update` -> `()` | the write; a missing row is `NotFound` | refused: returns `u64` or `bool` |
-| `update, returning` | the model read back | refused |
+| `update` -> `u64` or `bool` | refused | how many rows were matched, or whether any was, for one value or several |
+| `update` -> `()` | the write; a missing row is `NotFound` | refused |
+| `update, returning` | the model read back: `M`, or `Vec<M>` for several | refused |
+
+Several values are written together or not at all.
 
 An id that is itself a `u64` can't be asked for: a `u64` always counts
 rows.
@@ -53,6 +56,9 @@ pub trait Orders: Send + Sync {
 
     #[query(update)]
     async fn save(&self, order: &OrderEdit) -> Result<(), rupa::DatabaseError>;
+
+    #[query(update)]
+    async fn save_all(&self, orders: &[OrderEdit]) -> Result<(), rupa::DatabaseError>;
 }
 ```
 

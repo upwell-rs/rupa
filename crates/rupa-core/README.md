@@ -80,7 +80,7 @@ a bare `impl Stream` opens it when awaited too, keeping that error as its
 only item.
 
 Upserts are built as
-`insert::<E>().value(&row).on_conflict(cols).do_update(cols)` (or
+`insert::<E>().values(&row).on_conflict(cols).do_update(cols)` (or
 `do_update_set`, `do_nothing`). They produce one atomic statement, never a
 read followed by a write. `Insert::check_conflict` refuses misuse with a
 typed `ConflictError` before any backend sees the statement. See

@@ -4,5 +4,5 @@ use fixtures::User;
 use rupa_core::prelude::*;
 
 fn main() {
-    let _ = insert::<User>().value(&User::sample()).build::<Vec<User>>();
+    let _ = insert::<User>().values(&User::sample()).build::<Vec<User>>();
 }

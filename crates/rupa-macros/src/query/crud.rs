@@ -178,6 +178,14 @@ pub(crate) fn crud_body(
                 ));
             }
 
+            if is_many(param_ty) {
+                return Err(syn::Error::new_spanned(
+                    param_ty,
+                    "an `update` of several values runs a statement for each, which takes a \
+                     `#[repository]` method; a `#[query]` function builds one",
+                ));
+            }
+
             if !matches!(shape, Shape::U64 | Shape::Bool) {
                 return Err(syn::Error::new(
                     sig.result_span,
@@ -185,16 +193,16 @@ pub(crate) fn crud_body(
                 ));
             }
 
-            let one = match sig.slots {
+            let values = match sig.slots {
                 true => {
                     let shape = value_type(param_ty);
 
-                    quote_spanned!(span=> one_slots::<#shape>())
+                    quote_spanned!(span=> value_slots::<#shape>())
                 }
-                false => quote_spanned!(span=> one(#value)),
+                false => quote_spanned!(span=> values(#value)),
             };
 
-            quote_spanned!(span=> #ms::update::<_>().#one.build::<#result>())
+            quote_spanned!(span=> #ms::update::<_>().#values.build::<#result>())
         }
         Crud::Delete => {
             if !matches!(shape, Shape::U64 | Shape::Bool) {
@@ -241,10 +249,7 @@ fn insert_rows(
         return quote_spanned!(span=> #ms::insert::<#entity>().value_slots::<#shape>());
     }
 
-    match is_many(ty) {
-        true => quote_spanned!(span=> #ms::insert::<#entity>().values(#value)),
-        false => quote_spanned!(span=> #ms::insert::<#entity>().value(#value)),
-    }
+    quote_spanned!(span=> #ms::insert::<#entity>().values(#value))
 }
 
 /// `#[query(upsert, on = .., update = .. | do_nothing)]`: the entity is

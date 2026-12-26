@@ -40,7 +40,7 @@ fn a_repository_counts_a_page_past_the_end_inside_its_transaction() {
     let tx = db.begin().expect("transaction opens");
 
     insert::<User>()
-        .value(&dan())
+        .values(&dan())
         .affected()
         .execute(&tx)
         .expect("dan");
@@ -72,7 +72,7 @@ fn an_async_repository_counts_a_page_past_the_end_inside_its_transaction() {
         let tx = db.begin().await.expect("transaction opens");
 
         insert::<User>()
-            .value(&dan())
+            .values(&dan())
             .affected()
             .execute(&tx)
             .await

@@ -121,14 +121,20 @@ fn a_listed_row_adds_one_joined_row_whether_it_is_stored_or_not() {
         steps: vec![step("pack", "Grace")],
     };
 
-    update::<Order>().one(&planned).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&planned)
+        .execute(&db)
+        .expect("saves");
 
     assert_eq!(names(&db), ["Ada", "Grace"]);
     assert_eq!(owners(&db), [("pack".into(), 2)]);
 
     planned.steps = vec![step("pack", "Edsger"), step("ship", "Barbara")];
 
-    update::<Order>().one(&planned).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&planned)
+        .execute(&db)
+        .expect("saves");
 
     assert_eq!(names(&db), ["Ada", "Grace", "Edsger", "Barbara"]);
     assert_eq!(owners(&db), [("pack".into(), 3), ("ship".into(), 4)]);
@@ -155,7 +161,7 @@ fn a_new_row_of_a_join_that_only_updates_undoes_the_save() {
     };
 
     update::<Order>()
-        .one(&delegated)
+        .values(&delegated)
         .execute(&db)
         .expect("saves");
 
@@ -191,21 +197,21 @@ fn delete_keeps_the_new_joined_row_and_not_the_one_it_replaces() {
     };
 
     update::<Order>()
-        .one(&headed(Some(line(None, "bolt")), Vec::new()))
+        .values(&headed(Some(line(None, "bolt")), Vec::new()))
         .execute(&db)
         .expect("saves");
 
     assert_eq!(lines(&db), [(1, "bolt".into())]);
 
     update::<Order>()
-        .one(&headed(Some(line(None, "nut")), vec![listed(1)]))
+        .values(&headed(Some(line(None, "nut")), vec![listed(1)]))
         .execute(&db)
         .expect("saves");
 
     assert_eq!(lines(&db), [(1, "listed".into()), (2, "nut".into())]);
 
     update::<Order>()
-        .one(&headed(Some(line(None, "screw")), vec![listed(1)]))
+        .values(&headed(Some(line(None, "screw")), vec![listed(1)]))
         .execute(&db)
         .expect("saves");
 

@@ -7,7 +7,9 @@ use std::marker::PhantomData;
 
 use super::run::Run;
 use super::written::{InsertsAs, InsertsOnce, UpdatesAs};
-use crate::builder::{InsertBuilder, InsertValue, UpdateBuilder, UpdateValue, insert};
+use crate::builder::{
+    Fresh, InsertBuilder, InsertValue, IntoInsertable, IntoUpdatable, UpdateBuilder, insert,
+};
 use crate::capability::CanInsert;
 use crate::entity::Relation;
 use crate::prepared::{StaticQuery, StaticStatement};
@@ -106,89 +108,60 @@ where
     }
 }
 
-/// Inserts a value into `E`. Not public API.
+/// Inserts the value or values `I` into `E`. Not public API.
 #[doc(hidden)]
 #[derive(Debug)]
 #[must_use]
-pub struct InsertOne<'v, E, V, K>(InsertBuilder<E>, &'v V, PhantomData<fn() -> K>);
+pub struct InsertValues<E, I, N, K>(InsertBuilder<E>, I, PhantomData<fn() -> (N, K)>);
 
-/// The [`InsertOne`] of `value`. Not public API.
+/// The [`InsertValues`] of `values`. Not public API.
 #[doc(hidden)]
-pub fn insert_one<E, V, K>(insert: InsertBuilder<E>, value: &V) -> InsertOne<'_, E, V, K>
+pub fn insert_values<E, I, N, K>(insert: InsertBuilder<E>, values: I) -> InsertValues<E, I, N, K>
 where
     E: Relation,
-    V: InsertValue<E>,
+    I: IntoInsertable<E, N>,
 {
-    InsertOne(insert, value, PhantomData)
+    InsertValues(insert, values, PhantomData)
 }
 
-impl<E, V, K, R> Method<R> for InsertOne<'_, E, V, K>
+impl<E, I, N, K, R> Method<R> for InsertValues<E, I, N, K>
 where
     E: Relation,
-    V: InsertValue<E, Insert: InsertsAs<V, K, R>>,
+    I: IntoInsertable<E, N, Insert: InsertsAs<I::Value, K, R>>,
 {
-    type Run = <V::Insert as InsertsAs<V, K, R>>::Run;
-
-    fn begin(self) -> Self::Run {
-        self.0.value(self.1).finish()
-    }
-}
-
-/// Inserts every one of the values `I` into `E`. Not public API.
-#[doc(hidden)]
-#[derive(Debug)]
-#[must_use]
-pub struct InsertEvery<E, I, K>(InsertBuilder<E>, I, PhantomData<fn() -> K>);
-
-/// The [`InsertEvery`] of `values`. Not public API.
-#[doc(hidden)]
-pub fn insert_every<'v, E, V, I, K>(insert: InsertBuilder<E>, values: I) -> InsertEvery<E, I, K>
-where
-    E: Relation,
-    V: InsertValue<E> + 'v,
-    I: IntoIterator<Item = &'v V>,
-{
-    InsertEvery(insert, values, PhantomData)
-}
-
-impl<'v, E, I, V, K, R> Method<R> for InsertEvery<E, I, K>
-where
-    E: Relation,
-    I: IntoIterator<Item = &'v V>,
-    V: InsertValue<E, InsertAll: InsertsAs<V, K, R>> + 'v,
-{
-    type Run = <V::InsertAll as InsertsAs<V, K, R>>::Run;
+    type Run = <I::Insert as InsertsAs<I::Value, K, R>>::Run;
 
     fn begin(self) -> Self::Run {
         self.0.values(self.1).finish()
     }
 }
 
-/// Updates the row of a model with nested rows. Not public API.
+/// Updates the row or rows of the value or values `I`, unless that is one
+/// shape. Not public API.
 #[doc(hidden)]
 #[derive(Debug)]
 #[must_use]
-pub struct UpdateOne<'v, E, V>(UpdateBuilder<E>, &'v V);
+pub struct UpdateValues<E, I, N>(UpdateBuilder<E, Fresh>, I, PhantomData<fn() -> N>);
 
-/// The [`UpdateOne`] of `value`. Not public API.
+/// The [`UpdateValues`] of `values`. Not public API.
 #[doc(hidden)]
-pub fn update_one<E, V>(update: UpdateBuilder<E>, value: &V) -> UpdateOne<'_, E, V>
+pub fn update_values<E, I, N>(update: UpdateBuilder<E, Fresh>, values: I) -> UpdateValues<E, I, N>
 where
     E: Relation,
-    V: UpdateValue<E>,
+    I: IntoUpdatable<E, N>,
 {
-    UpdateOne(update, value)
+    UpdateValues(update, values, PhantomData)
 }
 
-impl<E, V, R> Method<R> for UpdateOne<'_, E, V>
+impl<E, I, N, R> Method<R> for UpdateValues<E, I, N>
 where
     E: Relation,
-    V: UpdateValue<E, Update: UpdatesAs<V, R>>,
+    I: IntoUpdatable<E, N, Update: UpdatesAs<I::Value, R>>,
 {
-    type Run = <V::Update as UpdatesAs<V, R>>::Run;
+    type Run = <I::Update as UpdatesAs<I::Value, R>>::Run;
 
     fn begin(self) -> Self::Run {
-        UpdatesAs::finish(self.0.one(self.1))
+        self.0.values(self.1).finish()
     }
 }
 

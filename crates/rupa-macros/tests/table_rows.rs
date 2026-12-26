@@ -71,9 +71,9 @@ fn rows_select_get_update_and_delete() {
     let select = select::<Accounts>().filter(Accounts::NICK.is_null()).all();
     let get = get::<Accounts>(&7);
     let delete_by_id = delete::<Accounts>().by_id(&7).affected();
-    let update = update::<Accounts>().one(&row()).affected();
+    let update = update::<Accounts>().values(&row()).affected();
     let delete = delete::<Accounts>().one(&row()).affected();
-    let insert = insert::<Accounts>().value(&row()).affected();
+    let insert = insert::<Accounts>().values(&row()).affected();
 
     assert!(sql(&select).contains(r#"FROM "main"."accounts""#));
     assert!(sql(&get).contains(r#"WHERE "id" = $1"#));
@@ -163,7 +163,7 @@ fn the_row_form_takes_a_composite_key() {
     };
 
     let lookup = sql(&get::<Memberships>(&(1, 2)));
-    let update = sql(&update::<Memberships>().one(&row).affected());
+    let update = sql(&update::<Memberships>().values(&row).affected());
 
     assert_eq!(
         Table::of::<Memberships>().primary_key,
@@ -212,7 +212,7 @@ fn a_row_needs_no_std_derives_its_fields_lack() {
         id: 1,
         body: Opaque { raw: vec![0.5] },
     };
-    let query = update::<Payloads>().one(&row).affected();
+    let query = update::<Payloads>().values(&row).affected();
 
     assert!(sql(&query).starts_with(r#"UPDATE "payloads" SET"#));
 }

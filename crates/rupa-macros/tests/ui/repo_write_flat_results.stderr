@@ -4,46 +4,44 @@ error[E0277]: a method that inserts `NewNote` can't return `Note`
 20 |     fn row(&self, note: &NewNote) -> Result<Note, DatabaseError>;
    |                                             ^^^^ not what this insert gives back
    |
-   = note: `#[query(insert)]` returns `u64`, `bool` or the id of the row; only models with nested rows give back the ids of several
+   = note: `#[query(insert)]` returns `u64`, `bool`, the id of the row, or a `Vec` of the ids of several
    = note: `#[query(insert, returning)]` returns rows of the entity, except for a model with nested rows: that is read back, as `NewNote` or `Vec<NewNote>`
-help: the trait `Method<Note>` is not implemented for `InsertOne<'_, Note, NewNote, OneId<_>>`
-      but trait `Method<i64>` is implemented for `InsertOne<'_, Note, NewNote, OneId<repo::write::written::Known>>`
+help: the trait `Method<Note>` is not implemented for `InsertValues<Note, &NewNote, One, Ids<_>>`
+      but trait `Method<i64>` is implemented for `InsertValues<Note, &NewNote, One, Ids<repo::write::written::Known>>`
   --> $WORKSPACE/crates/rupa-core/src/repo/write/method.rs
    |
-   | / impl<E, V, K, R> Method<R> for InsertOne<'_, E, V, K>
+   | / impl<E, I, N, K, R> Method<R> for InsertValues<E, I, N, K>
    | | where
    | |     E: Relation,
-   | |     V: InsertValue<E, Insert: InsertsAs<V, K, R>>,
-   | |__________________________________________________^
+   | |     I: IntoInsertable<E, N, Insert: InsertsAs<I::Value, K, R>>,
+   | |_______________________________________________________________^
    = help: for that trait implementation, expected `i64`, found `Note`
-   = note: required for `repo::write::method::InsertOne<'_, Note, NewNote, rupa::__macro_support::OneId<_>>` to implement `repo::write::method::Method<Note>`
+   = note: required for `repo::write::method::InsertValues<Note, &NewNote, rupa::One, rupa::__macro_support::Ids<_>>` to implement `repo::write::method::Method<Note>`
 note: required by a bound in `rupa::__macro_support::begin`
   --> $WORKSPACE/crates/rupa-core/src/repo/write/method.rs
    |
    | pub fn begin<R, M: Method<R>>(method: M) -> M::Run {
    |                    ^^^^^^^^^ required by this bound in `begin`
 
-error[E0277]: a method that inserts `NewNote` can't return `Vec<i64>`
+error[E0277]: a method that inserts `NewNote` can't return `Vec<String>`
   --> tests/ui/repo_write_flat_results.rs:23:48
    |
-23 |     fn ids(&self, notes: &[NewNote]) -> Result<Vec<i64>, DatabaseError>;
+23 |     fn ids(&self, notes: &[NewNote]) -> Result<Vec<String>, DatabaseError>;
    |                                                ^^^ not what this insert gives back
    |
-   = help: the trait `repo::write::written::InsertsAs<NewNote, rupa::__macro_support::ManyIds<repo::write::written::Unknown>, Vec<i64>>` is not implemented for `InsertRows<Note, NewNote>`
-   = note: `#[query(insert)]` returns `u64`, `bool` or the id of the row; only models with nested rows give back the ids of several
+   = note: `#[query(insert)]` returns `u64`, `bool`, the id of the row, or a `Vec` of the ids of several
    = note: `#[query(insert, returning)]` returns rows of the entity, except for a model with nested rows: that is read back, as `NewNote` or `Vec<NewNote>`
-help: the trait `repo::write::method::Method<R>` is conditionally implemented for `repo::write::method::InsertEvery<E, I, K>`
+help: the trait `Method<Vec<String>>` is not implemented for `InsertValues<Note, &[NewNote], Many, Ids<_>>`
+      but trait `Method<Vec<i64>>` is implemented for `InsertValues<Note, &[NewNote], Many, Ids<repo::write::written::Known>>`
   --> $WORKSPACE/crates/rupa-core/src/repo/write/method.rs
    |
-   | / impl<'v, E, I, V, K, R> Method<R> for InsertEvery<E, I, K>
+   | / impl<E, I, N, K, R> Method<R> for InsertValues<E, I, N, K>
    | | where
    | |     E: Relation,
-   | |     I: IntoIterator<Item = &'v V>,
-   | |     V: InsertValue<E, InsertAll: InsertsAs<V, K, R>> + 'v,
-   | |__________________________________------------------______^
-   |                                    |
-   |                                    unsatisfied requirement introduced here: `<NewNote as InsertValue<Note>>::InsertAll: repo::write::written::InsertsAs<NewNote, rupa::__macro_support::ManyIds<repo::write::written::Unknown>, Vec<i64>>`
-   = note: required for `repo::write::method::InsertEvery<Note, &[NewNote], rupa::__macro_support::ManyIds<repo::write::written::Unknown>>` to implement `repo::write::method::Method<Vec<i64>>`
+   | |     I: IntoInsertable<E, N, Insert: InsertsAs<I::Value, K, R>>,
+   | |_______________________________________________________________^
+   = help: for that trait implementation, expected `i64`, found `String`
+   = note: required for `repo::write::method::InsertValues<Note, &[NewNote], rupa::Many, rupa::__macro_support::Ids<_>>` to implement `repo::write::method::Method<Vec<String>>`
 note: required by a bound in `rupa::__macro_support::begin`
   --> $WORKSPACE/crates/rupa-core/src/repo/write/method.rs
    |
@@ -57,19 +55,19 @@ error[E0277]: a method that updates the row of `Note` can't return `()`
    |                                           ^^ not what this update gives back
    |
    = help: the trait `repo::write::written::UpdatesAs<Note, ()>` is not implemented for `UpdateBuilder<Note>`
-   = note: for a model with nested rows, `#[query(update)]` returns `()` and `#[query(update, returning)]` that model, read back
+   = note: for models with nested rows, `#[query(update)]` returns `()` and `#[query(update, returning)]` the model, or a `Vec` of several, read back
    = note: for any other shape, `#[query(update)]` returns `u64` (rows updated) or `bool` (any updated)
-help: the trait `repo::write::method::Method<R>` is conditionally implemented for `repo::write::method::UpdateOne<'_, E, V>`
+help: the trait `repo::write::method::Method<R>` is conditionally implemented for `repo::write::method::UpdateValues<E, I, N>`
   --> $WORKSPACE/crates/rupa-core/src/repo/write/method.rs
    |
-   | / impl<E, V, R> Method<R> for UpdateOne<'_, E, V>
+   | / impl<E, I, N, R> Method<R> for UpdateValues<E, I, N>
    | | where
    | |     E: Relation,
-   | |     V: UpdateValue<E, Update: UpdatesAs<V, R>>,
-   | |_______________________________---------------_^
-   |                                 |
-   |                                 unsatisfied requirement introduced here: `<Note as UpdateValue<Note>>::Update: repo::write::written::UpdatesAs<Note, ()>`
-   = note: required for `repo::write::method::UpdateOne<'_, Note, Note>` to implement `repo::write::method::Method<()>`
+   | |     I: IntoUpdatable<E, N, Update: UpdatesAs<I::Value, R>>,
+   | |____________________________________----------------------_^
+   |                                      |
+   |                                      unsatisfied requirement introduced here: `<&Note as IntoUpdatable<Note, rupa::One>>::Update: repo::write::written::UpdatesAs<<&Note as IntoUpdatable<Note, rupa::One>>::Value, ()>`
+   = note: required for `repo::write::method::UpdateValues<Note, &Note, rupa::One>` to implement `repo::write::method::Method<()>`
 note: required by a bound in `rupa::__macro_support::begin`
   --> $WORKSPACE/crates/rupa-core/src/repo/write/method.rs
    |
@@ -83,19 +81,19 @@ error[E0277]: a method that updates the row of `Note` can't return `Note`
    |                                           ^^^^ not what this update gives back
    |
    = help: the trait `repo::write::written::UpdatesAs<Note, Note>` is not implemented for `UpdateBuilder<Note>`
-   = note: for a model with nested rows, `#[query(update)]` returns `()` and `#[query(update, returning)]` that model, read back
+   = note: for models with nested rows, `#[query(update)]` returns `()` and `#[query(update, returning)]` the model, or a `Vec` of several, read back
    = note: for any other shape, `#[query(update)]` returns `u64` (rows updated) or `bool` (any updated)
-help: the trait `repo::write::method::Method<R>` is conditionally implemented for `repo::write::method::UpdateOne<'_, E, V>`
+help: the trait `repo::write::method::Method<R>` is conditionally implemented for `repo::write::method::UpdateValues<E, I, N>`
   --> $WORKSPACE/crates/rupa-core/src/repo/write/method.rs
    |
-   | / impl<E, V, R> Method<R> for UpdateOne<'_, E, V>
+   | / impl<E, I, N, R> Method<R> for UpdateValues<E, I, N>
    | | where
    | |     E: Relation,
-   | |     V: UpdateValue<E, Update: UpdatesAs<V, R>>,
-   | |_______________________________---------------_^
-   |                                 |
-   |                                 unsatisfied requirement introduced here: `<Note as UpdateValue<Note>>::Update: repo::write::written::UpdatesAs<Note, Note>`
-   = note: required for `repo::write::method::UpdateOne<'_, Note, Note>` to implement `repo::write::method::Method<Note>`
+   | |     I: IntoUpdatable<E, N, Update: UpdatesAs<I::Value, R>>,
+   | |____________________________________----------------------_^
+   |                                      |
+   |                                      unsatisfied requirement introduced here: `<&Note as IntoUpdatable<Note, rupa::One>>::Update: repo::write::written::UpdatesAs<<&Note as IntoUpdatable<Note, rupa::One>>::Value, Note>`
+   = note: required for `repo::write::method::UpdateValues<Note, &Note, rupa::One>` to implement `repo::write::method::Method<Note>`
 note: required by a bound in `rupa::__macro_support::begin`
   --> $WORKSPACE/crates/rupa-core/src/repo/write/method.rs
    |

@@ -1,0 +1,5 @@
+error: an `update` of several values runs a statement for each, which takes a `#[repository]` method; a `#[query]` function builds one
+  --> tests/ui/query_update_several.rs:10:24
+   |
+10 | pub fn save_all(notes: &[Note]) -> u64;
+   |                        ^^^^^^^

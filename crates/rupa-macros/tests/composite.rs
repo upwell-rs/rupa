@@ -145,8 +145,8 @@ fn update_and_delete_by_a_composite_id() {
         value: Some("dos".into()),
     };
 
-    let updated = update::<Entry>().one(&changed).affected().execute(&db);
-    let patched = update::<Entry>().one(&patch).affected().execute(&db);
+    let updated = update::<Entry>().values(&changed).affected().execute(&db);
+    let patched = update::<Entry>().values(&patch).affected().execute(&db);
     let by_id = delete::<Entry>()
         .by_id(&("dev", "a.b"))
         .affected()
@@ -173,11 +173,11 @@ fn the_composite_key_is_unique_and_its_parts_are_not() {
     let db = db();
 
     let duplicate = insert::<Entry>()
-        .value(&entry("main", "a.b", "again"))
+        .values(&entry("main", "a.b", "again"))
         .affected()
         .execute(&db);
     let same_key_other_stack = insert::<Entry>()
-        .value(&entry("ops", "a.b", "four"))
+        .values(&entry("ops", "a.b", "four"))
         .affected()
         .execute(&db);
 
@@ -190,7 +190,7 @@ fn an_upsert_targets_the_composite_key() {
     let db = db();
     let put = |value: &str| {
         insert::<Entry>()
-            .value(&entry("main", "a.b", value))
+            .values(&entry("main", "a.b", value))
             .on_conflict((Entry::STACK, Entry::KEY))
             .do_update(Entry::VALUE)
             .affected()
@@ -218,7 +218,7 @@ fn core_lookups_take_composite_keys_without_the_facade() {
     };
 
     rupa::core::insert::<Cell>()
-        .value(&cell)
+        .values(&cell)
         .affected()
         .execute(&db)
         .expect("cell inserted");

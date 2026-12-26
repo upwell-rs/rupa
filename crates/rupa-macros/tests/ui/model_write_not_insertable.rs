@@ -1,4 +1,4 @@
-//! `insert().value(..)` and `update().one(..)` of a model that isn't written
+//! `insert().values(..)` and `update().values(..)` of a model that isn't written
 //! on its own.
 use rupa::prelude::*;
 
@@ -18,7 +18,7 @@ pub struct LineView { sku: String }
 pub struct NewLine { sku: String }
 
 fn main() {
-    let _ = insert::<Line>().value(&LineView { sku: String::new() });
-    let _ = insert::<Line>().value(&NewLine { sku: String::new() });
-    let _ = update::<Line>().one(&LineView { sku: String::new() });
+    let _ = insert::<Line>().values(&LineView { sku: String::new() });
+    let _ = insert::<Line>().values(&NewLine { sku: String::new() });
+    let _ = update::<Line>().values(&LineView { sku: String::new() });
 }

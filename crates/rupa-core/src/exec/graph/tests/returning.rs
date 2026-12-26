@@ -4,6 +4,7 @@
 use super::runs::{On, execute, is_not_found, sqlite};
 use super::writes::{insert_order, update_order};
 use super::*;
+use crate::arity::{Many, One};
 use crate::entity::FromRow;
 use crate::exec::graph::returning::ReadModels;
 use crate::exec::graph::script::{ReadBack, Script};
@@ -56,12 +57,12 @@ impl Part for Order {
 
 /// Inserts an order with `count` lines, and gives it back.
 fn inserted(count: i32) -> Write<Order> {
-    insert_order(count).reading_back()
+    insert_order(count).reading_back::<_, One>()
 }
 
 /// Updates the order 7, and gives it back.
 fn updated() -> Write<Order> {
-    update_order(Some(7)).reading_back()
+    update_order(Some(7)).reading_back::<_, One>()
 }
 
 #[test]
@@ -167,7 +168,8 @@ fn a_model_is_read_back_by_the_key_the_database_stored() {
     let supplied = || {
         let values = [("id", Value::I64(5)), ("note", Value::Text("gift".into()))];
 
-        Write::<_>::new(Graph::inserting_row::<Orders>(values), i64::from_key).reading_back()
+        Write::<_>::new(Graph::inserting_rows::<Orders, _>([values]), i64::from_key)
+            .reading_back::<_, One>()
     };
     let (insert, keys) = read_by(supplied(), DialectId::Postgres, row(vec![Value::I64(7)]));
 
@@ -205,7 +207,7 @@ fn more_keys_than_one_statement_binds_are_read_in_parts_and_in_order() {
     let count = i64::try_from(DialectId::Sqlite.max_params()).expect("fits") + 1;
     let keys = (0..count).map(Value::I64).collect();
     let mut reading: Box<dyn ReadBack<Vec<Order>>> =
-        Box::new(ReadModels::<Order>::new(keys, DialectId::Sqlite));
+        Box::new(ReadModels::<Order, Many>::new(keys, DialectId::Sqlite));
     let mut parts = Vec::new();
 
     while let Some((statement, _)) = reading.next() {

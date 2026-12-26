@@ -11,7 +11,7 @@
 //! |---|---|---|
 //! | `get` | [`CanGet`] | `get::<E>(&id)`, `#[query(get)]` |
 //! | `insert` | [`CanInsert`] | `insert::<E>()` with any `Insertable<E>` shape, upserts, `#[query(insert)]`, `#[query(upsert)]`; and `E` is an [`Insertable<E>`] shape for itself: whole rows |
-//! | `update` | [`Updatable<E>`] for `E` | writing whole rows of `E` back by id: `update::<E>().one(&row)`, `#[query(update)]` |
+//! | `update` | [`Updatable<E>`] for `E` | writing whole rows of `E` back by id: `update::<E>().values(&row)`, `#[query(update)]` |
 //! | `update_columns` | [`CanUpdateColumns`] | `update::<E>().set(..)` / `.set_expr(..)`, an upsert's `do_update` / `do_update_set`, `#[query(upsert, update = ..)]` |
 //! | `delete` | [`CanDelete`] | `delete::<E>()`: by id, by entity value or filtered; `#[query(delete)]` |
 //!
@@ -23,7 +23,7 @@
 //! | derive | trait | allows |
 //! |---|---|---|
 //! | `Insertable` + `#[insertable(entity = E)]` | [`Insertable<E>`] | inserting the struct's columns, with `CanInsert` on `E` |
-//! | `Updatable` + `#[updatable(entity = E)]` | [`Updatable<E>`] | `update::<E>().one(&patch)` (keyed by its `#[id]` fields) or `.apply(&patch)`, `#[query(update)]` |
+//! | `Updatable` + `#[updatable(entity = E)]` | [`Updatable<E>`] | `update::<E>().values(&patch)` (keyed by its `#[id]` fields) or `.apply(&patch)`, `#[query(update)]` |
 //!
 //! The entity's own shapes come from its flags, not from these derives,
 //! which refuse an entity: `insert` makes it an insert shape for itself
@@ -39,7 +39,8 @@
 //!
 //! A shape is one row. A model that writes nested rows as well is none, since
 //! one statement would leave them out; the builder methods take both, as
-//! [`InsertValue`](crate::InsertValue) and [`UpdateValue`](crate::UpdateValue).
+//! [`IntoInsertable`](crate::IntoInsertable) and
+//! [`IntoUpdatable`](crate::IntoUpdatable).
 //!
 //! A shape names its columns once, as a constant, and lends its values as
 //! [`ValueRef`]s borrowed from it, and a keyed update shape writes its key
@@ -98,7 +99,7 @@ pub trait CanInsert: Relation {}
     message = "columns of `{Self}` cannot be set directly",
     label = "`{Self}` has no `update_columns` capability",
     note = "add `update_columns` to the entity's options: `#[entity(table = \"..\", update_columns)]`",
-    note = "an update through an `Updatable` shape (`.one(..)`, `.apply(..)`) needs no capability"
+    note = "an update through an `Updatable` shape (`.values(..)`, `.apply(..)`) needs no capability"
 )]
 pub trait CanUpdateColumns: Relation {}
 
@@ -148,7 +149,7 @@ pub trait CanDelete: Relation {}
     message = "`{Self}` is not an insert shape for `{E}`",
     note = "derive `Insertable` on an input struct with `#[insertable(entity = {E})]`, or add `insert` to `{E}`'s `#[entity(..)]` to insert whole rows",
     note = "for a `Model`, add `insert` to its options: `#[model(entity = {E}, insert)]`; one with `insert(parent = ..)` is inserted only as a `#[loaded(insert)]` field of its parent's model",
-    note = "a `Model` that writes the rows of its `#[loaded]` fields is no insert shape: only `insert::<{E}>().value(..)`, `.values(..)` and repository methods take one"
+    note = "a `Model` that writes the rows of its `#[loaded]` fields is no insert shape: only `insert::<{E}>().values(..)` and repository methods take one"
 )]
 pub trait Insertable<E: Relation> {
     /// The columns the shape writes, in the order of
@@ -233,7 +234,7 @@ impl<I: IdValues> RowKey for Keyed<I> {}
     message = "`{Self}` is not an update shape for `{E}`",
     note = "derive `Updatable` on a patch struct with `#[updatable(entity = {E})]`, or add `update` to `{E}`'s `#[entity(..)]` to write whole rows back by id",
     note = "for a `Model`, add `update` to its options and mark its key: `#[model(entity = {E}, update)]` and `#[id]`",
-    note = "a `Model` that writes the rows of its `#[loaded]` fields is no update shape: only `update::<{E}>().one(..)` and repository methods that return `()` or, with `returning`, the model take one"
+    note = "a `Model` that writes the rows of its `#[loaded]` fields is no update shape: only `update::<{E}>().values(..)` and repository methods that return `()` or, with `returning`, the model take one"
 )]
 pub trait Updatable<E: Relation> {
     /// Every column the shape can set, in the order of
@@ -290,7 +291,7 @@ pub fn insert_row<E: Relation, V: Insertable<E> + ?Sized>(
 }
 
 /// The values a call binds to an update of the row `value` identifies,
-/// built once ([`UpdateBuilder::one_slots`](crate::builder::UpdateBuilder::one_slots)):
+/// built once ([`UpdateBuilder::value_slots`](crate::builder::UpdateBuilder::value_slots)):
 /// its assignments, then its key. `None` when it leaves a column
 /// unchanged, which that statement can't express, so the call builds its
 /// own. Not public API.

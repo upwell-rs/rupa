@@ -14,10 +14,10 @@ help: the trait `ColumnSet<User>` is not implemented for `rupa_core::Column<Othe
    | impl<E, T, K> ColumnSet<E> for Column<E, T, K> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = help: for that trait implementation, expected `Other`, found `User`
-note: required by a bound in `builder::upsert::<impl InsertRows<E, V>>::on_conflict`
+note: required by a bound in `builder::upsert::<impl InsertRows<E, V, N>>::on_conflict`
   --> src/builder/upsert.rs
    |
-   | impl<E: Relation, V: Insertable<E>> InsertRows<E, V> {
+   | impl<E: Relation, V: Insertable<E>, N> InsertRows<E, V, N> {
 ...
-   |     pub fn on_conflict(self, target: impl ColumnSet<E>) -> OnConflictBuilder<E, V> {
-   |                                           ^^^^^^^^^^^^ required by this bound in `builder::upsert::<impl InsertRows<E, V>>::on_conflict`
+   |     pub fn on_conflict(self, target: impl ColumnSet<E>) -> OnConflictBuilder<E, V, N> {
+   |                                           ^^^^^^^^^^^^ required by this bound in `builder::upsert::<impl InsertRows<E, V, N>>::on_conflict`

@@ -6,7 +6,7 @@ use rupa_core::prelude::*;
 
 fn main() {
     let _ = insert::<User>()
-        .value(&User::sample())
+        .values(&User::sample())
         .on_conflict(User::ID)
         .do_update_set(User::ACTIVE.to(excluded(User::EMAIL)));
 }

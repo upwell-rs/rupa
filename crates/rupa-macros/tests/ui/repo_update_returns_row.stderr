@@ -1,4 +1,4 @@
-error: an `update` returns `u64` (rows updated) or `bool` (any updated), or `()` for a model with nested rows; add `returning` to get that model back
+error: an `update` returns `u64` (rows updated) or `bool` (any updated), or `()` for models with nested rows; add `returning` to get those back
   --> tests/ui/repo_update_returns_row.rs:13:44
    |
 13 |     fn write(&self, note: &Note) -> Result<Note, DatabaseError>;

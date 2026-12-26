@@ -6,23 +6,26 @@ use std::marker::PhantomData;
 use super::Graph;
 #[cfg(any(feature = "sync", feature = "async"))]
 use super::script::{Program, ReadBack};
+use crate::arity::{Marker, One};
 use crate::dialect::DialectId;
 use crate::error::ResultError;
 use crate::value::Value;
 
-/// A write of one or more models with their nested rows, all or nothing, or
-/// of one row whose id is asked for. Executing it gives an `R`.
+/// A write of one or more models with their nested rows, of several updates,
+/// or of rows whose ids are asked for, all or nothing. Executing it gives an
+/// `R`.
 ///
 /// `W` says what it writes. For an insert of models `M` into `E`
-/// ([`InsertOf<E, M>`](InsertOf)), `R` is the id of the one model's own row,
-/// or a `Vec` of the ids of several, unless a finisher asks for something
+/// ([`InsertOf<E, M, N>`](InsertOf)), `R` is the id of the one model's own
+/// row, or a `Vec` of the ids of several, unless a finisher asks for something
 /// else: [`returning_id`](Self::returning_id),
 /// [`returning_one`](Self::returning_one),
 /// [`returning_all`](Self::returning_all), [`returning`](Self::returning),
 /// [`affected`](Self::affected) or `returning_model`, which gives the whole
-/// model or models with their nested rows. An update
-/// ([`UpdateOf<E, M>`](UpdateOf)) gives nothing back, unless its
-/// `returning_model` asks for the model. A finished write has the default `W`.
+/// model or models with their nested rows. An update of models
+/// ([`UpdateOf<E, M, N>`](UpdateOf)) gives nothing back, unless its
+/// `returning_model` asks for the model or models, and one of several shapes
+/// gives how many rows it matched. A finished write has the default `W`.
 ///
 /// It runs with [`execute`](crate::exec::Execute::execute), as a query does,
 /// on anything that opens transactions (its mode's `Transactional`): a
@@ -72,20 +75,29 @@ pub(super) enum Read<R> {
         )]
         fn(Vec<Value>) -> Result<R, ResultError>,
     ),
+    /// It is made of how many of the rows were written.
+    Written(
+        #[cfg_attr(
+            not(any(feature = "sync", feature = "async")),
+            expect(dead_code, reason = "only an execution mode reads the result")
+        )]
+        fn(usize) -> Result<R, ResultError>,
+    ),
     /// It is read with more statements, by the keys that the values are.
     #[cfg(any(feature = "sync", feature = "async"))]
     Keys(fn(Vec<Value>, DialectId) -> Box<dyn ReadBack<R>>),
 }
 
 /// What a [`Write`] writes that inserts models `M` into `E`, each with its
-/// nested rows.
+/// nested rows: [`One`] or [`Many`](crate::Many), as `N` says.
 #[derive(Debug, Clone, Copy)]
-pub struct InsertOf<E, M>(PhantomData<fn() -> (E, M)>);
+pub struct InsertOf<E, M, N = One>(Marker<E, M, N>);
 
-/// What a [`Write`] writes that updates the row of `E` a model `M`
-/// identifies, with its nested rows.
+/// What a [`Write`] writes that updates the rows of `E` that values `M`
+/// identify, with the rows nested in them: [`One`] or [`Many`](crate::Many),
+/// as `N` says.
 #[derive(Debug, Clone, Copy)]
-pub struct UpdateOf<E, M>(PhantomData<fn() -> (E, M)>);
+pub struct UpdateOf<E, M, N = One>(Marker<E, M, N>);
 
 impl<R, W> Write<R, W> {
     /// A write that runs `graph` and makes its result of what the graph
@@ -104,6 +116,12 @@ impl<R, W> Write<R, W> {
         read: fn(Vec<Value>) -> Result<R, ResultError>,
     ) -> Self {
         Self::with(graph, yields, Read::Values(read))
+    }
+
+    /// A write that runs `graph` and makes its result, with `read`, of how
+    /// many of its roots were written.
+    pub(super) fn counting(graph: Graph, read: fn(usize) -> Result<R, ResultError>) -> Self {
+        Self::with(graph, |_, _| (), Read::Written(read))
     }
 
     /// A write that runs `graph`, and then what `read` makes of the keys that

@@ -10,8 +10,9 @@
 use std::marker::PhantomData;
 
 use super::run::{Call, Run};
+use crate::arity::{Arity, Many, One};
 use crate::builder::{InsertBuilder, InsertRows};
-use crate::capability::{Insertable, insert_row};
+use crate::capability::{Insertable, Updatable, insert_row};
 use crate::entity::{Entity, Relation};
 use crate::exec::{InsertOf, UpdateOf, Write};
 use crate::model::{NestedInsert, Part};
@@ -31,17 +32,12 @@ pub enum Affected {}
 #[non_exhaustive]
 pub enum Returned {}
 
-/// A method that returns the id of the row it inserts. `M` is inferred:
-/// [`Known`], unless what the method returns is no id. Not public API.
+/// A method that returns the id of the row it inserts, or the ids of several.
+/// `M` is inferred: [`Known`], unless what the method returns is no id. Not
+/// public API.
 #[doc(hidden)]
 #[derive(Debug)]
-pub struct OneId<M>(PhantomData<M>);
-
-/// A method that returns the ids of the rows it inserts, `M` as for
-/// [`OneId`]. Not public API.
-#[doc(hidden)]
-#[derive(Debug)]
-pub struct ManyIds<M>(PhantomData<M>);
+pub struct Ids<M>(PhantomData<M>);
 
 /// The `M` of a method that returns ids. Not public API.
 #[doc(hidden)]
@@ -62,7 +58,7 @@ pub enum Unknown {}
 #[doc(hidden)]
 pub trait Never {}
 
-impl<E: Never, V> Never for InsertRows<E, V> {}
+impl<E: Never, V, N> Never for InsertRows<E, V, N> {}
 
 /// What inserting values `V` gives (`Self`), as what a method of kind `K`
 /// returns as an `R`. Generated code's; not public API.
@@ -70,7 +66,7 @@ impl<E: Never, V> Never for InsertRows<E, V> {}
 #[diagnostic::on_unimplemented(
     message = "a method that inserts `{V}` can't return `{R}`",
     label = "not what this insert gives back",
-    note = "`#[query(insert)]` returns `u64`, `bool` or the id of the row; only models with nested rows give back the ids of several",
+    note = "`#[query(insert)]` returns `u64`, `bool`, the id of the row, or a `Vec` of the ids of several",
     note = "`#[query(insert, returning)]` returns rows of the entity, except for a model with nested rows: that is read back, as `{V}` or `Vec<{V}>`"
 )]
 pub trait InsertsAs<V, K, R> {
@@ -82,8 +78,8 @@ pub trait InsertsAs<V, K, R> {
 }
 
 #[diagnostic::do_not_recommend]
-impl<E: Relation, V: Insertable<E>, R: AffectedResult> InsertsAs<V, Affected, R>
-    for InsertRows<E, V>
+impl<E: Relation, V: Insertable<E>, N, R: AffectedResult> InsertsAs<V, Affected, R>
+    for InsertRows<E, V, N>
 {
     type Run = Query<R>;
 
@@ -93,8 +89,8 @@ impl<E: Relation, V: Insertable<E>, R: AffectedResult> InsertsAs<V, Affected, R>
 }
 
 #[diagnostic::do_not_recommend]
-impl<E: Relation, V: Insertable<E>, R: RowsResult<Item = E>> InsertsAs<V, Returned, R>
-    for InsertRows<E, V>
+impl<E: Relation, V: Insertable<E>, N, R: RowsResult<Item = E>> InsertsAs<V, Returned, R>
+    for InsertRows<E, V, N>
 {
     type Run = Query<R>;
 
@@ -104,17 +100,22 @@ impl<E: Relation, V: Insertable<E>, R: RowsResult<Item = E>> InsertsAs<V, Return
 }
 
 #[diagnostic::do_not_recommend]
-impl<E: Entity<Id: Send>, V: Insertable<E>> InsertsAs<V, OneId<Known>, E::Id> for InsertRows<E, V> {
-    type Run = Write<E::Id>;
+impl<E, V, N> InsertsAs<V, Ids<Known>, N::Of<E::Id>> for InsertRows<E, V, N>
+where
+    E: Entity,
+    V: Insertable<E>,
+    N: Arity<Of<E::Id>: Send>,
+{
+    type Run = Write<N::Of<E::Id>>;
 
-    fn finish(self) -> Write<E::Id> {
+    fn finish(self) -> Self::Run {
         self.returning_id()
     }
 }
 
 #[diagnostic::do_not_recommend]
-impl<E: Entity, V, I, R: AffectedResult + Send> InsertsAs<V, Affected, R>
-    for Write<I, InsertOf<E, V>>
+impl<E: Entity, V, N: Arity, I, R: AffectedResult + Send> InsertsAs<V, Affected, R>
+    for Write<I, InsertOf<E, V, N>>
 {
     type Run = Write<R>;
 
@@ -124,39 +125,32 @@ impl<E: Entity, V, I, R: AffectedResult + Send> InsertsAs<V, Affected, R>
 }
 
 #[diagnostic::do_not_recommend]
-impl<E: Entity, V: Part<Base = E> + Send> InsertsAs<V, Returned, V>
-    for Write<E::Id, InsertOf<E, V>>
+impl<E: Entity, V: Part<Base = E> + Send, I> InsertsAs<V, Returned, V>
+    for Write<I, InsertOf<E, V>>
 {
     type Run = Write<V>;
 
     fn finish(self) -> Write<V> {
-        self.reading_back::<V, V>()
+        self.reading_back::<V, One>()
     }
 }
 
 #[diagnostic::do_not_recommend]
-impl<E: Entity, V: Part<Base = E> + Send> InsertsAs<V, Returned, Vec<V>>
-    for Write<Vec<E::Id>, InsertOf<E, V>>
+impl<E: Entity, V: Part<Base = E> + Send, I> InsertsAs<V, Returned, Vec<V>>
+    for Write<I, InsertOf<E, V, Many>>
 {
     type Run = Write<Vec<V>>;
 
     fn finish(self) -> Write<Vec<V>> {
-        self.reading_back::<V, Vec<V>>()
+        self.reading_back::<V, Many>()
     }
 }
 
 #[diagnostic::do_not_recommend]
-impl<E: Entity<Id: Send>, V> InsertsAs<V, OneId<Known>, E::Id> for Write<E::Id, InsertOf<E, V>> {
-    type Run = Self;
-
-    fn finish(self) -> Self {
-        self
-    }
-}
-
-#[diagnostic::do_not_recommend]
-impl<E: Entity<Id: Send>, V> InsertsAs<V, ManyIds<Known>, Vec<E::Id>>
-    for Write<Vec<E::Id>, InsertOf<E, V>>
+impl<E, V, N> InsertsAs<V, Ids<Known>, N::Of<E::Id>> for Write<N::Of<E::Id>, InsertOf<E, V, N>>
+where
+    E: Entity,
+    N: Arity<Of<E::Id>: Send>,
 {
     type Run = Self;
 
@@ -166,16 +160,7 @@ impl<E: Entity<Id: Send>, V> InsertsAs<V, ManyIds<Known>, Vec<E::Id>>
 }
 
 #[diagnostic::do_not_recommend]
-impl<I: Never, V, R: Send> InsertsAs<V, OneId<Unknown>, R> for I {
-    type Run = Write<R>;
-
-    fn finish(self) -> Write<R> {
-        unreachable!("no insert is `Never`")
-    }
-}
-
-#[diagnostic::do_not_recommend]
-impl<I: Never, V, R: Send> InsertsAs<V, ManyIds<Unknown>, R> for I {
+impl<I: Never, V, R: Send> InsertsAs<V, Ids<Unknown>, R> for I {
     type Run = Write<R>;
 
     fn finish(self) -> Write<R> {
@@ -189,7 +174,7 @@ impl<I: Never, V, R: Send> InsertsAs<V, ManyIds<Unknown>, R> for I {
 #[diagnostic::on_unimplemented(
     message = "a method that inserts `{V}` can't return `{R}`",
     label = "not what this insert gives back",
-    note = "`#[query(insert)]` returns `u64`, `bool` or the id of the row; only models with nested rows give back the ids of several",
+    note = "`#[query(insert)]` returns `u64`, `bool`, the id of the row, or a `Vec` of the ids of several",
     note = "`#[query(insert, returning)]` returns rows of the entity, except for a model with nested rows: that is read back, as `{V}` or `Vec<{V}>`"
 )]
 pub trait InsertsOnce<E, V, K, R: 'static>: InsertsAs<V, K, R> {
@@ -259,19 +244,18 @@ where
     }
 
     fn call(value: &V, _: &'static StaticQuery<R>) -> Self::Run {
-        Self::inserting(value).finish()
+        Self::inserting([value]).finish()
     }
 }
 
-/// What updating the row of `V` gives (`Self`), as what a method that
-/// returns an `R` runs. Only a model with nested rows gives a write; a shape
-/// gives a statement, whose methods return a count. Generated code's; not
-/// public API.
+/// What updating the row of a `V`, or the rows of several, gives (`Self`), as
+/// what a method that returns an `R` runs. One shape gives a statement
+/// instead, whose methods return a count. Generated code's; not public API.
 #[doc(hidden)]
 #[diagnostic::on_unimplemented(
     message = "a method that updates the row of `{V}` can't return `{R}`",
     label = "not what this update gives back",
-    note = "for a model with nested rows, `#[query(update)]` returns `()` and `#[query(update, returning)]` that model, read back",
+    note = "for models with nested rows, `#[query(update)]` returns `()` and `#[query(update, returning)]` the model, or a `Vec` of several, read back",
     note = "for any other shape, `#[query(update)]` returns `u64` (rows updated) or `bool` (any updated)"
 )]
 pub trait UpdatesAs<V, R> {
@@ -283,7 +267,7 @@ pub trait UpdatesAs<V, R> {
 }
 
 #[diagnostic::do_not_recommend]
-impl<E: Relation, V> UpdatesAs<V, ()> for Write<(), UpdateOf<E, V>> {
+impl<E: Relation, V, N> UpdatesAs<V, ()> for Write<(), UpdateOf<E, V, N>> {
     type Run = Self;
 
     fn finish(self) -> Self {
@@ -296,6 +280,28 @@ impl<E: Relation, V: Part<Base = E> + Send> UpdatesAs<V, V> for Write<(), Update
     type Run = Write<V>;
 
     fn finish(self) -> Write<V> {
-        self.reading_back::<V, V>()
+        self.reading_back::<V, One>()
+    }
+}
+
+#[diagnostic::do_not_recommend]
+impl<E: Relation, V: Part<Base = E> + Send> UpdatesAs<V, Vec<V>>
+    for Write<(), UpdateOf<E, V, Many>>
+{
+    type Run = Write<Vec<V>>;
+
+    fn finish(self) -> Write<Vec<V>> {
+        self.reading_back::<V, Many>()
+    }
+}
+
+#[diagnostic::do_not_recommend]
+impl<E: Relation, V: Updatable<E>, R: AffectedResult + Send> UpdatesAs<V, R>
+    for Write<u64, UpdateOf<E, V, Many>>
+{
+    type Run = Write<R>;
+
+    fn finish(self) -> Write<R> {
+        self.matched()
     }
 }

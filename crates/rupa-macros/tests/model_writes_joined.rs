@@ -77,7 +77,10 @@ fn a_save_updates_the_joined_rows() {
     order.customer.name = "Ada L".into();
     order.customer.city.as_mut().expect("a city").name = "Malmö".into();
 
-    update::<Order>().one(&order).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&order)
+        .execute(&db)
+        .expect("saves");
 
     assert_eq!(load(&db), order);
 }
@@ -88,7 +91,10 @@ fn a_joined_row_that_is_none_changes_nothing() {
     let mut order = before.clone();
     order.customer.city = None;
 
-    update::<Order>().one(&order).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&order)
+        .execute(&db)
+        .expect("saves");
 
     assert_eq!(load(&db), before);
 }
@@ -119,7 +125,7 @@ fn a_plain_field_moves_the_order_to_the_joined_row() {
     let (db, before) = stored();
 
     insert::<Customer>()
-        .value(&customer(None, "Grace"))
+        .values(&customer(None, "Grace"))
         .execute(&db)
         .expect("inserts");
 
@@ -132,7 +138,10 @@ fn a_plain_field_moves_the_order_to_the_joined_row() {
         reviewer: Some(customer(Some(1), "Ada L")),
     };
 
-    update::<Order>().one(&moved).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&moved)
+        .execute(&db)
+        .expect("saves");
 
     assert_eq!((row(&db).customer_id, row(&db).reviewer_id), (2, Some(1)));
     assert_eq!(names(&db), ["Ada L", "Grace H"]);
@@ -158,7 +167,7 @@ fn update_alone_inserts_the_order_with_the_columns_it_holds() {
     };
 
     let order = insert::<Order>()
-        .value(&new)
+        .values(&new)
         .returning_one()
         .execute(&db)
         .expect("inserts");
@@ -176,7 +185,10 @@ fn insert_alone_adds_a_new_row_leaves_a_stored_one_and_refuses_another() {
         customer: customer(Some(1), "ignored"),
     };
 
-    update::<Order>().one(&placed).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&placed)
+        .execute(&db)
+        .expect("saves");
 
     let other = Placed {
         customer: customer(Some(2), "Eve"),
@@ -191,7 +203,7 @@ fn insert_alone_adds_a_new_row_leaves_a_stored_one_and_refuses_another() {
     assert_eq!(names(&db), ["Ada"]);
     assert_eq!(refused!(&db, Order, &other), not_linked(Customer::TABLE));
 
-    update::<Order>().one(&new).execute(&db).expect("saves");
+    update::<Order>().values(&new).execute(&db).expect("saves");
 
     assert_eq!(names(&db), ["Ada", "Eve"]);
     assert_eq!(row(&db).customer_id, 2);
@@ -225,14 +237,14 @@ fn a_composite_key_links_the_joined_row() {
 
     pointer.setting = Some(setting("443"));
     update::<Pointer>()
-        .one(&pointer)
+        .values(&pointer)
         .execute(&db)
         .expect("saves");
 
     assert_eq!(read(ids[0]), pointer);
 
     let taken = insert::<Pointer>()
-        .value(&new(pointer.setting.clone()))
+        .values(&new(pointer.setting.clone()))
         .execute(&db);
 
     assert!(matches!(taken, Err(MemoryError::DuplicateKey(table)) if table == Setting::TABLE));
@@ -256,7 +268,7 @@ fn a_table_joined_to_itself_is_written_twice() {
     };
 
     let row = insert::<Category>()
-        .value(&new)
+        .values(&new)
         .returning_one()
         .execute(&db)
         .expect("inserts");
@@ -276,7 +288,7 @@ fn a_table_joined_to_itself_is_written_twice() {
     };
 
     update::<Category>()
-        .one(&edited)
+        .values(&edited)
         .execute(&db)
         .expect("saves");
 
@@ -299,13 +311,16 @@ fn a_joined_row_of_any_type_is_written() {
     };
 
     let id = insert::<Order>()
-        .value(&order)
+        .values(&order)
         .execute(&db)
         .expect("inserts");
 
     order.id = Some(id);
     order.customer = customer(Some(1), "Ada L");
-    update::<Order>().one(&order).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&order)
+        .execute(&db)
+        .expect("saves");
 
     assert_eq!(names(&db), ["Ada L"]);
 }

@@ -58,10 +58,9 @@ pub(crate) mod tests;
 mod write;
 mod yields;
 
+pub(crate) use finish::read_ids;
 pub(crate) use kept::Kept;
 pub use keys::{Input, Link, NodeId, StoredColumn};
-#[cfg(any(feature = "sync", feature = "async"))]
-pub use returning::{Inserted, Many, OfModels, One};
 #[cfg(any(feature = "sync", feature = "async"))]
 pub use script::Script;
 pub use state::Graph;
