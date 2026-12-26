@@ -2,8 +2,12 @@
 
 use std::time::Duration;
 
+use rupa::asynchronous::{Connect as _, Executor};
+use rupa::migrate::asynchronous::Session;
+use rupa::{DbConfig, Dialect as _, DialectId, PoolConfig, TxError};
 use rupa_driver_sqlx::mysql::MySqlExecutor;
 use rupa_driver_sqlx::postgres::PgExecutor;
+use rupa_driver_sqlx::{PoolBackend, SqlxExecutor, SqlxPool};
 use testcontainers_modules::mysql::Mysql;
 use testcontainers_modules::postgres::Postgres;
 use testcontainers_modules::testcontainers::core::Mount;
@@ -91,4 +95,60 @@ impl MySqlServer {
 
         panic!("connect");
     }
+}
+
+/// A pool that gives up on a checkout at once.
+fn impatient() -> PoolConfig {
+    PoolConfig::default().acquire_timeout(Some(Duration::from_millis(100)))
+}
+
+/// What connecting to `url` reports, of a single connection and of a pool's.
+#[allow(
+    dead_code,
+    reason = "each test binary uses what it needs of these helpers"
+)]
+pub async fn observed_connections<DB: PoolBackend>(dialect: DialectId, url: &str) {
+    rupa_conformance::run_observed_connection(dialect, url, async |url| {
+        SqlxExecutor::<DB>::connect(&url).await
+    })
+    .await;
+    rupa_conformance::run_observed_connection(dialect, url, async |url| {
+        SqlxPool::<DB>::connect_one(&DbConfig::new(url)).await
+    })
+    .await;
+}
+
+/// What `exec` reports, over an empty conformance schema, of connecting and of
+/// migrations run on a database of their own on the server at `url`. `slow` is
+/// another executor there, for which every statement is a slow one.
+#[allow(
+    dead_code,
+    reason = "each test binary uses what it needs of these helpers"
+)]
+pub async fn observed<DB: PoolBackend>(exec: &SqlxExecutor<DB>, slow: &SqlxExecutor<DB>, url: &str)
+where
+    SqlxExecutor<DB>: Session,
+    <SqlxExecutor<DB> as Executor>::Error: From<TxError>,
+{
+    rupa_conformance::run_observed(exec, slow).await;
+    rupa_conformance::run_observed_script(exec, async |sql: &str| exec.script(sql).await).await;
+
+    exec.script("CREATE DATABASE observed_migration")
+        .await
+        .expect("create a database");
+    let (server_url, _) = url.rsplit_once('/').expect("a database name");
+    let migrated = format!("{server_url}/observed_migration");
+    let connect = async || {
+        SqlxExecutor::<DB>::connect(&migrated)
+            .await
+            .expect("connect")
+    };
+
+    rupa_conformance::run_observed_migration(connect).await;
+    rupa_conformance::run_observed_cancelled_migration(connect().await).await;
+    observed_connections::<DB>(exec.dialect().id(), url).await;
+    rupa_conformance::run_observed_connection_timeout(exec.dialect().id(), async |url| {
+        SqlxPool::<DB>::connect(&DbConfig::new(url).pool(impatient())).await
+    })
+    .await;
 }

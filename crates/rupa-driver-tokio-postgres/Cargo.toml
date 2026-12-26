@@ -55,7 +55,7 @@ tokio = { workspace = true, optional = true }
 
 [dev-dependencies]
 rupa-driver-tokio-postgres = { path = ".", features = ["dynamic", "migrations", "decimal"] }
-rupa-conformance = { path = "../rupa-conformance", features = ["migrations"] }
+rupa-conformance = { path = "../rupa-conformance", features = ["migrations", "observed"] }
 rupa = { path = "../rupa", features = ["dynamic", "migrations"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
 testcontainers-modules.workspace = true

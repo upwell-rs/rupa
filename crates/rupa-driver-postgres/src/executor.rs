@@ -1,22 +1,22 @@
 //! The executor on one `postgres::Client`, and its transactions.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
-use postgres::fallible_iterator::FallibleIterator;
 use postgres::types::ToSql;
-use rupa_core::error::ResultError;
 use rupa_core::exec::{Engine, Immediate, Outcome};
 use rupa_core::ir::{Statement, TxStatement};
 use rupa_core::lock::{LockKey, LockState};
+use rupa_core::observe::{Report, Slow, now};
 use rupa_core::prepared::Bound;
 use rupa_core::query::{Expect, Query, QueryResult};
 use rupa_core::sync::{Executor, Transactional, Tx, TxConnection};
 use rupa_core::tx::{Admitted, Gate, PendingRollback, TxOptions, TxSlot};
 use rupa_core::{DialectId, DynPortal, Postgres};
-use rupa_driver_tokio_postgres::shared::{Param, ParamRef, PgRows, lock_timed_out};
-use rupa_sql::Keep;
+use rupa_driver_tokio_postgres::shared::Param;
 use rupa_sql::cursor::CursorIds;
 
+use crate::statement::info;
 use crate::{PgError, StatementCache};
 
 /// A transaction (or savepoint) on a [`PgExecutor`]. Rolled back when dropped
@@ -33,6 +33,7 @@ pub struct PgExecutor {
     pub(crate) gate: Gate,
     pub(crate) cursor_ids: CursorIds,
     pub(crate) statements: StatementCache,
+    pub(crate) slow: Slow,
     #[cfg(feature = "migrations")]
     pub(crate) migration: rupa_migrate::protocol::postgres::State,
 }
@@ -49,6 +50,7 @@ impl PgExecutor {
             gate: Gate::new(),
             cursor_ids: CursorIds::default(),
             statements: StatementCache::default(),
+            slow: Slow::default(),
             #[cfg(feature = "migrations")]
             migration: rupa_migrate::protocol::postgres::State::default(),
         }
@@ -58,6 +60,13 @@ impl PgExecutor {
     /// query anew).
     pub fn with_statement_cache_size(self, capacity: usize) -> Self {
         self.statements.set_capacity(capacity);
+        self
+    }
+
+    /// Reports statements that run for `threshold` or longer as warnings. It
+    /// has effect only with a feature that reports statements (`tracing`).
+    pub fn with_slow_statement(mut self, threshold: Duration) -> Self {
+        self.slow = Slow::from(Some(threshold));
         self
     }
 
@@ -96,7 +105,7 @@ impl PgExecutor {
     /// the client is released, so a stream that opens meanwhile waits for
     /// it before taking the lock (see `Gate`): a statement either fails at
     /// once or finishes first, and never waits for a stream.
-    fn lock(&self) -> Result<Admitted<'_, MutexGuard<'_, postgres::Client>>, PgError> {
+    pub(crate) fn lock(&self) -> Result<Admitted<'_, MutexGuard<'_, postgres::Client>>, PgError> {
         let running = self.gate.statement()?;
 
         Ok(running.hold(self.raw_lock()))
@@ -110,87 +119,6 @@ impl PgExecutor {
     /// poisoned lock is still usable.
     pub(crate) fn raw_lock(&self) -> MutexGuard<'_, postgres::Client> {
         self.client.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// The prepared statement for `sql`, from the cache or prepared now.
-    ///
-    /// SQL to prepare `Keep::Once` (it holds a name or text made at run time)
-    /// is prepared without a lookup and not kept: dropping the statement
-    /// closes it on the server.
-    pub(crate) fn prepare(
-        &self,
-        client: &mut postgres::Client,
-        sql: &Arc<str>,
-        keep: Keep,
-    ) -> Result<postgres::Statement, PgError> {
-        if !keep.is_cached() {
-            return Ok(client.prepare(sql)?);
-        }
-
-        if let Some(statement) = self.statements.get(sql) {
-            return Ok(statement);
-        }
-
-        let statement = client.prepare(sql)?;
-
-        self.statements.insert(sql.clone(), statement.clone());
-
-        Ok(statement)
-    }
-
-    /// Rendered SQL is cached by statement shape, prepared statements by
-    /// SQL text: a repeated query skips both rendering and parsing.
-    ///
-    /// The statement may be stale; prepare it afresh next time.
-    pub(crate) fn dispatch(
-        &self,
-        statement: &Statement,
-        expect: Expect,
-    ) -> Result<Outcome, PgError> {
-        let mut client = self.lock()?;
-
-        self.clean_on(&mut client)?;
-
-        let rendered = rupa_sql::render_cached(statement, &self.dialect)?;
-        let prepared = self.prepare(&mut client, &rendered.sql, rendered.keep)?;
-        let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
-        // A timed lock wait that ran out is an answer, not a failure: the
-        // statement is fine, so it stays cached.
-        let result = lock_timed_out(statement, query(&mut client, &prepared, &params, expect));
-
-        if result.is_err() {
-            self.statements.evict(&rendered.sql);
-        }
-
-        result
-    }
-
-    /// A statement built once, rendered once and prepared by its SQL text,
-    /// with the call's values bound borrowed.
-    fn dispatch_bound(&self, bound: Bound<'_>, expect: Expect) -> Result<Outcome, PgError> {
-        let rendered = bound.prepared(DialectId::Postgres, |statement| {
-            rupa_sql::prepare(statement, &self.dialect)
-        })?;
-        let params: Vec<ParamRef<'_>> = rendered
-            .values(bound.values())
-            .map_err(ResultError::from)?
-            .map(ParamRef)
-            .collect();
-        let mut client = self.lock()?;
-
-        self.clean_on(&mut client)?;
-
-        let prepared = self.prepare(&mut client, rendered.sql(), Keep::Cached)?;
-        let result = lock_timed_out(
-            bound.statement(),
-            query(&mut client, &prepared, &params, expect),
-        );
-
-        if result.is_err() {
-            self.statements.evict(rendered.sql());
-        }
-
-        result
     }
 
     /// Sends the rollback a dropped transaction owes, then the lock
@@ -219,36 +147,17 @@ impl PgExecutor {
         client: &mut postgres::Client,
         release: &Statement,
     ) -> Result<(), PgError> {
-        let rendered = rupa_sql::render(release, &self.dialect)?;
+        let rendered = rupa_sql::render_cached(release, &self.dialect)?;
         let params: Vec<Param<'_>> = rendered.params.iter().map(Param).collect();
         let refs: Vec<&(dyn ToSql + Sync)> =
             params.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
 
-        client.query(&rendered.sql, &refs)?;
+        now(info(release, rendered.reported()), self.slow, || {
+            client.query(&*rendered.sql, &refs)?;
 
-        Ok(())
+            Ok(())
+        })
     }
-}
-
-/// Runs a prepared `statement` with `params` on `client`.
-pub(crate) fn query<P: ToSql + Sync>(
-    client: &mut postgres::Client,
-    statement: &postgres::Statement,
-    params: &[P],
-    expect: Expect,
-) -> Result<Outcome, PgError> {
-    let refs: Vec<&(dyn ToSql + Sync)> = params.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
-
-    if expect == Expect::Affected {
-        return Ok(Outcome::Affected(client.execute(statement, &refs)?));
-    }
-
-    let rows = match expect.fetch_limit() {
-        None => client.query(statement, &refs)?,
-        Some(limit) => client.query_raw(statement, refs)?.take(limit).collect()?,
-    };
-
-    Ok(Outcome::Rows(Box::new(PgRows::new(rows))))
 }
 
 /// Whether the client is closed is left out while a statement holds it.
@@ -260,6 +169,7 @@ impl std::fmt::Debug for PgExecutor {
             .field("closed", &closed)
             .field("dirty", &self.is_dirty())
             .field("cached_statements", &self.statements.len())
+            .field("slow_statement", &self.slow)
             .finish_non_exhaustive()
     }
 }
@@ -286,7 +196,7 @@ impl Executor for PgExecutor {
         #[cfg(feature = "migrations")]
         self.migration.outside_run()?;
 
-        self.dispatch(statement, expect)
+        self.dispatch(statement, expect, Report::Observed)
     }
 
     fn execute_bound(&self, bound: Bound<'_>, expect: Expect) -> Result<Outcome, PgError> {

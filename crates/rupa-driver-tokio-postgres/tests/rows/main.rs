@@ -6,6 +6,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 mod cursor;
+mod first;
 
 use std::num::NonZeroUsize;
 
@@ -14,6 +15,10 @@ use cursor::{
     Observer, a_dropped_cursor_is_closed_by_the_next_statement,
     a_failed_fetch_is_the_drivers_error, batches_in_a_transaction_use_a_server_cursor,
     open_cursors,
+};
+use first::{
+    a_query_that_fails_on_its_first_row_fails_once, a_stream_dropped_while_its_first_batch_runs,
+    rows_around_a_statement_beside_them,
 };
 use futures_util::StreamExt;
 use rupa::asynchronous::{Executor, Pool, Transaction, Transactional, TxConnection};
@@ -97,6 +102,9 @@ async fn rows() {
     h.reset().await;
     a_failure_mid_stream_is_the_drivers_error(&h.0).await;
     a_failed_fetch_is_the_drivers_error(&h.0, &observer).await;
+    a_query_that_fails_on_its_first_row_fails_once(&h.0, &observer).await;
+    a_stream_dropped_while_its_first_batch_runs(&h.0, &observer).await;
+    rows_around_a_statement_beside_them(&h.0).await;
     a_column_read_failure_is_a_structured_row_error(&h.0).await;
     let pool = async |size| {
         let config = DbConfig::new(url).max_connections(size);

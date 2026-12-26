@@ -56,6 +56,9 @@ thiserror = "2"
 # The `aquifer` feature of rupa-core: the config structs as aquifer `Config`
 # types.
 aquifer = { version = "0.1.0-pre.2", default-features = false, features = ["derive"] }
+# The `tracing` feature of rupa-core: spans and events for statements and
+# transactions.
+tracing = { version = "0.1", default-features = false, features = ["std"] }
 clap = { version = "4", features = ["derive", "env"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 pin-project-lite = "0.2"

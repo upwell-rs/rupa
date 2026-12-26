@@ -25,6 +25,8 @@ mod joins;
 pub mod locks;
 #[cfg(feature = "migrations")]
 pub mod migrations;
+#[cfg(feature = "observed")]
+mod observed;
 mod planted;
 mod row_runners;
 pub mod rows;
@@ -61,6 +63,16 @@ pub use joins::{loads_on_one_checkout, loads_read_one_snapshot};
 pub use locks::{
     cancelled_lock, cancelled_unlock, contended_pooled_try, dropped_pooled_lock,
     dropped_pooled_tx_lock, lock_waits, lock_waits_sync, run_locks,
+};
+#[cfg(feature = "observed")]
+pub use observed::{
+    run_observed, run_observed_connection, run_observed_connection_sync,
+    run_observed_connection_timeout, run_observed_initialized_connection, run_observed_script,
+    run_observed_script_sync, run_observed_sync,
+};
+#[cfg(all(feature = "observed", feature = "migrations"))]
+pub use observed::{
+    run_observed_cancelled_migration, run_observed_migration, run_observed_migration_sync,
 };
 pub use row_runners::{
     run_pool_rows, run_pool_rows_sync, run_rows, run_rows_sync, run_run_time_text,

@@ -12,15 +12,17 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
 use postgres::tls::{MakeTlsConnect, TlsConnect};
 use postgres::{NoTls, Socket};
-use rupa_core::Postgres;
 use rupa_core::config::{DbConfig, PoolConfig};
 use rupa_core::error::{ConnectError, DatabaseError};
+use rupa_core::observe::{Slow, Work};
 use rupa_core::pool::Pooled;
 use rupa_core::pool::r2d2 as glue;
 use rupa_core::sync::{Connect, OwnedTx, TxConnection};
+use rupa_core::{DialectId, Postgres};
 
 use crate::{PgError, PgExecutor};
 
@@ -39,6 +41,7 @@ pub struct PgManager {
     config: postgres::Config,
     connect: Arc<ConnectFn>,
     statement_cache_size: Option<usize>,
+    slow: Slow,
 }
 
 impl PgManager {
@@ -58,6 +61,7 @@ impl PgManager {
         Self {
             config,
             statement_cache_size: None,
+            slow: Slow::default(),
             connect: Arc::new(move |config: &postgres::Config| config.connect(tls.clone())),
         }
     }
@@ -68,7 +72,18 @@ impl PgManager {
         self
     }
 
-    fn wrap(&self, conn: PgExecutor) -> PgExecutor {
+    /// Reports statements that run for `threshold` or longer as warnings, on
+    /// every connection; `None` leaves them unreported. It has effect only
+    /// with a feature that reports statements (`tracing`). A [`PgPool`] built
+    /// from a config that sets `slow_statement` uses the config's threshold.
+    pub fn slow_statement(mut self, threshold: Option<Duration>) -> Self {
+        self.slow = Slow::from(threshold);
+        self
+    }
+
+    fn wrap(&self, mut conn: PgExecutor) -> PgExecutor {
+        conn.slow = self.slow;
+
         match self.statement_cache_size {
             Some(size) => conn.with_statement_cache_size(size),
             None => conn,
@@ -96,7 +111,8 @@ impl r2d2::ManageConnection for PgManager {
     type Error = PgError;
 
     fn connect(&self) -> Result<PgExecutor, PgError> {
-        Ok(self.wrap(PgExecutor::new((self.connect)(&self.config)?)))
+        Work::Connection(DialectId::Postgres)
+            .now(|| Ok(self.wrap(PgExecutor::new((self.connect)(&self.config)?))))
     }
 
     fn is_valid(&self, conn: &mut PgExecutor) -> Result<(), PgError> {
@@ -124,7 +140,9 @@ rupa_core::r2d2_pool! {
 impl PgPool {
     /// Builds a pool from `manager` with `config`'s sizing and timeouts,
     /// opening the first connection (so bad credentials fail here).
-    pub fn new(manager: PgManager, config: &PoolConfig) -> Result<Self, PgError> {
+    pub fn new(mut manager: PgManager, config: &PoolConfig) -> Result<Self, PgError> {
+        manager.slow = manager.slow.in_pool(config);
+
         Self::build(manager, glue::builder(config))
     }
 
@@ -158,7 +176,9 @@ fn manager(config: &DbConfig) -> Result<PgManager, ConnectError> {
     #[cfg(not(feature = "tls-rustls"))]
     let manager = PgManager::new(pg);
 
-    Ok(manager.statement_cache_size(statement_cache_size))
+    Ok(manager
+        .statement_cache_size(statement_cache_size)
+        .slow_statement(config.pool.slow_statement))
 }
 
 /// Whether a migration run left state on `conn`, so the pool must discard it

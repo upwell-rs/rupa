@@ -1,6 +1,7 @@
 //! Streamed results on [`MySqlExecutor`]: its sync `Portal`, and the
 //! cursor it reads with.
 
+use std::iter::Peekable;
 use std::mem;
 use std::num::NonZeroUsize;
 use std::sync::MutexGuard;
@@ -11,9 +12,10 @@ use mysql::{Binary, Conn, QueryResult};
 use rupa_core::error::TxError;
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
+use rupa_core::observe::{Fetches, Report, now};
 use rupa_core::query::Expect;
 use rupa_core::row::RowCursor;
-use rupa_core::sync::{Portal, begin_snapshot};
+use rupa_core::sync::{Portal, begin_snapshot, within_snapshot};
 use rupa_core::tx::Reading;
 use rupa_core::{RowError, SqlType, Value};
 use self_cell::{MutBorrow, self_cell};
@@ -22,8 +24,11 @@ use crate::statement::prepare_once;
 use crate::value::{from_mysql, params};
 use crate::{MySqlError, MySqlExecutor, MySqlTx};
 
-/// A result read from the wire, borrowing its connection for `'a`.
-type Results<'a> = QueryResult<'a, 'a, 'a, Binary>;
+/// A result read from the wire, borrowing its connection for `'a`. Opening
+/// a stream reads its first row, or finds that there is none, ahead; asked
+/// again after its end, the `mysql` crate would go on to the next result set
+/// of a `CALL`.
+type Results<'a> = Peekable<QueryResult<'a, 'a, 'a, Binary>>;
 
 self_cell!(
     /// Rows read from the wire as the caller iterates: the `mysql` crate's
@@ -93,9 +98,10 @@ impl Drop for Held<'_> {
 pub struct MySqlCursor<'c> {
     exec: &'c MySqlExecutor,
     rows: Rows<'c>,
+    fetches: Fetches,
     current: Option<Lent>,
     _reading: Reading<'c>,
-    _snapshot: Option<MySqlTx<'c>>,
+    snapshot: Option<MySqlTx<'c>>,
 }
 
 /// How a [`MySqlCursor`] reads its rows.
@@ -143,7 +149,13 @@ impl RowCursor for MySqlCursor<'_> {
 
         match next {
             Ok(row) => Some(Ok(self.current.insert(Lent(row)))),
-            Err(error) => Some(Err(error.into())),
+            Err(error) => {
+                let error = MySqlError::from(error);
+
+                within_snapshot(self.snapshot.as_ref(), || self.fetches.failed(&error));
+
+                Some(Err(error))
+            }
         }
     }
 
@@ -154,18 +166,20 @@ impl RowCursor for MySqlCursor<'_> {
     ) -> Option<Result<Outcome, MySqlError>> {
         let exec = self.exec;
 
-        Some(
-            self.conn()
-                .and_then(|conn| exec.run_on(conn, statement, expect)),
-        )
+        Some(within_snapshot(self.snapshot.as_ref(), || {
+            self.rows
+                .conn()
+                .inspect_err(|e| self.fetches.failed(e))
+                .and_then(|conn| exec.run_on(conn, statement, expect, Report::Observed))
+        }))
     }
 }
 
-impl MySqlCursor<'_> {
+impl Rows<'_> {
     /// The connection, free for another statement once the rest of the
     /// result is read. A failed read leaves no rows.
     fn conn(&mut self) -> Result<&mut Conn, MySqlError> {
-        self.rows = match mem::replace(&mut self.rows, Rows::Spent) {
+        *self = match mem::replace(self, Rows::Spent) {
             Rows::Lazy(mut lazy) => {
                 let read = lazy.with_dependent_mut(|_, rows| rows.collect::<Result<Vec<_>, _>>());
                 let mut conn = lazy.into_owner().into_inner();
@@ -182,7 +196,7 @@ impl MySqlCursor<'_> {
             rows => rows,
         };
 
-        match &mut self.rows {
+        match self {
             Rows::Buffered(buffered) => Ok(&mut buffered.conn.conn),
             Rows::Lazy(_) | Rows::Spent => Err(TxError::Busy.into()),
         }
@@ -190,7 +204,9 @@ impl MySqlCursor<'_> {
 }
 
 /// Every result is read lazily; the batch size is not needed. See
-/// [`MySqlCursor`].
+/// [`MySqlCursor`]. MySQL describes a result's columns before it runs the
+/// query, so opening reads the first row: the time and error of what the
+/// server did for it are the statement's.
 impl Portal for MySqlExecutor {
     type Cursor<'c> = MySqlCursor<'c>;
 
@@ -213,24 +229,34 @@ impl Portal for MySqlExecutor {
 
         let rendered = rupa_sql::render_cached(&statement, &self.dialect)?;
         let params = params(&rendered.params)?;
-        let rows = Lazy::try_new(MutBorrow::new(Held::new(conn)), |held| {
-            let Held { conn, once } = held.borrow_mut();
+        let info = self.info(&statement, &rendered);
+        let rows = now(info, self.slow, || {
+            Ok::<_, MySqlError>(Lazy::try_new(MutBorrow::new(Held::new(conn)), |held| {
+                let Held { conn, once } = held.borrow_mut();
 
-            if rendered.keep.is_cached() {
-                return conn.exec_iter(&*rendered.sql, params);
-            }
+                let result = if rendered.keep.is_cached() {
+                    conn.exec_iter(&*rendered.sql, params)?
+                } else {
+                    let prepared = once.insert(prepare_once(conn, &rendered.sql)?);
 
-            let prepared = once.insert(prepare_once(conn, &rendered.sql)?);
+                    conn.exec_iter(&*prepared, params)?
+                };
+                let mut rows = result.peekable();
 
-            conn.exec_iter(&*prepared, params)
+                match rows.next_if(Result::is_err) {
+                    Some(Err(error)) => Err(error),
+                    _ => Ok(rows),
+                }
+            })?)
         })?;
 
         Ok(MySqlCursor {
             exec: self,
             rows: Rows::Lazy(rows),
+            fetches: Fetches::of(info, &rendered.sql),
             current: None,
             _reading: reading,
-            _snapshot: None,
+            snapshot: None,
         })
     }
 
@@ -241,11 +267,8 @@ impl Portal for MySqlExecutor {
         batch: Option<NonZeroUsize>,
     ) -> Result<MySqlCursor<'c>, MySqlError> {
         let snapshot = begin_snapshot(self)?;
-        let cursor = self.cursor(statement, expect, batch)?;
+        let cursor = within_snapshot(snapshot.as_ref(), || self.cursor(statement, expect, batch))?;
 
-        Ok(MySqlCursor {
-            _snapshot: snapshot,
-            ..cursor
-        })
+        Ok(MySqlCursor { snapshot, ..cursor })
     }
 }

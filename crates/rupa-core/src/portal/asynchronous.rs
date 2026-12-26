@@ -1,16 +1,16 @@
 //! Streaming on an async executor: [`Portal`], and its forwarding through
-//! [`Tx`], [`SecureTx`] and [`Pooled`].
+//! [`SecureTx`] and [`Pooled`]; a transaction's is in [`tx`](super::tx).
 
 use std::num::NonZeroUsize;
 use std::ops::Deref;
 
 use super::{Parts, parts};
-use crate::asynchronous::{Executor, Tx, TxConnection};
+use crate::asynchronous::{Executor, TxConnection};
 use crate::dialect::Dialect;
 use crate::exec::{Awaited, Streams};
 use crate::fetch::{DecodeStream, Fetch, Stream};
-use crate::ir::Statement;
-use crate::ir::TxStatement;
+use crate::ir::{Statement, TxStatement};
+use crate::observe::{TransactionGuard, TransactionStep};
 use crate::pool::Pooled;
 use crate::query::{Expect, Query};
 use crate::row::AsyncRowCursor;
@@ -73,7 +73,8 @@ pub trait Portal: Executor {
     /// transaction, the cursor claims the connection's transaction slot
     /// here ([`Snapshot::claim`]), sends the snapshot's `BEGIN` before its
     /// statement on the first poll, and its `COMMIT` when the stream ends
-    /// it ([`AsyncRowCursor::poll_end`]).
+    /// it ([`AsyncRowCursor::poll_end`]). What it polls after the `BEGIN`
+    /// it polls [`within_snapshot`].
     ///
     /// The default opens no snapshot: right for a transaction.
     fn snapshot_cursor<'c>(
@@ -121,6 +122,8 @@ impl<P: Portal + ?Sized> Open for P {}
 pub struct Snapshot<'c, C: TxConnection + ?Sized> {
     conn: &'c C,
     stage: Stage,
+    /// Reports the snapshot's transaction once its `BEGIN` is sent.
+    guard: TransactionGuard,
 }
 
 /// Where a [`Snapshot`] is.
@@ -146,6 +149,7 @@ impl<'c, C: TxConnection + ?Sized> Snapshot<'c, C> {
         Ok(Some(Self {
             conn,
             stage: Stage::Claimed,
+            guard: TransactionGuard::none(),
         }))
     }
 
@@ -158,6 +162,7 @@ impl<'c, C: TxConnection + ?Sized> Snapshot<'c, C> {
     /// answer with [`answered`](Self::answered).
     pub fn begin(&mut self) -> TxStatement {
         self.stage = Stage::Beginning;
+        self.guard = TransactionGuard::open(self.conn.dialect().id(), 0);
 
         TxStatement::Begin(TxOptions::default().snapshot())
     }
@@ -170,22 +175,60 @@ impl<'c, C: TxConnection + ?Sized> Snapshot<'c, C> {
         TxStatement::Commit
     }
 
-    /// Records whether the `BEGIN` or `COMMIT` last sent succeeded: a
-    /// failed `BEGIN` opened nothing, a failed `COMMIT` leaves the
-    /// snapshot to roll back.
-    pub fn answered(&mut self, ok: bool) {
-        self.stage = match (self.stage, ok) {
-            (Stage::Beginning, true) | (Stage::Committing, false) => Stage::Open,
-            (Stage::Beginning, false) => Stage::Claimed,
-            (Stage::Committing, true) => Stage::Ended,
+    /// Records the answer to the `BEGIN` or `COMMIT` last sent: a failed
+    /// `BEGIN` opened nothing, a failed `COMMIT` leaves the snapshot to roll
+    /// back.
+    ///
+    /// The snapshot is reported as a transaction from its `BEGIN` on: as
+    /// committed when its `COMMIT` succeeded, as failed when either did, and
+    /// else as dropped.
+    pub fn answered<T>(&mut self, answer: &Result<T, C::Error>) {
+        self.stage = match (self.stage, answer) {
+            (Stage::Beginning, Ok(_)) => Stage::Open,
+            (Stage::Beginning, Err(e)) => {
+                self.guard.failed(TransactionStep::Begin, e);
+
+                Stage::Claimed
+            }
+            (Stage::Committing, Ok(_)) => {
+                self.guard.committed();
+
+                Stage::Ended
+            }
+            (Stage::Committing, Err(e)) => {
+                self.guard.failed(TransactionStep::Commit, e);
+
+                Stage::Open
+            }
             (stage, _) => stage,
         };
+    }
+
+    /// The snapshot's transaction, for what is reported inside it; `None`
+    /// until its `BEGIN` succeeded. What a driver sends before that `BEGIN`,
+    /// such as a lock release the connection owes, is not part of it.
+    fn transaction(&self) -> Option<&TransactionGuard> {
+        match self.stage {
+            Stage::Claimed | Stage::Beginning => None,
+            Stage::Open | Stage::Committing | Stage::Ended => Some(&self.guard),
+        }
     }
 
     /// Whether the snapshot is open and must be committed.
     pub fn is_open(&self) -> bool {
         self.stage == Stage::Open
     }
+}
+
+/// Runs `run`, whose statements belong to the cursor's `snapshot`, if it
+/// owns one: how a driver polls the cursor's rows and the statements beside
+/// them, so that they are reported inside the snapshot's transaction. Until
+/// its `BEGIN` succeeded nothing is: what `run` sends then comes before it.
+pub fn within_snapshot<C: TxConnection + ?Sized, T>(
+    snapshot: Option<&Snapshot<'_, C>>,
+    run: impl FnOnce() -> T,
+) -> T {
+    TransactionGuard::within_any(snapshot.and_then(Snapshot::transaction), run)
 }
 
 impl<C: TxConnection + ?Sized> Drop for Snapshot<'_, C> {
@@ -232,26 +275,6 @@ where
                 .and_then(|parts| engine.open(parts)),
             plan,
         )
-    }
-}
-
-/// A transaction streams on its connection, inside the transaction.
-impl<C> Portal for Tx<C>
-where
-    C: Deref<Target: TxConnection + Portal> + Send + Sync,
-{
-    type Cursor<'c>
-        = <C::Target as Portal>::Cursor<'c>
-    where
-        Self: 'c;
-
-    fn cursor<'c>(
-        &'c self,
-        statement: Statement,
-        expect: Expect,
-        batch: Option<NonZeroUsize>,
-    ) -> Result<Self::Cursor<'c>, Self::Error> {
-        self.connection().cursor(statement, expect, batch)
     }
 }
 
@@ -305,3 +328,6 @@ impl<G: Deref<Target: Portal> + Send + Sync> Portal for Pooled<G> {
         (**self).snapshot_cursor(statement, expect, batch)
     }
 }
+
+#[cfg(test)]
+mod tests;

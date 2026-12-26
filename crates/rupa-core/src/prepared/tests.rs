@@ -34,6 +34,16 @@ fn prepared(bindings: Vec<Binding>) -> Prepared {
 }
 
 #[test]
+fn only_text_marked_as_fixed_is_reported() {
+    let unmarked = prepared(vec![]);
+
+    let marked = prepared(vec![]).fixed_text();
+
+    assert_eq!(unmarked.reported(), None);
+    assert_eq!(marked.reported(), Some("?"));
+}
+
+#[test]
 fn a_static_query_is_built_once() {
     let first = std::ptr::from_ref(BY_ID.query());
     let builds = BUILDS.load(Ordering::Relaxed);

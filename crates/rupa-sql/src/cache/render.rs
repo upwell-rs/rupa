@@ -36,6 +36,19 @@ pub struct CachedSql {
     pub keep: Keep,
 }
 
+impl CachedSql {
+    /// The text as far as it may be reported: text made at run time
+    /// ([`Keep::Once`]) may contain data, so it never is. `None` stands for
+    /// such text.
+    #[doc(hidden)]
+    pub fn reported(&self) -> Option<&str> {
+        match self.keep {
+            Keep::Cached => Some(&self.sql),
+            Keep::Once => None,
+        }
+    }
+}
+
 /// Counters of a [`RenderCache`], since it was created or [`cleared`](RenderCache::clear).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CacheStats {

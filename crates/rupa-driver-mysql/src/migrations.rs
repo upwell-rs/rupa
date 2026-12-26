@@ -6,6 +6,7 @@ use std::time::Duration;
 use mysql::prelude::Queryable;
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
+use rupa_core::observe::Report;
 use rupa_core::query::Expect;
 use rupa_core::sync::TxConnection;
 use rupa_core::{SqlType, Value};
@@ -118,6 +119,6 @@ impl MySqlExecutor {
 
         self.migration.user_statement(&rendered.sql)?;
 
-        self.dispatch(statement, expect)
+        self.dispatch(statement, expect, Report::WithoutText)
     }
 }

@@ -8,13 +8,15 @@
 //! `idle_timeout` and `max_lifetime` are enforced by r2d2.
 
 use std::fmt;
+use std::time::Duration;
 
-use rupa_core::MySql;
 use rupa_core::config::{DbConfig, MySqlOptions, PoolConfig};
 use rupa_core::error::{ConnectError, DatabaseError};
+use rupa_core::observe::{Slow, Work};
 use rupa_core::pool::Pooled;
 use rupa_core::pool::r2d2 as glue;
 use rupa_core::sync::{Connect, OwnedTx, TxConnection};
+use rupa_core::{DialectId, MySql};
 
 use crate::{MySqlError, MySqlExecutor, found_rows};
 
@@ -28,6 +30,7 @@ pub type MySqlPoolTx = OwnedTx<MySqlConn>;
 #[derive(Clone)]
 pub struct MySqlManager {
     opts: mysql::Opts,
+    slow: Slow,
 }
 
 impl MySqlManager {
@@ -35,6 +38,7 @@ impl MySqlManager {
     pub fn new(opts: impl Into<mysql::Opts>) -> Self {
         Self {
             opts: found_rows(opts).into(),
+            slow: Slow::default(),
         }
     }
 
@@ -51,7 +55,18 @@ impl MySqlManager {
 
         Self {
             opts: builder.into(),
+            slow: Slow::default(),
         }
+    }
+
+    /// Reports statements that run for `threshold` or longer on the
+    /// connections it opens as slow; `None` reports none as slow. A pool
+    /// whose [`PoolConfig::slow_statement`] is set uses that instead. It has
+    /// effect only with a feature that reports statements (`tracing`).
+    pub fn slow_statement(mut self, threshold: Option<Duration>) -> Self {
+        self.slow = Slow::from(threshold);
+
+        self
     }
 }
 
@@ -71,7 +86,13 @@ impl r2d2::ManageConnection for MySqlManager {
     type Error = MySqlError;
 
     fn connect(&self) -> Result<MySqlExecutor, MySqlError> {
-        Ok(MySqlExecutor::new(mysql::Conn::new(self.opts.clone())?))
+        Work::Connection(DialectId::MySql).now(|| {
+            let mut executor = MySqlExecutor::new(mysql::Conn::new(self.opts.clone())?);
+
+            executor.slow = self.slow;
+
+            Ok(executor)
+        })
     }
 
     fn is_valid(&self, conn: &mut MySqlExecutor) -> Result<(), MySqlError> {
@@ -97,7 +118,9 @@ rupa_core::r2d2_pool! {
 impl MySqlPool {
     /// Builds a pool from `manager` with `config`'s sizing and timeouts,
     /// opening the first connection (so bad credentials fail here).
-    pub fn new(manager: MySqlManager, config: &PoolConfig) -> Result<Self, MySqlError> {
+    pub fn new(mut manager: MySqlManager, config: &PoolConfig) -> Result<Self, MySqlError> {
+        manager.slow = manager.slow.in_pool(config);
+
         Self::build(manager, glue::builder(config))
     }
 
@@ -125,7 +148,8 @@ impl Connect for MySqlPool {
 fn manager(config: &DbConfig) -> Result<MySqlManager, ConnectError> {
     let opts = mysql::Opts::from_url(&config.url).map_err(ConnectError::invalid_url)?;
 
-    Ok(MySqlManager::with_options(opts, config.driver.mysql()?))
+    Ok(MySqlManager::with_options(opts, config.driver.mysql()?)
+        .slow_statement(config.pool.slow_statement))
 }
 
 /// Whether a migration run left state on `conn`, so the pool must discard it

@@ -1,7 +1,10 @@
+//! Migration sessions on a MySQL [`SqlxExecutor`].
+
 use std::time::Duration;
 
 use rupa_core::exec::Outcome;
 use rupa_core::ir::Statement;
+use rupa_core::observe::Report;
 use rupa_core::query::Expect;
 use rupa_migrate::StateError;
 use rupa_migrate::protocol::mysql::State;
@@ -39,6 +42,8 @@ impl Engine<sqlx::MySql> for State {
 
         executor.migration.user_statement(&rendered.sql)?;
 
-        executor.dispatch(statement, expect).await
+        executor
+            .dispatch(statement, expect, Report::WithoutText)
+            .await
     }
 }

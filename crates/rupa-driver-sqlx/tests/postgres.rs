@@ -3,6 +3,8 @@
 
 mod common;
 
+use std::time::Duration;
+
 use std::error::Error as StdError;
 use std::fmt::Debug;
 
@@ -62,6 +64,12 @@ async fn conformance() {
     rupa_conformance::cancelled_tx_control(async || server.connect().await).await;
     h.reset().await;
     rupa_conformance::concurrent_owed_rollback(&h.0).await;
+    h.reset().await;
+    let slow = server
+        .connect()
+        .await
+        .with_slow_statement(Duration::from_nanos(1));
+    common::observed(&h.0, &slow, url).await;
     dropped_tx_marks_the_connection_dirty(&mut h.0).await;
     h.reset().await;
     composite_fields_by_their_types(&mut h.0).await;

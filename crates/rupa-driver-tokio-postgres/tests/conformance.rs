@@ -2,11 +2,13 @@
 
 mod common;
 
+use std::time::Duration;
+
 use common::Server;
 use rupa::Execute as _;
 use rupa::TxError;
-use rupa::asynchronous::TxConnection;
-use rupa::{DbConfig, Registry};
+use rupa::asynchronous::{Connect as _, TxConnection};
+use rupa::{DbConfig, DialectId, PoolConfig, Registry};
 use rupa_conformance::{Harness, POSTGRES_DDL};
 use rupa_driver_tokio_postgres::{PgDriver, PgError, PgExecutor, PgPool};
 
@@ -70,6 +72,8 @@ async fn conformance() {
     h.reset().await;
     a_field_mismatch_is_a_variant_of_its_own(&h.0).await;
 
+    observed(&server, &mut h).await;
+
     let pool = PgPool::connect(&DbConfig::new(url).max_connections(1))
         .await
         .expect("pool");
@@ -90,11 +94,47 @@ async fn conformance() {
     dirty_connections_are_cleaned_on_return(url).await;
 }
 
+/// What the executor and its pool report, also of connecting, and of
+/// migrations run on a database of their own.
+async fn observed(server: &Server, h: &mut Pg) {
+    h.reset().await;
+    let slow = PgExecutor::new(server.client().await).with_slow_statement(Duration::from_nanos(1));
+    rupa_conformance::run_observed(&h.0, &slow).await;
+
+    h.0.client()
+        .batch_execute("CREATE DATABASE observed_migration")
+        .await
+        .expect("create a database");
+    let (server_url, _) = server.url.rsplit_once('/').expect("a database name");
+    let url = format!("{server_url}/observed_migration");
+    let connect = async || {
+        let (client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+            .await
+            .expect("connect");
+
+        tokio::spawn(connection);
+
+        PgExecutor::new(client)
+    };
+
+    rupa_conformance::run_observed_migration(connect).await;
+    rupa_conformance::run_observed_cancelled_migration(connect().await).await;
+    rupa_conformance::run_observed_connection(DialectId::Postgres, &server.url, async |url| {
+        PgPool::connect_one(&DbConfig::new(url)).await
+    })
+    .await;
+    rupa_conformance::run_observed_connection_timeout(DialectId::Postgres, async |url| {
+        let pool = PoolConfig::default().acquire_timeout(Some(Duration::from_millis(100)));
+
+        PgPool::connect(&DbConfig::new(url).pool(pool)).await
+    })
+    .await;
+}
+
 /// A pooled connection whose transaction was dropped goes back dirty; the
 /// pool rolls it back before handing it out again.
 async fn dirty_connections_are_cleaned_on_return(url: &str) {
     use rupa::ExprOps as _;
-    use rupa::PoolConfig;
     use rupa::asynchronous::Pool;
     use rupa::asynchronous::Transactional;
     use rupa_conformance::Note;

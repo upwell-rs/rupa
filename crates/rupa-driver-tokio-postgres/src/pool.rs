@@ -26,15 +26,17 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
 use deadpool::managed::{self, Metrics, RecycleError, RecycleResult};
-use rupa_core::Postgres;
 use rupa_core::asynchronous::{Connect, OwnedTx, Pool, TxConnection};
 use rupa_core::config::{DbConfig, PoolConfig};
 use rupa_core::error::{ConnectError, DatabaseError};
 use rupa_core::exec::BoxFuture;
+use rupa_core::observe::{Slow, Work};
 use rupa_core::pool::deadpool::{self as glue, Expiry};
 use rupa_core::pool::{PoolStatus, Pooled};
+use rupa_core::{DialectId, Postgres};
 use tokio_postgres::tls::{MakeTlsConnect, TlsConnect};
 use tokio_postgres::{NoTls, Socket};
 
@@ -61,6 +63,7 @@ pub struct PgManager {
     connect: Arc<ConnectFn>,
     statement_cache_size: Option<usize>,
     expiry: Expiry,
+    slow: Slow,
 }
 
 impl PgManager {
@@ -95,6 +98,7 @@ impl PgManager {
             statement_cache_size: None,
             connect: Arc::new(connect),
             expiry: Expiry::default(),
+            slow: Slow::default(),
         }
     }
 
@@ -111,7 +115,18 @@ impl PgManager {
         self
     }
 
-    fn wrap(&self, conn: PgExecutor) -> PgExecutor {
+    /// Reports a connection's statement that takes `threshold` or longer as
+    /// slow (`None`: none is). A threshold in the config of [`PgPool::new`]
+    /// replaces this one. It has effect only with a feature that reports
+    /// statements (`tracing`).
+    pub fn slow_statement(mut self, threshold: Option<Duration>) -> Self {
+        self.slow = Slow::from(threshold);
+        self
+    }
+
+    fn wrap(&self, mut conn: PgExecutor) -> PgExecutor {
+        conn.slow = self.slow;
+
         match self.statement_cache_size {
             Some(size) => conn.with_statement_cache_size(size),
             None => conn,
@@ -131,6 +146,7 @@ impl fmt::Debug for PgManager {
             .field("dbname", &self.config.get_dbname())
             .field("user", &self.config.get_user())
             .field("expiry", &self.expiry)
+            .field("slow_statement", &self.slow)
             .finish_non_exhaustive()
     }
 }
@@ -140,8 +156,13 @@ impl managed::Manager for PgManager {
     type Error = PgError;
 
     async fn create(&self) -> Result<PgExecutor, PgError> {
-        let client = (self.connect)(self.config.clone()).await?;
-        Ok(self.wrap(PgExecutor::new(client)))
+        Work::Connection(DialectId::Postgres)
+            .awaited(async {
+                let client = (self.connect)(self.config.clone()).await?;
+
+                Ok(self.wrap(PgExecutor::new(client)))
+            })
+            .await
     }
 
     async fn recycle(&self, conn: &mut PgExecutor, metrics: &Metrics) -> RecycleResult<PgError> {
@@ -174,7 +195,9 @@ pub struct PgPool {
 impl PgPool {
     /// Builds a pool from `manager` with `config`'s sizing and timeouts, and
     /// opens the first connection (so bad credentials fail here).
-    pub async fn new(manager: PgManager, config: &PoolConfig) -> Result<Self, PgError> {
+    pub async fn new(mut manager: PgManager, config: &PoolConfig) -> Result<Self, PgError> {
+        manager.slow = manager.slow.in_pool(config);
+
         let manager = manager.expiry(Expiry::from_config(config));
         let pool = glue::builder(manager, config, config.max_size)
             .build()
@@ -254,5 +277,10 @@ fn manager(config: &DbConfig) -> Result<PgManager, ConnectError> {
     #[cfg(not(feature = "tls-rustls"))]
     let manager = PgManager::new(pg);
 
-    Ok(manager.statement_cache_size(statement_cache_size))
+    Ok(manager
+        .statement_cache_size(statement_cache_size)
+        .slow_statement(config.pool.slow_statement))
 }
+
+#[cfg(test)]
+mod tests;
