@@ -1,5 +1,6 @@
 use super::*;
 use crate::binary::VarBinary;
+use crate::value::ValueRef;
 use crate::varchar::VarChar;
 
 fn values<Id, K: IdArg<Id> + ?Sized>(key: &K, columns: usize) -> Result<Vec<Value>, KeyError> {
