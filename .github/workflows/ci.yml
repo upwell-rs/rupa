@@ -154,7 +154,7 @@ jobs:
       # The facade's runnable examples; `memory_repository_test` runs as a test above.
       - run: |
           set -e
-          for e in sqlite_crud sqlite_joins sqlite_dsl sqlite_repository sqlite_repository_tx sqlite_repository_crud; do
+          for e in sqlite_crud sqlite_joins sqlite_dsl sqlite_repository sqlite_repository_tx sqlite_repository_crud sqlite_model_writes; do
             cargo run -p rupa --example "$e" --features sqlite
           done
       # nextest doesn't run doctests.
