@@ -6,6 +6,7 @@ use std::ops::Deref;
 use super::{Guarded, TxCursor};
 use crate::connection::{DynConnection, DynPortal};
 use crate::error::{DatabaseError, TxError};
+use crate::exec::graph::Script;
 use crate::exec::{ExecError, Immediate, Outcome};
 use crate::ir::Statement;
 use crate::portal::Parts;
@@ -77,6 +78,15 @@ where
         self.guard
             .within(|| self.conn.execute_bound(bound, expect))
             .map_err(ExecError::into_error)
+    }
+
+    fn run_script_dyn<'a>(
+        &'a self,
+        script: &'a mut (dyn Script + Send),
+    ) -> Result<(), DatabaseError> {
+        let portal = self.conn.portal().ok_or(TxError::CannotStream)?;
+
+        self.guard.within(|| portal.run_script_dyn(script))
     }
 
     fn portal_dyn(&self) -> Option<&dyn DynPortal<Immediate>> {

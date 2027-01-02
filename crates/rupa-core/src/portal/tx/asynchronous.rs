@@ -8,6 +8,7 @@ use super::{Guarded, TxCursor};
 use crate::asynchronous::{Executor, Portal, Tx, TxConnection};
 use crate::connection::{DynConnection, DynPortal};
 use crate::error::{DatabaseError, TxError};
+use crate::exec::graph::Script;
 use crate::exec::{Awaited, BoxFuture, ExecError, Outcome};
 use crate::ir::Statement;
 use crate::portal::Parts;
@@ -88,6 +89,17 @@ where
                 .execute_bound(bound, expect)
                 .await
                 .map_err(ExecError::into_error)
+        }))
+    }
+
+    fn run_script_dyn<'a>(
+        &'a self,
+        script: &'a mut (dyn Script + Send),
+    ) -> BoxFuture<'a, Result<(), DatabaseError>> {
+        Box::pin(self.guard.awaited(async move {
+            let portal = self.conn.portal().ok_or(TxError::CannotStream)?;
+
+            portal.run_script_dyn(script).await
         }))
     }
 

@@ -109,15 +109,19 @@ pub mod __macro_support {
     #[cfg(feature = "async")]
     pub use crate::connection::PortalConnection;
     pub use crate::connection::complete_static;
+    #[cfg(any(feature = "sync", feature = "async"))]
+    pub use crate::connection::complete_write;
     pub use crate::connection::{
         Connection, DynConnection, DynPortal, OpenTransaction, RepoOn, TxEnd,
     };
     #[cfg(feature = "sync")]
     pub use crate::connection::{
-        complete_dyn, complete_now, complete_static_dyn, complete_static_now,
+        complete_dyn, complete_now, complete_static_dyn, complete_static_now, complete_write_dyn,
     };
     #[cfg(feature = "async")]
-    pub use crate::connection::{complete_dyn_awaited, complete_static_dyn_awaited};
+    pub use crate::connection::{
+        complete_dyn_awaited, complete_static_dyn_awaited, complete_write_dyn_awaited,
+    };
     pub use crate::cursor::{
         CursorRows, FixedColumn, GroupKey, JoinShape, RelationEdge, RelationKey, Side,
         SourceColumn, SourceKeys, cursor_unique, fixed_width, unique_order,

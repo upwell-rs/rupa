@@ -11,7 +11,9 @@ use crate::entity::{Entity, FromRow, Relation};
 use crate::error::{ResultError, WriteError};
 use crate::exec::graph::tests::{Conn, Events, Held, Order, Orders, Tokens, lines, order};
 use crate::exec::{ExecError, Execute, InsertOf, UpdateOf, Write, now};
+use crate::ir::SourceId;
 use crate::key::{KeyError, KeyWriter};
+use crate::model::Handles;
 use crate::prepared::RowRefs;
 use crate::row::Row;
 use crate::value::{Value, ValueRef};
@@ -116,10 +118,17 @@ impl Insertable<Orders> for Gift {
     }
 }
 
-/// The insert shape of a token, whose id a default of the database makes.
-struct NewToken;
+impl Handles for Tokens {
+    type Fields = ();
 
-impl Insertable<Tokens> for NewToken {
+    const FIELDS: () = ();
+
+    fn fields(_source: SourceId) {}
+}
+
+/// A token is its own insert shape, without the id: a default of the database
+/// makes that.
+impl Insertable<Tokens> for Tokens {
     const INSERT_COLUMNS: &'static [&'static str] = &["name"];
 
     fn insert_values(&self) -> impl Iterator<Item = ValueRef<'_>> {
@@ -321,12 +330,19 @@ fn mysql_gives_back_the_id_it_generates_for_a_zero() {
 
 #[test]
 fn mysql_refuses_the_id_of_a_generated_key_that_is_no_identity() {
-    let write = insert::<Tokens>().value(&NewToken).returning_id();
+    let id = insert::<Tokens>().value(&Tokens).returning_id();
+    let model = insert::<Tokens>().value(&Tokens).returning_model();
+    let refusals = [
+        refused_on(DialectId::MySql, id),
+        refused_on(DialectId::MySql, model),
+    ];
 
-    assert!(matches!(
-        refused_on(DialectId::MySql, write),
-        ResultError::Write(WriteError::KeyNotReturned { table }) if table == Tokens::TABLE
-    ));
+    for refusal in refusals {
+        assert!(matches!(
+            refusal,
+            ResultError::Write(WriteError::KeyNotReturned { table }) if table == Tokens::TABLE
+        ));
+    }
 }
 
 #[test]

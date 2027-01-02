@@ -8,6 +8,8 @@ use crate::error::WriteError;
 use crate::exec::Write;
 use crate::exec::graph::Graph;
 use crate::ir::{ColumnRef, ExprNode, Insert, Statement};
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::model::Part;
 use crate::query::{AffectedResult, Expect, Query, RowsResult};
 use crate::value::Value;
 
@@ -39,7 +41,8 @@ impl<E: Relation> InsertBuilder<E> {
     /// gives a [`Write`] of all its rows or none, which gives back the id of
     /// the model's own row unless one of its finishers asks for something
     /// else. Both have the finishers `returning_id`, `returning_one`,
-    /// `returning_all`, `returning` and `affected`.
+    /// `returning_all`, `returning`, `affected` and, for a model,
+    /// `returning_model`.
     ///
     /// # Panics
     ///
@@ -208,6 +211,31 @@ impl<E: Entity, V: Insertable<E>> InsertRows<E, V> {
         };
 
         Write::new(graph, E::Id::from_key)
+    }
+
+    /// Returns the whole of the one inserted model as it is stored, read back
+    /// by its key, with its joined and `#[loaded]` rows and what the database
+    /// generated. It works on every dialect, for a model that writes nothing
+    /// but its own row, and for the entity itself.
+    ///
+    /// The insert and the read run in one transaction, so a read that fails
+    /// undoes the insert. A model that its own joins leave out, such as one
+    /// whose `inner_join` finds no row, can't be read back, nor can one whose
+    /// supplied key the database changed without giving it back:
+    /// [`WriteError::NotReadBack`]. The key must be known, as for
+    /// [`returning_id`](Self::returning_id), and an insert of no row, or of
+    /// several, is refused with [`WriteError::NotOneRow`] in the same way.
+    ///
+    /// # Panics
+    ///
+    /// If `E`, an entity written by hand, names no key columns in
+    /// [`ID_COLUMNS`](Relation::ID_COLUMNS).
+    #[cfg(any(feature = "sync", feature = "async"))]
+    pub fn returning_model(self) -> Write<V>
+    where
+        V: Part<Base = E> + Send,
+    {
+        self.returning_id().reading_back()
     }
 
     /// Returns the one inserted row (see [`returning`](Self::returning)).

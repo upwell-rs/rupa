@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use rupa::asynchronous::{Blocking, Pool as _, SingleConnection};
+use rupa::core::__macro_support::complete_write_dyn_awaited;
 use rupa::fetch::Stream;
 use rupa::prelude::*;
 use rupa::sync::Portal;
@@ -208,4 +209,27 @@ fn every_executor_that_streams_lends_its_portal() {
         single_blocking.async_portal().is_none(),
         "but not one its connection doesn't have"
     );
+}
+
+/// What a `SingleConnection` lends is a connection too: a write runs on it in
+/// one checkout.
+#[test]
+fn a_lent_portal_runs_a_write() {
+    let single = SingleConnection::new(AsyncMemoryDb::from(db(1)));
+    let lent = single.async_portal().expect("the memory database streams");
+    let new = NewNote {
+        title: "n2".into(),
+        pinned: true,
+    };
+
+    let id = pollster::block_on(complete_write_dyn_awaited(
+        lent,
+        insert::<Note>().value(&new).returning_id(),
+    ));
+
+    assert_eq!(id.expect("inserts"), 2);
+
+    let note = pollster::block_on(get::<Note>(&2).execute(&single)).expect("reads");
+
+    assert_eq!(note.map(|note| note.title), Some(new.title));
 }

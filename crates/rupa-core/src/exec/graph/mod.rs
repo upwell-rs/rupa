@@ -35,7 +35,7 @@
 //! generates an id for it.
 
 #[cfg(feature = "async")]
-mod asynchronous;
+pub(crate) mod asynchronous;
 mod batch;
 mod columns;
 mod delete;
@@ -45,10 +45,14 @@ mod kept;
 mod keys;
 mod nested;
 mod op;
+#[cfg(any(feature = "sync", feature = "async"))]
+mod returning;
 mod row;
+#[cfg(any(feature = "sync", feature = "async"))]
+mod script;
 mod state;
 #[cfg(feature = "sync")]
-mod sync;
+pub(crate) mod sync;
 #[cfg(all(test, feature = "sync", feature = "async"))]
 pub(crate) mod tests;
 mod write;
@@ -56,5 +60,9 @@ mod yields;
 
 pub(crate) use kept::Kept;
 pub use keys::{Input, Link, NodeId, StoredColumn};
+#[cfg(any(feature = "sync", feature = "async"))]
+pub use returning::{Inserted, Many, OfModels, One};
+#[cfg(any(feature = "sync", feature = "async"))]
+pub use script::Script;
 pub use state::Graph;
 pub use write::{InsertOf, UpdateOf, Write};

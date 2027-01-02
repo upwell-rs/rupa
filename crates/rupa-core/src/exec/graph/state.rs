@@ -89,10 +89,17 @@ impl Graph {
         self.failed.get_or_insert(error);
     }
 
-    /// Updates `model`, and yields nothing. A model that can't be written
-    /// makes a graph that fails before anything is sent.
+    /// Updates `model`, whose own row is the root of the graph, and yields
+    /// nothing. A model that can't be written makes a graph that fails before
+    /// anything is sent.
     pub fn updating<E: Relation, M: NestedUpdate<E> + ?Sized>(model: &M) -> Self {
-        Self::build(|graph| model.update_in(graph, &[]).map(drop))
+        Self::build(|graph| {
+            let node = model.update_in(graph, &[])?;
+
+            graph.roots.push(node);
+
+            Ok(())
+        })
     }
 
     /// A graph of a write refused as it was asked for: it only fails with

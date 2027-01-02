@@ -15,7 +15,7 @@ pub(super) enum Odd {
     Fails,
     /// It writes or finds no row.
     NoRow,
-    /// It writes two rows.
+    /// It writes or finds two rows.
     TwoRows,
     /// It reads back `NULL`.
     Null,
@@ -118,6 +118,8 @@ impl sync::Executor for Conn {
             (Expect::Affected, Some(Odd::NoRow)) => Outcome::Affected(0),
             (Expect::Affected, Some(Odd::TwoRows)) => Outcome::Affected(2),
             (Expect::Affected, _) => Outcome::Affected(1),
+            (_, Some(Odd::NoRow)) => rows(Vec::new()),
+            (_, Some(Odd::TwoRows)) => rows(vec![vec![Value::I64(7)]; 2]),
             (_, Some(Odd::Null)) => row(vec![Value::Null(SqlType::I64)]),
             _ => row(vec![Value::I64(7)]),
         })

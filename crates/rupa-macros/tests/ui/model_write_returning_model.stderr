@@ -1,0 +1,79 @@
+error[E0271]: type mismatch resolving `<NewUser as Part>::Base == User`
+  --> tests/ui/model_write_returning_model.rs:20:42
+   |
+20 |     let _ = insert::<User>().value(&new).returning_model();
+   |                                          ^^^^^^^^^^^^^^^ expected `User`, found `NewUser`
+   |
+note: required by a bound in `InsertRows::<E, V>::returning_model`
+  --> $WORKSPACE/crates/rupa-core/src/builder/insert.rs
+   |
+   | impl<E: Entity, V: Insertable<E>> InsertRows<E, V> {
+...
+   |     pub fn returning_model(self) -> Write<V>
+   |     where
+   |         V: Part<Base = E> + Send,
+   |                 ^^^^^^^^ required by this bound in `InsertRows::<E, V>::returning_model`
+
+error[E0277]: `NewUser` can't fill a joined field
+  --> tests/ui/model_write_returning_model.rs:20:42
+   |
+20 |     let _ = insert::<User>().value(&new).returning_model();
+   |                                          ^^^^^^^^^^^^^^^ neither an entity nor a model
+   |
+help: the trait `rupa::Entity` is not implemented for `NewUser`
+  --> tests/ui/model_write_returning_model.rs:12:1
+   |
+12 | pub struct NewUser { name: String }
+   | ^^^^^^^^^^^^^^^^^^
+   = note: a `#[inner_join]` or `#[left_join]` field holds a `#[derive(Entity)]` or a `#[derive(Model)]` type
+help: the trait `rupa::Entity` is implemented for `User`
+  --> tests/ui/model_write_returning_model.rs:6:10
+   |
+ 6 | #[derive(Entity)]
+   |          ^^^^^^
+   = note: required for `NewUser` to implement `rupa::__macro_support::Part`
+note: required by a bound in `InsertRows::<E, V>::returning_model`
+  --> $WORKSPACE/crates/rupa-core/src/builder/insert.rs
+   |
+   | impl<E: Entity, V: Insertable<E>> InsertRows<E, V> {
+...
+   |     pub fn returning_model(self) -> Write<V>
+   |     where
+   |         V: Part<Base = E> + Send,
+   |            ^^^^^^^^^^^^^^ required by this bound in `InsertRows::<E, V>::returning_model`
+   = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `NewUser` can't fill a joined field
+  --> tests/ui/model_write_returning_model.rs:20:42
+   |
+20 |     let _ = insert::<User>().value(&new).returning_model();
+   |                                          ^^^^^^^^^^^^^^^ neither an entity nor a model
+   |
+help: the trait `rupa::__macro_support::Handles` is not implemented for `NewUser`
+  --> tests/ui/model_write_returning_model.rs:12:1
+   |
+12 | pub struct NewUser { name: String }
+   | ^^^^^^^^^^^^^^^^^^
+   = note: a `#[inner_join]` or `#[left_join]` field holds a `#[derive(Entity)]` or a `#[derive(Model)]` type
+help: the trait `rupa::__macro_support::Handles` is implemented for `User`
+  --> tests/ui/model_write_returning_model.rs:6:10
+   |
+ 6 | #[derive(Entity)]
+   |          ^^^^^^
+   = note: required for `NewUser` to implement `rupa::__macro_support::Part`
+note: required by a bound in `InsertRows::<E, V>::returning_model`
+  --> $WORKSPACE/crates/rupa-core/src/builder/insert.rs
+   |
+   | impl<E: Entity, V: Insertable<E>> InsertRows<E, V> {
+...
+   |     pub fn returning_model(self) -> Write<V>
+   |     where
+   |         V: Part<Base = E> + Send,
+   |            ^^^^^^^^^^^^^^ required by this bound in `InsertRows::<E, V>::returning_model`
+   = note: this error originates in the derive macro `Entity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0599]: no method named `returning_model` found for struct `UpdateBuilder<E>` in the current scope
+  --> tests/ui/model_write_returning_model.rs:23:44
+   |
+23 |     let _ = update::<User>().one(&renamed).returning_model();
+   |                                            ^^^^^^^^^^^^^^^ method not found in `UpdateBuilder<User>`

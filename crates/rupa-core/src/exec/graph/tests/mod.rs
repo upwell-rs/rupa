@@ -3,19 +3,20 @@
 
 mod cancels;
 mod fake;
+mod returning;
 mod runs;
 mod writes;
 
 use std::task::{Context, Poll, Waker};
 
-use super::state::tests::fixtures::row;
+use super::state::tests::fixtures::{row, rows};
 use super::{Graph, Write};
 use crate::asynchronous::{self, BoxExecutor, TxConnection as _};
 use crate::dialect::{DialectId, DynDialect};
 use crate::entity::{IdValues, Relation};
 use crate::error::{ResultError, TxError, WriteError};
 use crate::exec::tests::Fake;
-use crate::exec::{Awaited, Engine, Execute, Immediate, Outcome, now};
+use crate::exec::{Awaited, Engine, ExecError as _, Execute, Immediate, Outcome, now};
 use crate::ir::{Statement, TxStatement};
 use crate::lock::{LockKey, LockState};
 use crate::query::Expect;

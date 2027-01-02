@@ -30,6 +30,8 @@
 
 mod aggregate;
 mod column;
+#[cfg(any(feature = "sync", feature = "async"))]
+mod keyed;
 mod load;
 mod plan;
 mod query;
@@ -43,6 +45,8 @@ pub use aggregate::ModelAggregate;
 #[doc(hidden)]
 pub use aggregate::aggregate_field;
 pub use column::ModelColumn;
+#[cfg(any(feature = "sync", feature = "async"))]
+pub(crate) use keyed::KeyedRows;
 pub use load::LoadError;
 #[cfg(any(feature = "sync", feature = "async"))]
 pub(crate) use load::read_link;

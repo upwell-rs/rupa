@@ -60,3 +60,106 @@ pub async fn case_write_flat_model<E: Transactional>(e: &E) {
         ]
     );
 }
+
+/// A note of no key yet.
+pub(super) fn note(note: &str) -> CartNote {
+    CartNote {
+        id: None,
+        note: note.into(),
+    }
+}
+
+/// A model that writes only its own row gives itself back too, and so does
+/// an entity.
+pub async fn case_write_returns_a_flat_model<E: Transactional>(e: &E) {
+    let first = insert::<Cart>()
+        .value(&note("first"))
+        .returning_model()
+        .execute(e)
+        .await
+        .expect("inserts the cart");
+
+    assert_eq!(
+        first,
+        CartNote {
+            id: Some(1),
+            ..note("first")
+        }
+    );
+
+    let entity = Cart {
+        id: 0,
+        note: "second".into(),
+    };
+    let second = insert::<Cart>()
+        .value(&entity)
+        .returning_model()
+        .execute(e)
+        .await
+        .expect("inserts the cart");
+
+    assert_eq!(second, Cart { id: 2, ..entity });
+
+    let several = insert::<Cart>()
+        .values(&[note("a"), note("b")])
+        .returning_model()
+        .execute(e)
+        .await;
+
+    assert!(matches!(
+        result_error(several),
+        ResultError::Write(WriteError::NotOneRow { rows: 2, .. })
+    ));
+}
+
+/// The note of a cart as a group of its own, which is an insert shape too.
+#[derive(Debug, Clone, PartialEq, rupa::Insertable, rupa::Model)]
+#[insertable(entity = Cart)]
+#[model(entity = Cart)]
+pub struct GroupedNote {
+    #[group_by(note)]
+    note: String,
+}
+
+/// A note grouped by its key, since one field is an aggregate, which is an
+/// insert shape too.
+#[derive(Debug, Clone, PartialEq, rupa::Insertable, rupa::Model)]
+#[insertable(entity = Note)]
+#[model(entity = Note)]
+pub struct LongestNote {
+    title: String,
+    #[max(body)]
+    body: Option<String>,
+    pinned: bool,
+}
+
+/// A grouped model is read back as the group of its own row alone.
+pub async fn case_write_returns_a_grouped_model<E: Transactional>(e: &E) {
+    add(e, &note("same")).await;
+
+    let grouped = GroupedNote {
+        note: "same".into(),
+    };
+    let read = insert::<Cart>()
+        .value(&grouped)
+        .returning_model()
+        .execute(e)
+        .await
+        .expect("inserts the cart");
+
+    assert_eq!(read, grouped);
+
+    let longest = LongestNote {
+        title: "a".into(),
+        body: Some("b".into()),
+        pinned: false,
+    };
+    let read = insert::<Note>()
+        .value(&longest)
+        .returning_model()
+        .execute(e)
+        .await
+        .expect("inserts the note");
+
+    assert_eq!(read, longest);
+}

@@ -26,6 +26,7 @@ pub struct Consignment {
 #[entity(table = "consignment_items", schema = "conformance", insert)]
 pub struct ConsignmentItem {
     #[id]
+    #[column(references = Consignment)]
     pub consignment_id: i64,
     #[id]
     pub number: i64,

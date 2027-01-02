@@ -56,6 +56,13 @@ impl From<Op> for Step {
     }
 }
 
+impl Step {
+    /// Whether it updates a row of `table`.
+    pub(super) fn updates(&self, table: TableRef) -> bool {
+        matches!(&self.op, Op::Row(row) if row.updates(table))
+    }
+}
+
 /// A condition of an operation: what became of an earlier update. That of a
 /// skipped update never holds, so what depends on it is skipped too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

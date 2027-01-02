@@ -3,10 +3,17 @@
 use super::NodeId;
 use super::keys::Input;
 use super::op::{Op, Step};
+#[cfg(any(feature = "sync", feature = "async"))]
+use super::op::{ReadBack, Target};
 use super::row::Row;
 use super::state::Graph;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::dialect::DialectId;
 use crate::entity::Relation;
 use crate::value::Value;
+
+/// The value of a column of the row that the node is.
+type ReadColumn = fn(&mut Row, NodeId, &str) -> Input;
 
 impl Graph {
     /// How many models the graph inserts, those nested in them not counted.
@@ -21,12 +28,31 @@ impl Graph {
     ///
     /// If `E` has no key.
     pub(super) fn yield_keys<E: Relation>(&mut self) {
-        assert!(
-            !E::ID_COLUMNS.is_empty(),
-            "expected a table with a key to give back the id of a row of"
-        );
+        self.yield_ids::<E>(Row::column);
+    }
 
-        self.yield_roots(E::ID_COLUMNS.iter().copied(), Row::column);
+    /// Yields the ids to read the roots, rows of `E`, back by on `dialect`:
+    /// as the database stored them, which need not be as they were supplied.
+    ///
+    /// The id of a single root is the supplied one where reading the stored
+    /// one gives nothing: an update found its row by it, and without
+    /// `RETURNING` a `SELECT` would look for a new row by it.
+    ///
+    /// # Panics
+    ///
+    /// If `E` has no key.
+    #[cfg(any(feature = "sync", feature = "async"))]
+    pub(super) fn yield_read_keys<E: Relation>(&mut self, dialect: DialectId) {
+        let returns = Target::of(dialect).back == ReadBack::Returning;
+        let supplied = match self.roots.as_slice() {
+            [NodeId(root)] => !returns || self.steps[*root].updates(E::TABLE),
+            _ => false,
+        };
+
+        self.yield_ids::<E>(match supplied {
+            true => Row::column,
+            false => Row::stored,
+        });
     }
 
     /// Yields every column of the roots, rows of `E`, one row after the
@@ -38,9 +64,8 @@ impl Graph {
     /// If the graph updates or deletes rows of `E`.
     pub(super) fn yield_rows<E: Relation>(&mut self) {
         let changes = |step: &Step| match &step.op {
-            Op::Row(row) => row.updates(E::TABLE),
             Op::Delete(delete) => delete.deletes(E::TABLE),
-            Op::Batch(_) | Op::Linked(_) | Op::Refused(_) => false,
+            _ => step.updates(E::TABLE),
         };
 
         assert!(
@@ -58,10 +83,19 @@ impl Graph {
         self.yields = vec![Input::Value(Value::I64(count))];
     }
 
+    fn yield_ids<E: Relation>(&mut self, read: ReadColumn) {
+        assert!(
+            !E::ID_COLUMNS.is_empty(),
+            "expected a table with a key to give back the id of a row of"
+        );
+
+        self.yield_roots(E::ID_COLUMNS.iter().copied(), read);
+    }
+
     fn yield_roots(
         &mut self,
         columns: impl Iterator<Item = &'static str> + Clone,
-        read: fn(&mut Row, NodeId, &str) -> Input,
+        read: ReadColumn,
     ) {
         self.yields = Vec::new();
 

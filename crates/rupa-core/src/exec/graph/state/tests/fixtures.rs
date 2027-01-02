@@ -213,7 +213,7 @@ pub(super) fn key(id: i64) -> Outcome {
     row(vec![Value::I64(id)])
 }
 
-pub(super) fn rows(rows: Vec<Vec<Value>>) -> Outcome {
+pub(in crate::exec::graph) fn rows(rows: Vec<Vec<Value>>) -> Outcome {
     Outcome::Rows(Box::new(ValueRows::new(rows)))
 }
 

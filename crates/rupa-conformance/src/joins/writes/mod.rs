@@ -15,6 +15,7 @@ mod models;
 mod nested;
 mod owned;
 mod plain_sync;
+mod returning;
 
 use rupa::{ConstraintKind, ErrorKind, UpdateOf, UpdateValue, Write, WriteError};
 
@@ -31,3 +32,4 @@ pub use models::*;
 pub use nested::*;
 pub use owned::*;
 pub use plain_sync::{joined_writes_sync, loaded_writes_sync};
+pub use returning::*;

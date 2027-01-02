@@ -1,5 +1,9 @@
 //! A write that fails leaves nothing behind.
 
+use rupa::core::__macro_support::complete_write_dyn_awaited;
+use rupa::core::DynConnection;
+use rupa::core::exec::Awaited;
+
 use super::*;
 
 /// `cart` changed at every level, with a new code that another cart holds:
@@ -85,4 +89,42 @@ pub async fn case_write_inside_a_transaction<E: Transactional>(e: &E) {
     tx.rollback().await.expect("rolls back");
 
     assert_eq!(tables(e).await, committed);
+}
+
+/// Behind `&dyn DynConnection`, which names no type of the write, it is all
+/// or nothing as well: on the executor itself and on an open transaction.
+pub async fn case_write_through_a_dyn_connection<E: Transactional>(e: &E) {
+    let conn: &dyn DynConnection<Awaited> = e;
+    let id = complete_write_dyn_awaited(conn, insert::<Cart>().value(&new_cart("welcome")))
+        .await
+        .expect("inserts the cart");
+
+    assert_eq!(id, 1);
+
+    let before = tables(e).await;
+    let taken = insert::<Cart>().value(&new_cart("welcome"));
+    let written = complete_write_dyn_awaited(conn, taken.returning_model()).await;
+
+    assert_unique_violation(written);
+    assert_eq!(tables(e).await, before);
+
+    let tx = e.begin().await.expect("begins");
+    let conn: &dyn DynConnection<Awaited> = &tx;
+    let taken = insert::<Cart>().value(&new_cart("welcome"));
+
+    assert_unique_violation(complete_write_dyn_awaited(conn, taken).await);
+
+    let mut cart = load(&tx, 1).await;
+
+    cart.lines.truncate(1);
+
+    let write = update::<Cart>().one(&cart).returning_model();
+    let saved = complete_write_dyn_awaited(conn, write)
+        .await
+        .expect("saves the cart");
+
+    tx.commit().await.expect("commits");
+
+    assert_eq!(saved, cart);
+    assert_eq!(load(e, 1).await, cart);
 }

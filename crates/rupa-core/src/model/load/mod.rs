@@ -29,9 +29,9 @@ use super::traits::Part;
 
 pub(crate) use field::{chunk_len, params};
 pub(crate) use key::{Key, one_of, same_key};
-#[cfg(any(feature = "sync", feature = "async"))]
-pub(crate) use level::read_link;
 pub(crate) use level::{Chain, Hook, StreamLoads};
+#[cfg(any(feature = "sync", feature = "async"))]
+pub(crate) use level::{RowsOrPage, read_link};
 
 pub use level::{BatchLoads, Level};
 
@@ -223,7 +223,7 @@ fn unmarked(node: &ExprNode) -> &ExprNode {
 }
 
 /// The type of `R`'s column `name`.
-fn column_type<R: Relation>(name: &str) -> SqlType {
+pub(super) fn column_type<R: Relation>(name: &str) -> SqlType {
     column_named(R::COLUMNS, name)
         .map(|column| column.sql_type)
         .expect("a declared relation's columns are columns of its tables")

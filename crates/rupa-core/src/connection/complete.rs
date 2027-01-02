@@ -6,6 +6,8 @@ use std::future::Future;
 use crate::error::ResultError;
 #[cfg(feature = "sync")]
 use crate::exec::Immediate;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::exec::Write;
 use crate::key::KeyError;
 use crate::prepared::StaticQuery;
 #[cfg(feature = "sync")]
@@ -112,6 +114,24 @@ where
             Start::Owned(complete) => complete.await,
         }
     }
+}
+
+/// Runs `write` on a connection of either mode, all or nothing: what a
+/// repository's methods that write models with nested rows do. A sync
+/// connection's future is already complete, so its value is taken with
+/// `now`. Not public API.
+#[doc(hidden)]
+#[cfg(any(feature = "sync", feature = "async"))]
+pub async fn complete_write<C, R, W>(connection: &C, write: Write<R, W>) -> Result<R, C::Error>
+where
+    C: Connection + Sync + ?Sized,
+    R: Send,
+{
+    let mut program = write.finished();
+
+    connection.run_script(&mut program).await?;
+
+    Ok(program.into_result())
 }
 
 /// How [`complete_static`] runs a call: the statement built once with the

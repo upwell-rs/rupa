@@ -12,10 +12,12 @@ use super::DynPortal;
 use crate::error::DatabaseError;
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::error::ResultError;
+#[cfg(any(feature = "sync", feature = "async"))]
+use crate::exec::graph::Script;
 #[cfg(feature = "async")]
 use crate::exec::{Awaited, BoxFuture};
 #[cfg(any(feature = "sync", feature = "async"))]
-use crate::exec::{ExecError, Outcome, Step};
+use crate::exec::{ExecError, Outcome, Step, Write};
 #[cfg(feature = "sync")]
 use crate::exec::{Immediate, now};
 use crate::ir::Statement;
@@ -39,6 +41,9 @@ use crate::value::ValueRef;
 pub trait DynMode {
     /// What [`DynConnection::run_dyn`] returns.
     type Run<'a>;
+    /// What [`DynConnection::run_script_dyn`] returns.
+    #[doc(hidden)]
+    type Script<'a>;
     /// The boxed cursor [`DynPortal::cursor_dyn`] returns: it fails with a
     /// [`DatabaseError`](crate::error::DatabaseError).
     type Cursor<'a>;
@@ -47,12 +52,14 @@ pub trait DynMode {
 #[cfg(feature = "sync")]
 impl DynMode for Immediate {
     type Run<'a> = Result<Outcome, DatabaseError>;
+    type Script<'a> = Result<(), DatabaseError>;
     type Cursor<'a> = Box<dyn RowCursor<Error = DatabaseError> + 'a>;
 }
 
 #[cfg(feature = "async")]
 impl DynMode for Awaited {
     type Run<'a> = BoxFuture<'a, Result<Outcome, DatabaseError>>;
+    type Script<'a> = BoxFuture<'a, Result<(), DatabaseError>>;
     type Cursor<'a> = Box<dyn AsyncRowCursor<Error = DatabaseError> + 'a>;
 }
 
@@ -67,6 +74,12 @@ pub trait DynConnection<M: DynMode>: Sync {
 
     /// Runs a statement built once with the values of one call.
     fn run_bound_dyn<'a>(&'a self, bound: Bound<'a>, expect: Expect) -> M::Run<'a>;
+
+    /// Runs the statements of `script`: in one transaction, a savepoint on a
+    /// transaction, unless it is a single statement. Not public API.
+    #[doc(hidden)]
+    #[cfg(any(feature = "sync", feature = "async"))]
+    fn run_script_dyn<'a>(&'a self, script: &'a mut (dyn Script + Send)) -> M::Script<'a>;
 
     /// The connection as a [`DynPortal`] of mode `M`, when it streams in
     /// that mode: what a repository trait object's streamed methods read.
@@ -91,6 +104,13 @@ impl<C: Connection<Mode = Immediate> + Sync + ?Sized> DynConnection<Immediate> f
         expect: Expect,
     ) -> Result<Outcome, DatabaseError> {
         now(self.run_bound(bound, expect)).map_err(ExecError::into_error)
+    }
+
+    fn run_script_dyn<'a>(
+        &'a self,
+        script: &'a mut (dyn Script + Send),
+    ) -> Result<(), DatabaseError> {
+        now(self.run_script(script)).map_err(ExecError::into_error)
     }
 
     fn portal_dyn(&self) -> Option<&dyn DynPortal<Immediate>> {
@@ -122,6 +142,13 @@ impl<C: Connection + Sync + ?Sized> DynConnection<Awaited> for C {
                 .await
                 .map_err(ExecError::into_error)
         })
+    }
+
+    fn run_script_dyn<'a>(
+        &'a self,
+        script: &'a mut (dyn Script + Send),
+    ) -> BoxFuture<'a, Result<(), DatabaseError>> {
+        Box::pin(async move { self.run_script(script).await.map_err(ExecError::into_error) })
     }
 
     fn portal_dyn(&self) -> Option<&dyn DynPortal<Awaited>> {
@@ -281,4 +308,33 @@ pub async fn complete_static_dyn_awaited<R: QueryResult>(
         .await?;
 
     Ok(outcome.decode_for(built)?)
+}
+
+/// Runs `write` on a borrowed sync connection, all or nothing: what a sync
+/// repository trait object's methods that write models with nested rows do.
+#[cfg(feature = "sync")]
+#[doc(hidden)]
+pub fn complete_write_dyn<R: Send, W>(
+    connection: &dyn DynConnection<Immediate>,
+    write: Write<R, W>,
+) -> Result<R, DatabaseError> {
+    let mut program = write.finished();
+
+    connection.run_script_dyn(&mut program)?;
+
+    Ok(program.into_result())
+}
+
+/// [`complete_write_dyn`] on a borrowed async connection.
+#[cfg(feature = "async")]
+#[doc(hidden)]
+pub async fn complete_write_dyn_awaited<R: Send, W>(
+    connection: &dyn DynConnection<Awaited>,
+    write: Write<R, W>,
+) -> Result<R, DatabaseError> {
+    let mut program = write.finished();
+
+    connection.run_script_dyn(&mut program).await?;
+
+    Ok(program.into_result())
 }
