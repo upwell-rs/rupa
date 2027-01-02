@@ -1,0 +1,69 @@
+error[E0283]: type annotations needed
+  --> tests/ui/insert_entity_ambiguous.rs:30:13
+   |
+30 |     let _ = insert().values(&Row);
+   |             ^^^^^^ cannot infer type of the type parameter `E` declared on the function `insert`
+   |
+   = note: the type must implement `CanInsert`
+help: the following types implement trait `CanInsert`
+  --> tests/ui/../fixtures/mod.rs
+   |
+   | impl CanInsert for User {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^ `User`
+...
+   | impl CanInsert for Post {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^ `Post`
+note: required by a bound in `rupa_core::insert`
+  --> src/builder/insert.rs
+   |
+   | pub fn insert<E: Relation + CanInsert>() -> InsertBuilder<E> {
+   |                             ^^^^^^^^^ required by this bound in `insert`
+help: consider specifying a concrete type for the type parameter `E`
+   |
+30 |     let _ = insert::</* Type */>().values(&Row);
+   |                   ++++++++++++++
+
+error[E0283]: type annotations needed
+  --> tests/ui/insert_entity_ambiguous.rs:30:13
+   |
+30 |     let _ = insert().values(&Row);
+   |             ^^^^^^   ------ type must be known at this point
+   |             |
+   |             cannot infer type of the type parameter `E` declared on the function `insert`
+   |
+note: multiple `impl`s satisfying `Row: rupa_core::Insertable<_>` found
+  --> tests/ui/insert_entity_ambiguous.rs:12:1
+   |
+12 | impl Insertable<User> for Row {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+20 | impl Insertable<Post> for Row {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `Row` to implement `InsertValue<_>`
+help: consider specifying a concrete type for the type parameter `E`
+   |
+30 |     let _ = insert::</* Type */>().values(&Row);
+   |                   ++++++++++++++
+
+error[E0283]: type annotations needed
+  --> tests/ui/insert_entity_ambiguous.rs:31:13
+   |
+31 |     let _ = insert().values(&[Row, Row]);
+   |             ^^^^^^   ------ type must be known at this point
+   |             |
+   |             cannot infer type of the type parameter `E` declared on the function `insert`
+   |
+note: multiple `impl`s satisfying `Row: rupa_core::Insertable<_>` found
+  --> tests/ui/insert_entity_ambiguous.rs:12:1
+   |
+12 | impl Insertable<User> for Row {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+20 | impl Insertable<Post> for Row {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: required for `Row` to implement `InsertValue<_>`
+   = note: required for `&[Row; 2]` to implement `IntoInsertable<_, rupa_core::Many>`
+help: consider specifying a concrete type for the type parameter `E`
+   |
+31 |     let _ = insert::</* Type */>().values(&[Row, Row]);
+   |                   ++++++++++++++

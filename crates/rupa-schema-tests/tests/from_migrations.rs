@@ -113,7 +113,7 @@ fn rows_of_an_enum_and_its_set_read_back_equal() {
         .expect("migrations apply");
 
     let saved = insert::<tickets::Tickets>()
-        .value(&row)
+        .values(&row)
         .returning_one()
         .execute(&db)
         .expect("insert");
@@ -149,12 +149,12 @@ fn sets_the_application_wrote_read_back_as_the_same_labels() {
         .expect("migrations apply");
 
     let ticket = insert::<application::Ticket>()
-        .value(&ticket)
+        .values(&ticket)
         .returning_one()
         .execute(&db)
         .expect("insert the ticket");
     let task = insert::<application::Task>()
-        .value(&task)
+        .values(&task)
         .returning_one()
         .execute(&db)
         .expect("insert the task");

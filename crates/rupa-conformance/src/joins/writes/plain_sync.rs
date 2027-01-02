@@ -10,12 +10,12 @@ use super::*;
 /// everything as it was.
 pub fn loaded_writes_sync<E: Transactional>(e: &E) {
     let row = insert::<Cart>()
-        .value(&new_cart("welcome"))
+        .values(&new_cart("welcome"))
         .returning_one()
         .execute(e)
         .expect("inserts the cart");
     let id = insert::<Cart>()
-        .value(&new_cart("other"))
+        .values(&new_cart("other"))
         .returning_id()
         .execute(e)
         .expect("inserts the cart");
@@ -43,7 +43,7 @@ pub fn loaded_writes_sync<E: Transactional>(e: &E) {
     cart.codes = vec![code("extra", 5)];
 
     update::<Cart>()
-        .one(&cart)
+        .values(&cart)
         .execute(e)
         .expect("saves the cart");
 
@@ -59,7 +59,7 @@ pub fn loaded_writes_sync<E: Transactional>(e: &E) {
     failing.lines.clear();
     failing.codes.push(code("other", 1));
 
-    assert_unique_violation(update::<Cart>().one(&failing).execute(e));
+    assert_unique_violation(update::<Cart>().values(&failing).execute(e));
     assert_eq!(load(e, 1), cart);
 }
 
@@ -68,7 +68,7 @@ pub fn loaded_writes_sync<E: Transactional>(e: &E) {
 /// everything as it was.
 pub fn joined_writes_sync<E: Transactional>(e: &E) {
     let id = insert::<CartOrder>()
-        .value(&new_order())
+        .values(&new_order())
         .execute(e)
         .expect("inserts the order");
     let mut order = load_order(e, id);
@@ -86,7 +86,7 @@ pub fn joined_writes_sync<E: Transactional>(e: &E) {
     order.buyer = buyer(1, "Bea", Some(address(1, "Malmö")));
 
     update::<CartOrder>()
-        .one(&order)
+        .values(&order)
         .execute(e)
         .expect("saves the order");
 
@@ -95,7 +95,7 @@ pub fn joined_writes_sync<E: Transactional>(e: &E) {
     order.payer = Some(buyer(None, "Cid", None));
 
     let saved = update::<CartOrder>()
-        .one(&order)
+        .values(&order)
         .returning_model()
         .execute(e)
         .expect("saves the order");
@@ -111,7 +111,7 @@ pub fn joined_writes_sync<E: Transactional>(e: &E) {
         ..order.clone()
     };
 
-    assert_not_linked(update::<CartOrder>().one(&refused).execute(e));
+    assert_not_linked(update::<CartOrder>().values(&refused).execute(e));
     assert_eq!(load_order(e, id), order);
 }
 

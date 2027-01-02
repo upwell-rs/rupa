@@ -20,7 +20,7 @@ pub async fn case_write_a_row_of_another_parent<E: Transactional>(e: &E) {
         note: "changed".into(),
         lines,
     };
-    let written = update::<Cart>().one(&keeping).execute(e).await;
+    let written = update::<Cart>().values(&keeping).execute(e).await;
 
     assert_not_found(written);
     assert_eq!(tables(e).await, before);
@@ -32,7 +32,7 @@ pub async fn case_write_a_row_of_another_parent<E: Transactional>(e: &E) {
 
     taking.codes.push(code("welcome", 99));
 
-    let written = update::<Cart>().one(&taking).execute(e).await;
+    let written = update::<Cart>().values(&taking).execute(e).await;
 
     assert_unique_violation(written);
     assert_eq!(tables(e).await, before);
@@ -137,7 +137,7 @@ pub async fn case_write_a_moved_row_is_refused<E: Transactional>(e: &E) {
 
     remarked.lines[1].marks.push(mark);
 
-    let written = update::<Cart>().one(&remarked).execute(e).await;
+    let written = update::<Cart>().values(&remarked).execute(e).await;
 
     assert_not_found(written);
     assert_eq!(tables(e).await, before);
@@ -147,7 +147,7 @@ pub async fn case_write_a_moved_row_is_refused<E: Transactional>(e: &E) {
         note: "changed".into(),
         lines: vec![second.lines.remove(1), first.lines.remove(0)],
     };
-    let written = update::<Cart>().one(&adopting).execute(e).await;
+    let written = update::<Cart>().values(&adopting).execute(e).await;
 
     assert_not_found(written);
     assert_eq!(tables(e).await, before);

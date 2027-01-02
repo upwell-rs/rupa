@@ -5,7 +5,7 @@ use super::*;
 /// Updates the row of `cart`, and gives how many rows it matched.
 async fn change<E: Executor>(e: &E, cart: &CartNote) -> u64 {
     update::<Cart>()
-        .one(cart)
+        .values(cart)
         .affected()
         .execute(e)
         .await
@@ -73,7 +73,7 @@ pub(super) fn note(note: &str) -> CartNote {
 /// an entity.
 pub async fn case_write_returns_a_flat_model<E: Transactional>(e: &E) {
     let first = insert::<Cart>()
-        .value(&note("first"))
+        .values(&note("first"))
         .returning_model()
         .execute(e)
         .await
@@ -92,24 +92,13 @@ pub async fn case_write_returns_a_flat_model<E: Transactional>(e: &E) {
         note: "second".into(),
     };
     let second = insert::<Cart>()
-        .value(&entity)
+        .values(&entity)
         .returning_model()
         .execute(e)
         .await
         .expect("inserts the cart");
 
     assert_eq!(second, Cart { id: 2, ..entity });
-
-    let several = insert::<Cart>()
-        .values(&[note("a"), note("b")])
-        .returning_model()
-        .execute(e)
-        .await;
-
-    assert!(matches!(
-        result_error(several),
-        ResultError::Write(WriteError::NotOneRow { rows: 2, .. })
-    ));
 }
 
 /// The note of a cart as a group of its own, which is an insert shape too.
@@ -141,7 +130,7 @@ pub async fn case_write_returns_a_grouped_model<E: Transactional>(e: &E) {
         note: "same".into(),
     };
     let read = insert::<Cart>()
-        .value(&grouped)
+        .values(&grouped)
         .returning_model()
         .execute(e)
         .await
@@ -155,7 +144,7 @@ pub async fn case_write_returns_a_grouped_model<E: Transactional>(e: &E) {
         pinned: false,
     };
     let read = insert::<Note>()
-        .value(&longest)
+        .values(&longest)
         .returning_model()
         .execute(e)
         .await

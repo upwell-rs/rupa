@@ -9,7 +9,7 @@ fn main() {
     let foreign: Column<Other, String, Scalar> =
         Column::scalar_in(rupa_core::ir::TableRef::new("o"), "email");
     let _ = insert::<User>()
-        .value(&User::sample())
+        .values(&User::sample())
         .on_conflict(foreign)
         .do_nothing();
 }

@@ -26,26 +26,6 @@ pub enum WriteError {
         /// The table.
         table: TableRef,
     },
-    /// `update::<E>().one(..)` was given a model with nested rows on a
-    /// builder that already had assignments or a filter, which such an update
-    /// can't take. Raised before anything is sent.
-    #[error(
-        "the update of `{table}` can't combine a model with nested rows with `set`, `apply`, \
-         `filter` or another `one`"
-    )]
-    Combined {
-        /// The table.
-        table: TableRef,
-    },
-    /// The id of the one inserted row was asked of an insert of another
-    /// number of rows. Raised before anything is sent.
-    #[error("the insert into `{table}` gives back the id of one row, but it has {rows} rows")]
-    NotOneRow {
-        /// The table.
-        table: TableRef,
-        /// How many rows the insert has, those nested in them not counted.
-        rows: usize,
-    },
     /// The statement writing a row wrote none: no row has the key, or the
     /// one that has it belongs to another parent.
     #[error("no row of `{table}` was written: it does not exist, or belongs to another parent")]
@@ -78,6 +58,14 @@ pub enum WriteError {
          database changed its key"
     )]
     NotReadBack {
+        /// The table.
+        table: TableRef,
+    },
+    /// `returning_model` was asked of several updated models of which two or
+    /// more name the same row, so each can't be given the row it wrote. The
+    /// write is rolled back.
+    #[error("several models written to `{table}` name the same row, so they can't be read back")]
+    SameRow {
         /// The table.
         table: TableRef,
     },

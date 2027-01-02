@@ -1,6 +1,6 @@
 //! Runs the observation cases in order.
 
-use super::{failing_streams, locks, statements, streams, transactions};
+use super::{failing_streams, locks, nested, statements, streams, transactions};
 
 /// Runs the observation cases on one mode's executor, over an empty
 /// conformance schema, and `slow_statement` on `slow`.
@@ -27,6 +27,8 @@ macro_rules! run_cases {
         run!($e: failing_streams::a_stream_that_fails_while_it_runs);
         run!($e: failing_streams::a_stream_that_fails_after_its_first_rows);
         run!($e: transactions::a_security_context);
+        run!($e: nested::a_write_of_nested_rows);
+        run!($e: nested::a_write_of_nested_rows_undone);
         run!($e: locks::an_application_lock);
         run!($e: locks::an_owed_lock_release);
         run!($e: locks::a_lock_release_owed_to_a_stream);

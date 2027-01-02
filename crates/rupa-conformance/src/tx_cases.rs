@@ -21,7 +21,7 @@ async fn titles<E: Executor>(e: &E) -> Vec<String> {
 
 async fn add<E: Executor>(e: &E, title: &str) {
     insert::<Note>()
-        .value(&note(title))
+        .values(&note(title))
         .affected()
         .execute(e)
         .await
@@ -157,7 +157,7 @@ pub async fn tx_closure_commits_or_rolls_back<E: Transactional>(e: &E) {
     let ok: Result<u64, Abort<E::Error>> = e
         .transaction(async |tx: &E::Tx<'_>| {
             Ok(insert::<Note>()
-                .value(&note("ok"))
+                .values(&note("ok"))
                 .affected()
                 .execute(tx)
                 .await?)
@@ -168,7 +168,7 @@ pub async fn tx_closure_commits_or_rolls_back<E: Transactional>(e: &E) {
     let aborted: Result<(), Abort<E::Error>> = e
         .transaction(async |tx: &E::Tx<'_>| {
             insert::<Note>()
-                .value(&note("aborted"))
+                .values(&note("aborted"))
                 .affected()
                 .execute(tx)
                 .await?;
@@ -198,7 +198,7 @@ pub async fn tx_read_only_rejects_writes<E: Transactional>(e: &E) {
         .unwrap();
     assert_eq!(titles(&tx).await, ["a"], "reads work");
     let write = insert::<Note>()
-        .value(&note("b"))
+        .values(&note("b"))
         .affected()
         .execute(&tx)
         .await;

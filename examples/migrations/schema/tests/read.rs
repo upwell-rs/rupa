@@ -13,7 +13,7 @@ fn notes_and_tags_read_back_through_the_generated_entities() {
     database.apply(&catalog).expect("migrations apply");
 
     let note = insert::<Note>()
-        .value(&Note {
+        .values(&Note {
             id: 0,
             title: "Groceries".to_owned(),
             slug: None,
@@ -23,7 +23,7 @@ fn notes_and_tags_read_back_through_the_generated_entities() {
         .execute(&database)
         .expect("insert a note");
     let tag = insert::<Tag>()
-        .value(&Tag {
+        .values(&Tag {
             id: 0,
             note_id: note.id,
             label: "home".to_owned(),

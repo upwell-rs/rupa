@@ -54,10 +54,14 @@ pub(super) fn write_busy<H: Harness>(h: &H) {
         state: JobState::Busy,
     };
 
-    wait!(h, insert::<Job>().value(&job).affected().execute(&session)).expect("the job is written");
+    wait!(h, insert::<Job>().values(&job).affected().execute(&session))
+        .expect("the job is written");
     wait!(
         h,
-        insert::<Draft>().value(&draft).affected().execute(&session)
+        insert::<Draft>()
+            .values(&draft)
+            .affected()
+            .execute(&session)
     )
     .expect("the draft is written");
 }
@@ -164,7 +168,7 @@ pub(super) fn case_an_enum_changes_with_its_columns_on_every_engine<H: Harness>(
     wait!(
         h,
         insert::<Work>()
-            .value(&late)
+            .values(&late)
             .affected()
             .execute(&h.connect())
     )

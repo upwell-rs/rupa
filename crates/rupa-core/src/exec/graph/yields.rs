@@ -10,15 +10,19 @@ use super::state::Graph;
 #[cfg(any(feature = "sync", feature = "async"))]
 use crate::dialect::DialectId;
 use crate::entity::Relation;
-use crate::value::Value;
 
 /// The value of a column of the row that the node is.
 type ReadColumn = fn(&mut Row, NodeId, &str) -> Input;
 
 impl Graph {
-    /// How many models the graph inserts, those nested in them not counted.
-    pub(super) fn roots(&self) -> usize {
-        self.roots.len()
+    /// How many of the roots a graph that has run wrote: all but the updates
+    /// that found no row.
+    #[cfg(any(feature = "sync", feature = "async"))]
+    pub(super) fn written(&self) -> usize {
+        self.roots
+            .iter()
+            .filter(|root| !self.steps[root.0].op.is_missing())
+            .count()
     }
 
     /// Yields the ids of the roots, rows of `E`, one after the other: as the
@@ -74,13 +78,6 @@ impl Graph {
         );
 
         self.yield_roots(E::COLUMNS.iter().map(|column| column.name), Row::stored);
-    }
-
-    /// Yields how many roots there are.
-    pub(super) fn yield_count(&mut self) {
-        let count = i64::try_from(self.roots.len()).expect("a graph holds fewer than 2^63 rows");
-
-        self.yields = vec![Input::Value(Value::I64(count))];
     }
 
     fn yield_ids<E: Relation>(&mut self, read: ReadColumn) {

@@ -11,6 +11,7 @@
 #![warn(missing_docs)]
 
 pub mod aggregate;
+mod arity;
 #[cfg(feature = "async")]
 pub mod asynchronous;
 pub mod binary;
@@ -90,10 +91,12 @@ pub mod __macro_support {
     pub use crate::__private::*;
     pub use crate::aggregate::rows::{FinishRows, RowsOf, SortBy, SortRows};
     pub use crate::aggregate::{avg, count, count_all, count_distinct, max, min, sum};
+    pub use crate::arity::Many;
     #[cfg(feature = "async")]
     pub use crate::builder::upsert_entity;
     pub use crate::builder::{
-        InsertValue, UpdateBuilder, UpdateValue, insert_all_nested, insert_nested, update_nested,
+        InsertValue, UpdateValue, insert_all_nested, insert_nested, update_all_nested,
+        update_nested,
     };
     pub use crate::builder::{delete, get, get_slots, insert, raw, select, update};
     pub use crate::capability::{
@@ -176,8 +179,8 @@ pub mod __macro_support {
     pub use crate::query::Query;
     #[cfg(any(feature = "sync", feature = "async"))]
     pub use crate::repo::{
-        Affected, InsertQuery, ManyIds, OneId, Returned, Run, begin, insert_every, insert_once,
-        insert_one, insert_query, listed, update_one,
+        Affected, Ids, InsertQuery, Returned, Run, begin, insert_once, insert_query, insert_values,
+        listed, update_values,
     };
     pub use crate::repo::{DynRepository, ErrInto, RepoIter};
     #[cfg(feature = "async")]
@@ -209,9 +212,11 @@ pub use aggregate::{
     Averageable, CountAll, Countable, MinMax, Summable, avg, count, count_all, count_distinct, max,
     min, sum,
 };
+pub use arity::{Arity, Many, One};
 pub use binary::{BytesTooLong, VarBinary};
 pub use builder::{
-    ExcludedJson, InsertValue, UpdateValue, delete, excluded, get, insert, raw, select, update,
+    ExcludedJson, InsertValue, IntoInsertable, IntoUpdatable, UpdateValue, delete, excluded, get,
+    insert, raw, select, update,
 };
 pub use capability::{
     CanDelete, CanGet, CanInsert, CanUpdateColumns, Insertable, Keyed, NoKey, RowKey, Updatable,

@@ -1,0 +1,48 @@
+error[E0599]: no method named `returning_one` found for struct `InsertRows<User, User, rupa_core::Many>` in the current scope
+  --> tests/ui/insert_several_as_one.rs:10:64
+   |
+10 |     let _ = insert().values(&[User::sample(), User::sample()]).returning_one();
+   |                                                                ^^^^^^^^^^^^^
+   |
+help: there is a method `returning` with a similar name
+   |
+10 -     let _ = insert().values(&[User::sample(), User::sample()]).returning_one();
+10 +     let _ = insert().values(&[User::sample(), User::sample()]).returning();
+   |
+
+error[E0599]: no method named `returning_one` found for struct `InsertRows<User, User, rupa_core::Many>` in the current scope
+  --> tests/ui/insert_several_as_one.rs:11:50
+   |
+11 |     let _ = insert().values(&user).values(&user).returning_one();
+   |                      -------------               ^^^^^^^^^^^^^
+   |                      |
+   |                      method `returning_one` is available on `InsertRows<User, User>`
+   |
+help: there is a method `returning` with a similar name
+   |
+11 -     let _ = insert().values(&user).values(&user).returning_one();
+11 +     let _ = insert().values(&user).values(&user).returning();
+   |
+
+error[E0599]: no method named `outcome` found for struct `Upsert<User, User, rupa_core::Many>` in the current scope
+  --> tests/ui/insert_several_as_one.rs:12:83
+   |
+12 |     let _ = insert().values(&[User::sample()]).on_conflict(User::ID).do_nothing().outcome();
+   |                                                                                   ^^^^^^^ method not found in `Upsert<User, User, rupa_core::Many>`
+   |
+   = note: the method was found for `Upsert<E, V>`
+
+error[E0277]: `User` can't be inserted into `_`
+  --> tests/ui/insert_several_as_one.rs:13:22
+   |
+13 |     let _ = insert().values(user);
+   |                      ^^^^^^ not a value of `_`, nor several
+   |
+help: the trait `IntoInsertable<_, rupa_core::Many>` is not implemented for `User`
+  --> tests/ui/../fixtures/mod.rs
+   |
+   | pub struct User {
+   | ^^^^^^^^^^^^^^^
+   = note: `.values(..)` takes a reference to one value, or a slice, array, `Vec` or iterator of references to several
+   = note: a value derives `Insertable` with `#[insertable(entity = _)]`, or `Model` with `#[model(entity = _, insert)]`; `insert` in the options of `#[entity(..)]` inserts whole rows
+   = note: a `Model` with `insert(parent = ..)` is inserted only as a `#[loaded(insert)]` field of its parent's model

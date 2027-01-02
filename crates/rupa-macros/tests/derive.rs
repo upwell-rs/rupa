@@ -145,7 +145,7 @@ fn entity_metadata() {
 fn companion_insert_returns_generated_values() {
     let db = db();
     let ada: User = insert::<User>()
-        .value(&new_user("ada@x"))
+        .values(&new_user("ada@x"))
         .returning_one()
         .execute(&db)
         .unwrap();
@@ -179,7 +179,7 @@ fn one_model_insert_skips_generated_columns() {
         version: 0, // ignored: generated
     };
     let saved = insert::<User>()
-        .value(&draft)
+        .values(&draft)
         .returning_one()
         .execute(&db)
         .unwrap();
@@ -197,12 +197,12 @@ fn one_model_insert_skips_generated_columns() {
 fn get_update_and_delete() {
     let db = db();
     let mut user = insert::<User>()
-        .value(&new_user("ada@x"))
+        .values(&new_user("ada@x"))
         .returning_one()
         .execute(&db)
         .unwrap();
     insert::<User>()
-        .value(&new_user("bob@x"))
+        .values(&new_user("bob@x"))
         .affected()
         .execute(&db)
         .unwrap();
@@ -213,7 +213,11 @@ fn get_update_and_delete() {
     // Full-entity update by id.
     user.email = "ada@new".into();
     assert_eq!(
-        update::<User>().one(&user).affected().execute(&db).unwrap(),
+        update::<User>()
+            .values(&user)
+            .affected()
+            .execute(&db)
+            .expect("updates"),
         1
     );
     assert_eq!(
@@ -228,7 +232,7 @@ fn get_update_and_delete() {
         prefs: None,
     };
     update::<User>()
-        .one(&patch)
+        .values(&patch)
         .affected()
         .execute(&db)
         .unwrap();

@@ -2,78 +2,114 @@
 
 use std::marker::PhantomData;
 
-use crate::capability::{CanUpdateColumns, RowKey, Updatable, shape_key};
-use crate::column::__private::with_values;
+use crate::capability::{CanUpdateColumns, RowKey, Updatable, set_values, shape_key};
 use crate::column::{Column, SetExpr, SetValue};
 use crate::entity::Relation;
-use crate::error::WriteError;
-use crate::exec::graph::Graph;
-use crate::exec::{UpdateOf, Write};
 use crate::expr::IntoExpr;
 use crate::ir::{ExprNode, Statement, Update};
 use crate::key::{KeyError, KeyRefs};
-use crate::model::NestedUpdate;
 use crate::query::{AffectedResult, Expect, Query};
 use crate::scope::Within;
 
-use super::value::UpdateValue;
+use super::value::IntoUpdatable;
 use super::{and_filter, keyed_filter, slot_filter, slots};
 
-/// Starts an update of `E` rows, an entity or a `rupa::table!` relation;
-/// set columns with `one` or `apply` (an [`Updatable<E>`] shape), or with
-/// `set` or `set_expr` (the table's `update_columns` capability), and
-/// restrict it with `filter`. `one` also takes a model with nested rows,
-/// alone, and writes them all ([`UpdateValue<E>`]).
-pub fn update<E: Relation>() -> UpdateBuilder<E> {
-    UpdateBuilder {
-        update: Update {
-            table: E::TABLE,
-            set: Vec::new(),
-            filter: None,
-        },
-        refused: None,
-        _e: PhantomData,
-    }
+/// Starts an update of `E` rows, an entity or a `rupa::table!` relation:
+/// with [`values`](UpdateBuilder::values), the rows that one value or several
+/// identify ([`IntoUpdatable<E>`]), or with `apply` (an [`Updatable<E>`]
+/// shape), `set` and `set_expr` (the table's `update_columns` capability),
+/// restricted by `filter`.
+///
+/// `E` is inferred from the values, as in `update().values(&user)`, unless
+/// their type writes to several entities: then name it, `update::<User>()`.
+pub fn update<E: Relation>() -> UpdateBuilder<E, Fresh> {
+    UpdateBuilder::new()
 }
 
-/// An update being built, of assignments and a filter.
+/// An update that holds nothing yet, as [`update`] starts it: it still takes
+/// [`values`](UpdateBuilder::values).
+#[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
+pub enum Fresh {}
+
+/// An update that holds assignments or a filter. It has no `values`: a model
+/// with nested rows, or several values, alone say what is written, and one
+/// value comes before what is added to it, as in
+/// `update::<E>().values(&value).filter(..)`.
+#[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
+pub enum Started {}
+
+/// An update being built, of assignments and a filter. `S` is [`Fresh`]
+/// until it holds any.
 #[derive(Debug, Clone)]
 #[must_use = "an update does nothing until it is built into a query and executed"]
-pub struct UpdateBuilder<E> {
+pub struct UpdateBuilder<E, S = Started> {
     update: Update,
     refused: Option<KeyError>,
-    _e: PhantomData<fn() -> E>,
+    _p: PhantomData<fn() -> (E, S)>,
 }
 
-impl<E: Relation> UpdateBuilder<E> {
-    /// Updates the row `value` identifies, with the rows nested in it if it
-    /// is a model that writes some.
+impl<E: Relation> UpdateBuilder<E, Fresh> {
+    /// Updates the row or rows that one value or several identify: `&value`,
+    /// or a slice, array, `Vec` or iterator of references
+    /// ([`IntoUpdatable<E>`]).
     ///
-    /// An [`Updatable<E>`] shape with a key (a full entity, or a patch with an
-    /// id) gives this builder back, to take further assignments and filters
-    /// and to count the rows it matched. A key that cannot identify a row (a
-    /// hand-written [`Updatable::write_key`] refusing it) makes the query fail
-    /// with [`ResultError::Key`](crate::ResultError::Key) before it runs, so
-    /// nothing is updated.
+    /// One [`Updatable<E>`] shape with a key (a full entity, or a patch with
+    /// an id) gives an [`UpdateBuilder`], to take further assignments and
+    /// filters and to count the rows it matched. A key that cannot identify a
+    /// row (a hand-written [`Updatable::write_key`] refusing it) makes the
+    /// query fail with [`ResultError::Key`](crate::ResultError::Key) before it
+    /// runs, so nothing is updated.
     ///
-    /// A model with nested rows gives a [`Write`] of all its rows or none. It
-    /// alone says what is written: after `set`, `set_expr`, `apply`, `filter`
-    /// or another `one`, the write fails with [`WriteError::Combined`] before
-    /// anything is sent, or with the error of a key refused before. A row
-    /// that does not exist is [`WriteError::NotFound`], and a model whose key
-    /// is `None` is [`WriteError::NoKey`]. `returning_model` asks it for the
-    /// model as it is stored then; an update of a shape can't give that back.
+    /// Several shapes give a [`Write`](crate::Write) of all of them or none,
+    /// one statement for each, in order. It gives back how many rows they
+    /// matched: as for one, a value whose row does not exist is no error, and
+    /// counts for nothing. One that sets no column counts if its row exists.
+    ///
+    /// Models with nested rows, one or several, give a
+    /// [`Write`](crate::Write) of all their rows or none. A row that does not
+    /// exist is [`WriteError::NotFound`](crate::WriteError::NotFound).
+    /// `returning_model` asks it for the model or models as they are stored
+    /// then; an update of shapes can't give that back.
+    ///
+    /// In a [`Write`](crate::Write), a value whose key is `None` is
+    /// [`WriteError::NoKey`](crate::WriteError::NoKey), and one without values
+    /// sends nothing.
     ///
     /// # Panics
     ///
     /// If a shape does not give one value per column, as its [`Updatable`]
     /// impl must.
-    pub fn one<V: UpdateValue<E>>(self, value: &V) -> V::Update {
-        V::update(self, value)
+    pub fn values<N, V: IntoUpdatable<E, N>>(self, values: V) -> V::Update {
+        values.update()
     }
 
-    /// [`one`](Self::one) of a shape.
-    pub(super) fn one_shape<V: Updatable<E>>(mut self, value: &V) -> Self
+    /// [`values`](Self::values) of one shape built once: each column of `V`
+    /// set to slot `n`, in order, then the id columns equal to the slots
+    /// after, which a call binds to the value's assignments and key
+    /// ([`update_row`](crate::capability::update_row)). Not public API.
+    #[doc(hidden)]
+    pub fn value_slots<V: Updatable<E>>(self) -> UpdateBuilder<E>
+    where
+        V::Key: RowKey,
+    {
+        let set = V::SET_COLUMNS.len();
+        let mut started = self.started();
+
+        started
+            .update
+            .set
+            .extend(V::SET_COLUMNS.iter().copied().zip(slots(0, set)));
+        started.update.filter = Some(slot_filter::<E>(set));
+
+        started
+    }
+}
+
+impl<E: Relation> UpdateBuilder<E> {
+    /// The update of the row that `value` identifies.
+    pub(super) fn of<V: Updatable<E>>(value: &V) -> Self
     where
         V::Key: RowKey,
     {
@@ -81,42 +117,43 @@ impl<E: Relation> UpdateBuilder<E> {
             E::ID_COLUMNS,
             shape_key::<E, V>(value).map(KeyRefs::into_owned),
         );
+        let mut started = Self::new();
 
-        self.push_values(value);
-        and_filter(&mut self.update.filter, filter);
-        self.refused = self.refused.or(refused);
-        self
+        started.push_values(value);
+        started.update.filter = Some(filter);
+        started.refused = refused;
+
+        started
     }
 
-    /// [`one`](Self::one) of a model with nested rows, which this builder
-    /// must hold nothing besides.
-    pub(super) fn one_nested<M: NestedUpdate<E>>(self, model: &M) -> Write<(), UpdateOf<E, M>> {
-        let bare = self.update.set.is_empty() && self.update.filter.is_none();
-        let graph = match self.refused {
-            Some(refused) => Graph::failing(refused.into()),
-            None if !bare => Graph::failing(WriteError::Combined { table: E::TABLE }.into()),
-            None => Graph::updating::<E, _>(model),
-        };
-
-        Write::new(graph, |_| Ok(()))
-    }
-
-    /// [`one`](Self::one) of a shape built once: each column of `V` set to slot `n`, in
-    /// order, then the id columns equal to the slots after, which a call
-    /// binds to the value's assignments and key
-    /// ([`update_row`](crate::capability::update_row)). Not public API.
-    #[doc(hidden)]
-    pub fn one_slots<V: Updatable<E>>(mut self) -> Self
-    where
-        V::Key: RowKey,
-    {
-        let set = V::SET_COLUMNS.len();
+    fn push_values<V: Updatable<E>>(&mut self, value: &V) {
+        let set = set_values::<E, V>(value);
 
         self.update
             .set
-            .extend(V::SET_COLUMNS.iter().copied().zip(slots(0, set)));
-        and_filter(&mut self.update.filter, slot_filter::<E>(set));
-        self
+            .extend(set.map(|(c, v)| (c, ExprNode::Value(v.into_value()))));
+    }
+}
+
+impl<E: Relation, S> UpdateBuilder<E, S> {
+    fn new() -> Self {
+        Self {
+            update: Update {
+                table: E::TABLE,
+                set: Vec::new(),
+                filter: None,
+            },
+            refused: None,
+            _p: PhantomData,
+        }
+    }
+
+    fn started(self) -> UpdateBuilder<E> {
+        UpdateBuilder {
+            update: self.update,
+            refused: self.refused,
+            _p: PhantomData,
+        }
     }
 
     /// Adds `value`'s assignments without restricting rows; combine with
@@ -127,17 +164,12 @@ impl<E: Relation> UpdateBuilder<E> {
     ///
     /// If `value` does not give one value per column, as its [`Updatable`]
     /// impl must.
-    pub fn apply<V: Updatable<E>>(mut self, value: &V) -> Self {
-        self.push_values(value);
-        self
-    }
+    pub fn apply<V: Updatable<E>>(self, value: &V) -> UpdateBuilder<E> {
+        let mut started = self.started();
 
-    fn push_values<V: Updatable<E>>(&mut self, value: &V) {
-        let set = with_values(V::SET_COLUMNS.iter().copied(), value.update_values());
+        started.push_values(value);
 
-        self.update
-            .set
-            .extend(set.filter_map(|(c, v)| v.map(|v| (c, ExprNode::Value(v.into_value())))));
+        started
     }
 
     /// Sets a column of `E` to a field value, encoded as the entity stores it
@@ -146,17 +178,21 @@ impl<E: Relation> UpdateBuilder<E> {
     /// `VarChar<N>` column takes only its own type. Requires the table's
     /// `update_columns` capability ([`CanUpdateColumns`]).
     pub fn set<T, K>(
-        mut self,
+        self,
         column: Column<E, T, K>,
         value: &(impl SetValue<T, K> + ?Sized),
-    ) -> Self
+    ) -> UpdateBuilder<E>
     where
         E: CanUpdateColumns,
     {
-        self.update
+        let mut started = self.started();
+
+        started
+            .update
             .set
             .push((column.name(), ExprNode::Value(value.encode_for(&column))));
-        self
+
+        started
     }
 
     /// Sets a column of `E` to an expression over the columns of `E`, e.g.
@@ -164,25 +200,32 @@ impl<E: Relation> UpdateBuilder<E> {
     /// ([`SetExpr`]). Requires the table's `update_columns` capability
     /// ([`CanUpdateColumns`]).
     pub fn set_expr<T, K>(
-        mut self,
+        self,
         column: Column<E, T, K>,
         expr: impl SetExpr<T, K, Scope: Within<E>>,
-    ) -> Self
+    ) -> UpdateBuilder<E>
     where
         E: CanUpdateColumns,
     {
-        self.update
+        let mut started = self.started();
+
+        started
+            .update
             .set
             .push((column.name(), expr.node_for(&column)));
-        self
+
+        started
     }
 
     /// Adds a condition over the columns of `E`; repeated calls are ANDed.
     /// Without one, every row is updated. A condition over another table's
     /// columns fails to compile.
-    pub fn filter(mut self, cond: impl IntoExpr<bool, Scope: Within<E>>) -> Self {
-        and_filter(&mut self.update.filter, cond.into_node());
-        self
+    pub fn filter(self, cond: impl IntoExpr<bool, Scope: Within<E>>) -> UpdateBuilder<E> {
+        let mut started = self.started();
+
+        and_filter(&mut started.update.filter, cond.into_node());
+
+        started
     }
 
     /// Finishes as an affected-row result (`u64` or `bool`).

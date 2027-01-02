@@ -66,7 +66,7 @@ fn assert_not_read_back<T: Debug, E: ExecError>(written: Result<T, E>) {
 /// made, with each list in the order the model reads it.
 pub async fn case_write_returns_the_inserted_model<E: Transactional>(e: &E) {
     let cart = insert::<Cart>()
-        .value(&new_cart("welcome"))
+        .values(&new_cart("welcome"))
         .returning_model()
         .execute(e)
         .await
@@ -76,7 +76,7 @@ pub async fn case_write_returns_the_inserted_model<E: Transactional>(e: &E) {
     assert_eq!(cart, load(e, 1).await);
 
     let order = insert::<CartOrder>()
-        .value(&new_order())
+        .values(&new_order())
         .returning_model()
         .execute(e)
         .await
@@ -102,7 +102,7 @@ pub async fn case_write_returns_the_inserted_model<E: Transactional>(e: &E) {
         items: vec![item(1, "pen"), item(2, "ink")],
     };
     let made = insert::<Consignment>()
-        .value(&new)
+        .values(&new)
         .returning_model()
         .execute(e)
         .await
@@ -210,7 +210,7 @@ pub async fn case_write_returns_the_updated_model<E: Transactional>(e: &E) {
         payer: Some(buyer(None, "Cid", None)),
     };
     let order = update::<CartOrder>()
-        .one(&changed)
+        .values(&changed)
         .returning_model()
         .execute(e)
         .await
@@ -231,7 +231,7 @@ pub async fn case_write_returns_the_updated_model<E: Transactional>(e: &E) {
         ..changed
     };
     let written = update::<CartOrder>()
-        .one(&missing)
+        .values(&missing)
         .returning_model()
         .execute(e)
         .await;
@@ -243,7 +243,7 @@ pub async fn case_write_returns_the_updated_model<E: Transactional>(e: &E) {
 /// Saves `cart`, and gives it back as it is stored then.
 async fn saved<E: Transactional>(e: &E, cart: &CartEdit) -> CartEdit {
     update::<Cart>()
-        .one(cart)
+        .values(cart)
         .returning_model()
         .execute(e)
         .await
@@ -262,7 +262,7 @@ pub async fn case_write_returns_a_model_of_one_table<E: Transactional>(e: &E) {
         children: vec![category(None, "short")],
     };
     let mut branch = insert::<CartCategory>()
-        .value(&new)
+        .values(&new)
         .returning_model()
         .execute(e)
         .await
@@ -283,7 +283,7 @@ pub async fn case_write_returns_a_model_of_one_table<E: Transactional>(e: &E) {
     branch.parent = Some(category(None, "tools"));
 
     let saved = update::<CartCategory>()
-        .one(&branch)
+        .values(&branch)
         .returning_model()
         .execute(e)
         .await
@@ -314,7 +314,7 @@ pub async fn case_write_returning_a_hidden_model_keeps_nothing<E: Transactional>
 
     let before = orders(e).await;
     let written = insert::<CartOrder>()
-        .value(&hidden)
+        .values(&hidden)
         .returning_model()
         .execute(e)
         .await;
@@ -332,7 +332,7 @@ pub async fn case_write_returning_a_hidden_model_keeps_nothing<E: Transactional>
 
     let tx = e.begin().await.expect("begins");
     let stored = insert::<CartOrder>()
-        .value(&shown)
+        .values(&shown)
         .returning_model()
         .execute(&tx)
         .await
@@ -346,7 +346,7 @@ pub async fn case_write_returning_a_hidden_model_keeps_nothing<E: Transactional>
         ..stored.clone()
     };
     let written = update::<CartOrder>()
-        .one(&unpaid)
+        .values(&unpaid)
         .returning_model()
         .execute(&tx)
         .await;

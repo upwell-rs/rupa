@@ -47,9 +47,9 @@ use super::field::{BaseField, may_be_base};
 /// db.register::<Order>();
 /// let new = || Whole { id: None, region: "north".into() };
 /// let mut order = AnyOrder { id: None, customer: new() };
-/// order.id = Some(insert::<Order>().value(&order).execute(&db).expect("inserts"));
+/// order.id = Some(insert::<Order>().values(&order).execute(&db).expect("inserts"));
 /// order.customer = new();
-/// update::<Order>().one(&order).execute(&db).expect("updates");
+/// update::<Order>().values(&order).execute(&db).expect("updates");
 /// ```
 ///
 /// The same model of a customer that needs a parent fails to build, for the
@@ -81,7 +81,7 @@ use super::field::{BaseField, may_be_base};
 /// }
 ///
 /// let order = AnyOrder { id: None, customer: Regional { id: None } };
-/// let _ = insert::<Order>().value(&order).execute(&MemoryDb::new());
+/// let _ = insert::<Order>().values(&order).execute(&MemoryDb::new());
 /// ```
 ///
 /// and for the update:
@@ -112,7 +112,7 @@ use super::field::{BaseField, may_be_base};
 /// }
 ///
 /// let order = AnyOrder { id: Some(1), customer: Regional { id: None } };
-/// let _ = update::<Order>().one(&order).execute(&MemoryDb::new());
+/// let _ = update::<Order>().values(&order).execute(&MemoryDb::new());
 /// ```
 ///
 /// A model with a list of any line, whose insert adds the order and its lines:
@@ -151,7 +151,7 @@ use super::field::{BaseField, may_be_base};
 /// db.register::<Line>();
 /// let line = Plain { sku: "pen".into() };
 /// let order = AnyLines { note: "first".into(), lines: vec![line] };
-/// insert::<Order>().value(&order).execute(&db).expect("inserts");
+/// insert::<Order>().values(&order).execute(&db).expect("inserts");
 /// ```
 ///
 /// The same list of a line that inserts its order through the column the list
@@ -191,7 +191,7 @@ use super::field::{BaseField, may_be_base};
 /// db.register::<Line>();
 /// let line = Noted { sku: "pen".into(), order: OrderNote { note: "second".into() } };
 /// let order = AnyLines { note: "first".into(), lines: vec![line] };
-/// insert::<Order>().value(&order).execute(&db).expect("inserts");
+/// insert::<Order>().values(&order).execute(&db).expect("inserts");
 /// ```
 #[derive(Default)]
 pub(super) struct Checks {

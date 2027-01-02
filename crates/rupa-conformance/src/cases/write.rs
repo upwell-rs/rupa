@@ -75,7 +75,7 @@ pub async fn case_delete<E: Executor>(e: &E) {
 pub async fn case_duplicate_key_is_an_error<E: Executor>(e: &E) {
     seed(e).await;
     let r = insert::<Item>()
-        .value(&items()[0])
+        .values(&items()[0])
         .affected()
         .execute(e)
         .await;
@@ -125,7 +125,7 @@ pub async fn case_generated_ids_and_returning<E: Executor>(e: &E) {
     };
     if returning(e) {
         let saved = insert::<Note>()
-            .value(&draft)
+            .values(&draft)
             .returning_one()
             .execute(e)
             .await
@@ -133,7 +133,7 @@ pub async fn case_generated_ids_and_returning<E: Executor>(e: &E) {
         assert_eq!(saved, Note { id: 4, ..draft });
     } else {
         insert::<Note>()
-            .value(&draft)
+            .values(&draft)
             .affected()
             .execute(e)
             .await
@@ -143,7 +143,7 @@ pub async fn case_generated_ids_and_returning<E: Executor>(e: &E) {
             Some(Note { id: 4, ..draft })
         );
         let refused = insert::<Note>()
-            .value(&new_note("x"))
+            .values(&new_note("x"))
             .returning_one()
             .execute(e)
             .await;
@@ -171,7 +171,7 @@ pub async fn case_get_by_id<E: Executor>(e: &E) {
 pub async fn case_update_entity_and_patches<E: Executor>(e: &E) {
     let mut a = insert_notes(e, &[new_note("a")]).await.remove(0);
     insert::<Note>()
-        .value(&new_note("b"))
+        .values(&new_note("b"))
         .affected()
         .execute(e)
         .await
@@ -181,7 +181,7 @@ pub async fn case_update_entity_and_patches<E: Executor>(e: &E) {
     a.body = Some("body".into());
     assert_eq!(
         update::<Note>()
-            .one(&a)
+            .values(&a)
             .affected()
             .execute(e)
             .await
@@ -196,7 +196,7 @@ pub async fn case_update_entity_and_patches<E: Executor>(e: &E) {
         pinned: None,
     };
     update::<Note>()
-        .one(&patch)
+        .values(&patch)
         .affected()
         .execute(e)
         .await

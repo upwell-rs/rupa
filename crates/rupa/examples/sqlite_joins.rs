@@ -54,7 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .affected()
         .execute(&pool)?;
     insert::<Book>()
-        .value(&Book {
+        .values(&Book {
             id: 10,
             author_id: 1,
             title: "Notes".into(),

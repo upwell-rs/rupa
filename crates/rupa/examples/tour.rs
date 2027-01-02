@@ -160,7 +160,7 @@ fn show_sql<R>(title: &str, query: &Query<R>) {
 fn main() {
     // 1. Build queries. Nothing touches a database here.
     let signup = insert::<User>()
-        .value(&new_user("ada@example.com", Some("ada"), true, "dark", 1))
+        .values(&new_user("ada@example.com", Some("ada"), true, "dark", 1))
         .returning_one();
     let active_dark = select::<User>()
         .filter(User::ACTIVE.eq(true))
@@ -172,7 +172,7 @@ fn main() {
         .filter(ci_eq(User::EMAIL, "ADA@EXAMPLE.COM"))
         .optional();
     let patch = update::<User>()
-        .one(&UserPatch {
+        .values(&UserPatch {
             id: 1,
             nickname: Some(None),
             active: None,
@@ -282,7 +282,11 @@ fn run_in_memory(
 
     // One model: update the whole entity by its id.
     ada.prefs.theme = "light".into();
-    update::<User>().one(&ada).affected().execute(&db).unwrap();
+    update::<User>()
+        .values(&ada)
+        .affected()
+        .execute(&db)
+        .expect("updates ada");
     println!(
         "   full update -> theme is now {:?}",
         get::<User>(&1).execute(&db).unwrap().unwrap().prefs.theme
@@ -292,7 +296,7 @@ fn run_in_memory(
     // a nested call is a savepoint, so its failure leaves the outer work intact.
     let outcome = db.transaction(|tx| {
         update::<User>()
-            .one(&UserPatch {
+            .values(&UserPatch {
                 id: 2,
                 nickname: Some(Some("amazing grace".into())),
                 active: None,

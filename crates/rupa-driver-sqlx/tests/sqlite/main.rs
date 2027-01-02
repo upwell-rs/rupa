@@ -152,7 +152,7 @@ async fn an_in_memory_pool_keeps_its_connection_after_a_dropped_transaction() {
     };
 
     rupa::core::insert::<Note>()
-        .value(&note)
+        .values(&note)
         .affected()
         .execute(&pool)
         .await

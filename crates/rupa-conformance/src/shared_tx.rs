@@ -46,7 +46,7 @@ async fn both<A: Future, B: Future>(first: A, second: B) -> (A::Output, B::Outpu
 
 async fn add<E: Executor>(e: &E, title: &str) -> Result<u64, E::Error> {
     insert::<Note>()
-        .value(&NewNote {
+        .values(&NewNote {
             title: title.into(),
             pinned: false,
         })

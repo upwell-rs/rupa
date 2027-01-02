@@ -1,7 +1,7 @@
 error[E0277]: `Audit` cannot be inserted into
   --> tests/ui/insert_needs_capability_besides_shape.rs:12:22
    |
-12 |     let _ = insert::<Audit>().value(&a);
+12 |     let _ = insert::<Audit>().values(&a);
    |                      ^^^^^ `Audit` has no `insert` capability
    |
 help: the trait `CanInsert` is not implemented for `Audit`

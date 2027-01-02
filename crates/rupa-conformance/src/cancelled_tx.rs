@@ -95,7 +95,7 @@ where
 
 async fn add<E: Executor>(e: &E, title: &str) {
     insert::<Note>()
-        .value(&NewNote {
+        .values(&NewNote {
             title: title.into(),
             pinned: false,
         })

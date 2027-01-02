@@ -128,7 +128,10 @@ fn write_options_given_to_a_macro_write_the_rows() {
         note: "first".into(),
         lines: vec![line(None, "bolt")],
     };
-    let id = insert::<Order>().value(&new).execute(&db).expect("inserts");
+    let id = insert::<Order>()
+        .values(&new)
+        .execute(&db)
+        .expect("inserts");
 
     let adding = Adding {
         id: Some(id),
@@ -136,7 +139,10 @@ fn write_options_given_to_a_macro_write_the_rows() {
         lines: vec![line(None, "nut")],
     };
 
-    update::<Order>().one(&adding).execute(&db).expect("adds");
+    update::<Order>()
+        .values(&adding)
+        .execute(&db)
+        .expect("adds");
 
     let editing = Editing {
         id: Some(id),
@@ -144,7 +150,10 @@ fn write_options_given_to_a_macro_write_the_rows() {
         lines: vec![line(Some(1), "screw")],
     };
 
-    update::<Order>().one(&editing).execute(&db).expect("edits");
+    update::<Order>()
+        .values(&editing)
+        .execute(&db)
+        .expect("edits");
 
     assert_eq!(lines(&db), ["screw", "nut"]);
 
@@ -154,7 +163,10 @@ fn write_options_given_to_a_macro_write_the_rows() {
         ..new
     };
 
-    update::<Order>().one(&saving).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&saving)
+        .execute(&db)
+        .expect("saves");
 
     assert_eq!(lines(&db), ["washer"]);
 
@@ -164,7 +176,7 @@ fn write_options_given_to_a_macro_write_the_rows() {
     };
 
     update::<Line>()
-        .one(&renaming)
+        .values(&renaming)
         .affected()
         .execute(&db)
         .expect("renames");
@@ -186,7 +198,7 @@ fn write_options_given_to_a_macro_write_the_joined_row() {
     };
 
     insert::<Line>()
-        .value(&placing)
+        .values(&placing)
         .execute(&db)
         .expect("inserts");
 
@@ -196,7 +208,10 @@ fn write_options_given_to_a_macro_write_the_joined_row() {
         order: order(Some(1), "second"),
     };
 
-    update::<Line>().one(&joining).execute(&db).expect("saves");
+    update::<Line>()
+        .values(&joining)
+        .execute(&db)
+        .expect("saves");
 
     let stored = select::<Order>().one().execute(&db).expect("one order");
 

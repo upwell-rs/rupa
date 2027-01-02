@@ -25,7 +25,7 @@ The marker has the `insert`, `update_columns` and `delete` capabilities:
 `update::<Accounts>()` and `delete::<Accounts>()` write through `set`
 calls and filters, and `#[derive(Insertable)]` input structs can target
 it. It has no row to read, so selects, `get`,
-`update(..).one(..)` and `delete(..).one(..)` need an `Entity`. A
+`update(..).values(..)` and `delete(..).one(..)` need an `Entity`. A
 `references` target must have exactly one id of the field's SQL type.
 
 With `as Row` the macro instead emits a struct `Row` with the fields (at

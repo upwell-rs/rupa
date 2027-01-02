@@ -38,7 +38,7 @@ Each entity capability and each write-shape derive has one meaning:
 |---|---|
 | `#[entity(get)]` (`CanGet`) | rows may be fetched by id: `get::<E>(&id)`, `#[query(get)]` |
 | `#[entity(insert)]` (`CanInsert`) | the table may be inserted into, through any `Insertable<E>` shape: `insert::<E>()`, upserts, `#[query(insert)]`, `#[query(upsert)]`; and `E` is an insert shape for itself: whole rows, id included unless generated |
-| `#[entity(update)]` | `E` is an update shape for itself: whole rows written back by id (`update::<E>().one(&row)`, `#[query(update)]`) |
+| `#[entity(update)]` | `E` is an update shape for itself: whole rows written back by id (`update::<E>().values(&row)`, `#[query(update)]`) |
 | `#[entity(update_columns)]` (`CanUpdateColumns`) | columns may be set without a shape: `update::<E>().set(..)` / `.set_expr(..)`, an upsert's `do_update` / `do_update_set` |
 | `#[entity(delete)]` (`CanDelete`) | rows may be deleted: by id, by entity value or filtered; `#[query(delete)]` |
 | `#[derive(Insertable)]` + `#[insertable(entity = E)]` | the struct is an insert shape for `E` |
@@ -48,5 +48,5 @@ Each entity capability and each write-shape derive has one meaning:
 refused: its own shapes are the `insert` and `update` flags.
 
 Inserting needs both a shape and `insert`. Updating through a shape
-(`update::<E>().one(&patch)`, `.apply(&patch)`, `#[query(update)]`) needs
+(`update::<E>().values(&patch)`, `.apply(&patch)`, `#[query(update)]`) needs
 only the shape: declaring it is the opt-in to the columns it writes.

@@ -14,6 +14,7 @@ mod failing_streams;
 mod locks;
 #[cfg(feature = "migrations")]
 mod migration;
+mod nested;
 mod reported;
 mod run;
 mod scripts;

@@ -52,7 +52,7 @@ fn security(conn: &PgConn) -> Result<()> {
 
     show("conn.begin_with_security(..)", &secure);
     insert::<Note>()
-        .value(&note(1, "as tenant 42"))
+        .values(&note(1, "as tenant 42"))
         .affected()
         .execute(&secure)?;
     println!(
@@ -104,7 +104,7 @@ fn locks(conn: &PgConn, other: &PgConn) -> Result<()> {
 fn cursor_batches(conn: &PgConn) -> Result<()> {
     for id in 2..=5 {
         insert::<Note>()
-            .value(&note(id, "batched"))
+            .values(&note(id, "batched"))
             .affected()
             .execute(conn)?;
     }

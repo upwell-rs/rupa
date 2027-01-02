@@ -46,7 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "CREATE TABLE profiles (id INTEGER PRIMARY KEY, name TEXT NOT NULL, settings TEXT NOT NULL)",
     )?;
     insert::<Profile>()
-        .value(&Profile {
+        .values(&Profile {
             id: 1,
             name: "Ada".into(),
             settings: Json(Settings {

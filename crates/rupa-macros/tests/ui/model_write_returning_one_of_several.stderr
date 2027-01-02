@@ -1,0 +1,11 @@
+error[E0599]: no method named `returning_one` found for struct `rupa::Write<Vec<i64>, InsertOf<Cart, NewCart, rupa::Many>>` in the current scope
+  --> tests/ui/model_write_returning_one_of_several.rs:31:37
+   |
+31 |     let _ = insert().values(&carts).returning_one();
+   |                                     ^^^^^^^^^^^^^
+   |
+help: there is a method `returning` with a similar name
+   |
+31 -     let _ = insert().values(&carts).returning_one();
+31 +     let _ = insert().values(&carts).returning();
+   |

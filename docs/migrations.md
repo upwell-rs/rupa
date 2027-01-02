@@ -312,7 +312,7 @@ A plain marker has no row to read, so `select` and `get` need a row type (see
 writes through input structs like an entity does: an `Insertable`
 (`#[insertable(entity = Accounts)]`) inserts into it, and an `Updatable` patch
 (`#[updatable(entity = Accounts)]`) is applied with `update::<Accounts>()
-.apply(..)` and a filter. Keyed writes, `update::<T>().one(..)` with an
+.apply(..)` and a filter. Keyed writes, `update::<T>().values(..)` with an
 `#[id]` patch, `delete::<T>().one(..)` and `by_id(..)`, key on the entity's
 `Id` type, so they stay on entities. The marker has the `insert`, `update_columns` and `delete`
 capabilities, so it also writes through `set`, `set_expr` and filters. `Table::of::<Accounts>()` equals the literal
@@ -329,7 +329,7 @@ rupa::table!(#[derive(Debug, Clone)] Accounts = "main"."accounts" as AccountRow 
 });
 
 let rows: Vec<AccountRow> = select::<Accounts>().filter(Accounts::NICK.is_null()).all();
-update::<Accounts>().one(&AccountRow { nick: Some("anon".into()), ..row })
+update::<Accounts>().values(&AccountRow { nick: Some("anon".into()), ..row })
 ```
 
 The macro then emits a struct `AccountRow` with the fields, the derives

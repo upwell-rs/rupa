@@ -125,7 +125,7 @@ pub async fn run_pool_cases(mut fresh: impl AsyncFnMut() -> Database) {
 }
 
 async fn add<E: Executor>(e: &E, note: &NewNote) {
-    let n = insert::<Note>().value(note).affected().execute(e).await;
+    let n = insert::<Note>().values(note).affected().execute(e).await;
     assert_eq!(n.unwrap(), 1);
 }
 

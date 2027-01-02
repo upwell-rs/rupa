@@ -31,7 +31,7 @@ fn security_contexts_and_huge_statements_bypass_the_cache() {
 fn errors_are_returned_not_cached() {
     let cache = RenderCache::new(8);
     let returning = insert::<User>()
-        .value(&User {
+        .values(&User {
             id: 1,
             email: "a".into(),
             nickname: None,

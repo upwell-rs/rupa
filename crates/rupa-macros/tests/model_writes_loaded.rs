@@ -19,7 +19,7 @@ fn stored() -> (MemoryDb, OrderEdit) {
     let db = database();
 
     insert::<Order>()
-        .value(&order())
+        .values(&order())
         .execute(&db)
         .expect("inserts");
 
@@ -52,7 +52,7 @@ fn skus(order: &OrderEdit) -> Vec<&str> {
 }
 
 fn save(db: &MemoryDb, order: &OrderEdit) {
-    update::<Order>().one(order).execute(db).expect("saves");
+    update::<Order>().values(order).execute(db).expect("saves");
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn an_insert_writes_every_level_under_the_new_keys() {
 #[test]
 fn an_insert_gives_back_what_is_asked_of_the_models_own_rows() {
     let db = database();
-    let new = || insert::<Order>().value(&order());
+    let new = || insert::<Order>().values(&order());
     let two = [order(), order()];
 
     let id = new().returning_id().execute(&db).expect("inserts");
@@ -155,7 +155,10 @@ fn insert_alone_adds_the_new_rows_and_leaves_the_rest() {
         items: vec![item(1, 1, "ignored"), item(1, 2, "bag")],
     };
 
-    update::<Order>().one(&adding).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&adding)
+        .execute(&db)
+        .expect("saves");
 
     let after = load(&db);
     let names: Vec<_> = after.items.iter().map(|i| i.name.as_str()).collect();
@@ -173,7 +176,10 @@ fn update_alone_changes_the_listed_rows_and_keeps_the_others() {
         lines: vec![line(Some(2), "washer", &[])],
     };
 
-    update::<Order>().one(&editing).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&editing)
+        .execute(&db)
+        .expect("saves");
 
     assert_eq!(skus(&load(&db)), ["bolt", "washer"]);
 }
@@ -188,7 +194,10 @@ fn delete_alone_keeps_exactly_the_listed_rows() {
         lines: vec![LineKey { id: 2 }],
     };
 
-    update::<Order>().one(&pruning).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&pruning)
+        .execute(&db)
+        .expect("saves");
 
     let after = load(&db);
 
@@ -206,7 +215,7 @@ fn a_model_of_any_child_writes_its_list() {
     };
 
     let id = insert::<Order>()
-        .value(&order)
+        .values(&order)
         .execute(&db)
         .expect("inserts");
     let order = AnyOrder {
@@ -215,7 +224,10 @@ fn a_model_of_any_child_writes_its_list() {
         ..order
     };
 
-    update::<Order>().one(&order).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&order)
+        .execute(&db)
+        .expect("saves");
 
     assert_eq!(lines(&db), [(id, String::from("nut"))]);
 }

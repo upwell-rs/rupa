@@ -93,7 +93,7 @@ pub(super) fn case_type_steps_create_and_change_types_on_postgres<H: Harness>(h:
     wait!(
         h,
         insert::<Parcel>()
-            .value(&written)
+            .values(&written)
             .affected()
             .execute(&session)
     )

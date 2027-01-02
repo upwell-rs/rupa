@@ -231,6 +231,8 @@ impl Entity for Post {
     }
 }
 
+impl CanInsert for Post {}
+
 impl CanDelete for Post {}
 
 impl CanUpdateColumns for Post {}

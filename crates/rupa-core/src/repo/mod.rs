@@ -34,8 +34,8 @@ pub use stream::{open_rows, open_rows_dyn, rows, rows_dyn};
 #[cfg(any(feature = "sync", feature = "async"))]
 #[doc(hidden)]
 pub use write::{
-    Affected, InsertQuery, ManyIds, OneId, Returned, Run, begin, insert_every, insert_once,
-    insert_one, insert_query, listed, update_one,
+    Affected, Ids, InsertQuery, Returned, Run, begin, insert_once, insert_query, insert_values,
+    listed, update_values,
 };
 
 /// A repository trait object that can be built over a connection `C`.

@@ -1,4 +1,4 @@
-//! Writing models through `.value(..)` and `.one(..)`: flat ones, and those
+//! Writing models through `.values(..)`: flat ones, and those
 //! with written `#[loaded]` or joined fields, the same on every backend.
 //!
 //! A write needs an executor that opens transactions, so these cases run
@@ -17,6 +17,7 @@ mod owned;
 mod plain_sync;
 mod repository;
 mod returning;
+mod several;
 
 use rupa::{
     CanInsert, ConstraintKind, ErrorKind, InsertOf, InsertValue, UpdateOf, UpdateValue, Write,
@@ -38,3 +39,4 @@ pub use owned::*;
 pub use plain_sync::{joined_writes_sync, loaded_writes_sync};
 pub use repository::*;
 pub use returning::*;
+pub use several::*;

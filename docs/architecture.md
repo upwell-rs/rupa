@@ -112,7 +112,7 @@ Each has exactly one meaning:
 
 Inserting needs both a shape and `insert`, so an append-only table filled by
 triggers stays read-only even when an `Insertable` exists for it. Updating
-through a shape (`update::<E>().one(&patch)`, `.apply(&patch)`,
+through a shape (`update::<E>().values(&patch)`, `.apply(&patch)`,
 `#[query(update)]`) needs only the shape: declaring it is the opt-in to the
 columns it writes. `#[repository]` methods expand to the same builder calls,
 so `#[query(get / insert / update / delete / upsert)]` check the same
@@ -838,9 +838,13 @@ The user-facing rules are in the docs of `#[derive(Model)]`
 of the value chooses between a statement and a `Write`, the `Write` holds a
 graph of rows, and a `Script` runs that graph on a connection.
 
-`insert::<E>().value(..)` and `.values(..)` take an `InsertValue<E>`, and
-`update::<E>().one(..)` an `UpdateValue<E>` (`builder/value.rs`). The value's
-type decides what they give. Every `Insertable` and keyed `Updatable` shape
+`insert::<E>().values(..)` takes an `IntoInsertable<E, N>`, and
+`update::<E>().values(..)` an `IntoUpdatable<E, N>` (`builder/value.rs`): `&V`
+with `N = One`, or an iterable of `&V` with `N = Many`. `N` (`arity.rs`) is
+inferred and stays in the type of what they give, so an id is an `E::Id` or a
+`Vec` of them (`Arity::Of`). So is `E`, as long as `V` writes to one entity;
+for a type of several, `insert::<E>()` names it. The element `V` is an
+`InsertValue<E>` or `UpdateValue<E>`, which decides the rest. Every `Insertable` and keyed `Updatable` shape
 is one through a blanket impl and gives the statement to go on building. A
 model with nested rows (a written join or `#[loaded]` list) is no shape,
 since one statement would leave its nested rows out, and gives a
@@ -854,8 +858,12 @@ without one when there is a single statement. `W` is `InsertOf<E, M>` or
 `.returning_one()`, `.returning_all()`, `.returning::<R>()` and `.affected()`
 on an insert, all about the models' own rows. Only the finisher, or
 executing without one, decides which columns are read back.
-`InsertRows::returning_id` gives a `Write` too, so the id of a flat insert
-comes back on every dialect.
+`InsertRows::returning_id` gives a `Write` too, so the ids of a flat insert
+come back on every dialect. It inserts one row per statement, since neither
+`RETURNING` nor MySQL's last id says which row of several a key belongs to.
+Several flat updates are a `Write` as well, which counts the rows its
+statements matched. An `UpdateBuilder` is `Fresh` until it holds an
+assignment or a filter, and only a fresh one has `.values(..)`.
 
 `.returning_model()` (`exec/graph/returning.rs`) gives back the models
 themselves, with their joined and `#[loaded]` rows. The operations learn the
@@ -863,11 +871,12 @@ keys of the models' rows; after the last one, `ReadModels` selects the models
 by those keys and runs their load hooks as any query does. That is part of
 the same transaction, so a read that fails undoes the write, and
 `WriteError::NotReadBack` is a model that its own inner join hides, or whose
-key the database changed unseen. An insert therefore reads by the key that
+key the database changed unseen. `WriteError::SameRow` is several updated
+models that name one row. An insert therefore reads by the key that
 `RETURNING` gives, also when the application supplied one. A shape that is
-also a model has `.returning_model()` on an insert of one row, `.value(..)`:
-it goes through `returning_id` and reads the row back. `update::<E>().one(..)`
-of such a shape is a plain statement and has none.
+also a model has `.returning_model()` on an insert: it goes through
+`returning_id` and reads the row or rows back. `update::<E>().values(..)` of
+such a shape has none.
 
 What runs is a `Script` (`exec/graph/script.rs`): statements to execute, each
 fed its rows, without the types of the write. The loop that runs one in a
@@ -897,12 +906,14 @@ finds the row also where `NO_AUTO_VALUE_ON_ZERO` has it stored as it is.
 A `#[repository]` method that writes can't ask what its value is: the macro
 sees only the name of the parameter's type. An `insert` therefore expands to
 the same code for a shape and for a model with nested rows, a call to a
-helper of `repo/write/method.rs` bounded by `InsertValue`. What that gives has to
+helper of `repo/write/method.rs` bounded by `InsertValue` or
+`IntoInsertable`. What that gives has to
 implement `InsertsAs` (`repo/write/written.rs`) for the method's return type,
-which picks the finisher: a count, an id, the stored rows or the model read
-back. An `update` that returns a count is built as the statement it always
-was, which a model with nested rows fails to compile. One that returns `()`
-or has `returning` goes through `UpdateValue` and `UpdatesAs`. A wrong return
+which picks the finisher: a count, an id or several, the stored rows or the
+model read back. An `update` of one value that returns a count is built as the statement it always
+was, which a model with nested rows fails to compile. One that
+returns `()`, has `returning` or takes several values goes through
+`IntoUpdatable` and `UpdatesAs`. A wrong return
 type is an error at those bounds. What a method runs is a `Run`
 (`repo/write/run.rs`): a `Query` or a `Write`, on whatever connection the
 repository holds. An insert of one shape that returns a count or the stored
@@ -952,7 +963,7 @@ types (`writer/expr.rs`), and the memory backend groups in
 
 ## Upserts
 
-`insert::<E>().value(&row).on_conflict(..)` (`builder/upsert.rs`) sets
+`insert::<E>().values(&row).on_conflict(..)` (`builder/upsert.rs`) sets
 `Insert::on_conflict` (`ir/conflict.rs`). `Insert::check_conflict` holds the
 checks every backend shares. `rupa-sql/src/writer/upsert.rs` renders the
 clause per dialect, and the memory backend evaluates it in

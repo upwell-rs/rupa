@@ -11,12 +11,32 @@ help: the trait `Updatable<_>` is not implemented for `Note`
    | ^^^^^^^^^^^^^^^
    = note: derive `Updatable` on a patch struct with `#[updatable(entity = _)]`, or add `update` to `_`'s `#[entity(..)]` to write whole rows back by id
    = note: for a `Model`, add `update` to its options and mark its key: `#[model(entity = _, update)]` and `#[id]`
-   = note: a `Model` that writes the rows of its `#[loaded]` fields is no update shape: only `update::<_>().one(..)` and repository methods that return `()` or, with `returning`, the model take one
+   = note: a `Model` that writes the rows of its `#[loaded]` fields is no update shape: only `update::<_>().values(..)` and repository methods that return `()` or, with `returning`, the model take one
 note: required by a bound in `rupa::rupa_core::capability::update_row`
   --> $WORKSPACE/crates/rupa-core/src/capability.rs
    |
    | pub fn update_row<E: Relation, V: Updatable<E> + ?Sized>(
    |                                   ^^^^^^^^^^^^ required by this bound in `update_row`
+
+error[E0277]: `&Note` can't update rows of `_`
+  --> tests/ui/crud_update_without_shape.rs:12:20
+   |
+11 |     #[query(update)]
+   |             ------ required by a bound introduced by this call
+12 |     fn save(&self, n: &Note) -> Result<u64, DatabaseError>;
+   |                    ^ not a value that updates a row of `_`, nor several
+   |
+   = help: the trait `IntoUpdatable<_, _>` is not implemented for `&Note`
+   = note: `.values(..)` takes a reference to one value, or a slice, array, `Vec` or iterator of references to several
+   = note: a value derives `Updatable` with `#[updatable(entity = _)]`, or `Model` with `#[model(entity = _, update)]`, and marks the key with `#[id]`; `update` in the options of `#[entity(..)]` writes whole rows back
+   = note: a value without an `#[id]` field updates the rows a filter matches: `.apply(&value).filter(..)`
+note: required by a bound in `UpdateBuilder::<E, rupa::rupa_core::builder::Fresh>::values`
+  --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
+   |
+   | impl<E: Relation> UpdateBuilder<E, Fresh> {
+...
+   |     pub fn values<N, V: IntoUpdatable<E, N>>(self, values: V) -> V::Update {
+   |                         ^^^^^^^^^^^^^^^^^^^ required by this bound in `UpdateBuilder::<E, Fresh>::values`
 
 error[E0277]: `Note` is not an update shape for `_`
   --> tests/ui/crud_update_without_shape.rs:12:24
@@ -33,11 +53,11 @@ help: the trait `Updatable<_>` is not implemented for `Note`
    | ^^^^^^^^^^^^^^^
    = note: derive `Updatable` on a patch struct with `#[updatable(entity = _)]`, or add `update` to `_`'s `#[entity(..)]` to write whole rows back by id
    = note: for a `Model`, add `update` to its options and mark its key: `#[model(entity = _, update)]` and `#[id]`
-   = note: a `Model` that writes the rows of its `#[loaded]` fields is no update shape: only `update::<_>().one(..)` and repository methods that return `()` or, with `returning`, the model take one
-note: required by a bound in `UpdateBuilder::<E>::one_slots`
+   = note: a `Model` that writes the rows of its `#[loaded]` fields is no update shape: only `update::<_>().values(..)` and repository methods that return `()` or, with `returning`, the model take one
+note: required by a bound in `UpdateBuilder::<E, rupa::rupa_core::builder::Fresh>::value_slots`
   --> $WORKSPACE/crates/rupa-core/src/builder/update.rs
    |
-   | impl<E: Relation> UpdateBuilder<E> {
+   | impl<E: Relation> UpdateBuilder<E, Fresh> {
 ...
-   |     pub fn one_slots<V: Updatable<E>>(mut self) -> Self
-   |                         ^^^^^^^^^^^^ required by this bound in `UpdateBuilder::<E>::one_slots`
+   |     pub fn value_slots<V: Updatable<E>>(self) -> UpdateBuilder<E>
+   |                           ^^^^^^^^^^^^ required by this bound in `UpdateBuilder::<E, Fresh>::value_slots`

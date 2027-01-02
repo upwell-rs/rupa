@@ -318,7 +318,7 @@ fn add(conn: &impl Executor, title: &str) {
     };
     assert_eq!(
         insert::<Note>()
-            .value(&note)
+            .values(&note)
             .affected()
             .execute(conn)
             .unwrap(),

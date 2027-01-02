@@ -2,13 +2,13 @@
 //! rows below it, and a model written by hand that writes both.
 
 use rupa::core::ResultError;
-use rupa::core::builder::{UpdateBuilder, insert_all_nested, insert_nested, update_nested};
+use rupa::core::builder::{insert_all_nested, insert_nested, update_all_nested, update_nested};
 use rupa::core::exec::graph::{Graph, Link, NodeId};
 use rupa::core::key::{IdArg, KeyError};
 use rupa::core::model::{NestedInsert, NestedUpdate};
 use rupa::core::prepared::Bind;
 use rupa::prelude::*;
-use rupa::{InsertOf, InsertValue, UpdateOf, UpdateValue, Write};
+use rupa::{InsertOf, InsertValue, Many, UpdateOf, UpdateValue, Write};
 
 /// A consignment, whose revision is a default of the database.
 #[derive(Debug, Clone, PartialEq, Entity)]
@@ -103,7 +103,7 @@ impl NestedUpdate<Consignment> for PackedConsignment {
 impl InsertValue<Consignment> for PackedConsignment {
     type Insert = Write<i64, InsertOf<Consignment, Self>>;
 
-    type InsertAll = Write<Vec<i64>, InsertOf<Consignment, Self>>;
+    type InsertAll = Write<Vec<i64>, InsertOf<Consignment, Self, Many>>;
 
     fn insert(value: &Self) -> Self::Insert {
         insert_nested(value)
@@ -117,7 +117,13 @@ impl InsertValue<Consignment> for PackedConsignment {
 impl UpdateValue<Consignment> for PackedConsignment {
     type Update = Write<(), UpdateOf<Consignment, Self>>;
 
-    fn update(builder: UpdateBuilder<Consignment>, value: &Self) -> Self::Update {
-        update_nested(builder, value)
+    type UpdateAll = Write<(), UpdateOf<Consignment, Self, Many>>;
+
+    fn update(value: &Self) -> Self::Update {
+        update_nested(value)
+    }
+
+    fn update_all<'a>(values: impl IntoIterator<Item = &'a Self>) -> Self::UpdateAll {
+        update_all_nested(values)
     }
 }

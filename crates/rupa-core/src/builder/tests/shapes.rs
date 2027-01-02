@@ -12,13 +12,13 @@ use crate::value::ValueRef;
 #[test]
 #[should_panic(expected = "one value per column of `INSERT_COLUMNS`")]
 fn a_shape_with_another_number_of_values_than_columns_is_a_bug() {
-    let _ = insert::<Orders>().value(&NewOrder(None)).returning_id();
+    let _ = insert::<Orders>().values(&NewOrder(None)).returning_id();
 }
 
 #[test]
 #[should_panic(expected = "expected a value for the column `note` to write")]
 fn an_update_shape_with_fewer_values_than_columns_is_a_bug() {
-    let _ = update::<Orders>().one(&Notes(0));
+    let _ = update::<Orders>().values(&Notes(0));
 }
 
 #[test]

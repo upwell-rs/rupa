@@ -111,7 +111,7 @@ where
         };
 
         insert::<Note>()
-            .value(&note)
+            .values(&note)
             .affected()
             .execute(exec)
             .expect("inserted");
@@ -133,7 +133,7 @@ where
             };
 
             answer
-                .send(insert::<Note>().value(&note).affected().execute(exec))
+                .send(insert::<Note>().values(&note).affected().execute(exec))
                 .expect("the reader waits for the answer");
         });
 

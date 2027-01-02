@@ -1,42 +1,71 @@
-//! What an insert of models with nested rows gives back: the finishers of
-//! [`Write`].
+//! The writes that `.values(..)` gives, and what they give back: the
+//! finishers of [`Write`].
 
-use super::{Graph, InsertOf, Write};
-use crate::entity::{Entity, IdValues};
-use crate::error::{ResultError, WriteError};
-use crate::model::NestedInsert;
+use super::{Graph, InsertOf, UpdateOf, Write};
+use crate::arity::{Arity, Many, in_rows};
+use crate::capability::Updatable;
+use crate::entity::{Entity, IdValues, Relation};
+use crate::error::ResultError;
+use crate::model::{NestedInsert, NestedUpdate};
 use crate::query::{AffectedResult, Output, RowsResult};
 use crate::row::ValueRows;
 use crate::value::Value;
 
-impl<E: Entity, M: NestedInsert<E>> Write<E::Id, InsertOf<E, M>> {
-    /// Inserts `model`, and gives back the id of its own row.
-    pub(crate) fn inserting(model: &M) -> Self {
-        let graph = Graph::inserting_all::<E, M>([model]);
-
-        Self::yielding(graph, |graph, _| graph.yield_keys::<E>(), E::Id::from_key)
-    }
-}
-
-impl<E: Entity, M: NestedInsert<E>> Write<Vec<E::Id>, InsertOf<E, M>> {
+impl<E: Entity, M: NestedInsert<E>, N: Arity> Write<N::Of<E::Id>, InsertOf<E, M, N>> {
     /// Inserts every one of `models`, and gives back the ids of their own
     /// rows in the same order.
-    pub(crate) fn inserting_all<'m>(models: impl IntoIterator<Item = &'m M>) -> Self
+    pub(crate) fn inserting<'m>(models: impl IntoIterator<Item = &'m M>) -> Self
     where
         M: 'm,
     {
-        let graph = Graph::inserting_all::<E, M>(models);
-
-        Self::yielding(
-            graph,
-            |graph, _| graph.yield_keys::<E>(),
-            |values| {
-                let keys = in_rows(values, E::ID_COLUMNS.len());
-
-                keys.into_iter().map(E::Id::from_key).collect()
-            },
-        )
+        yielding_ids::<E, N, _>(Graph::inserting_all::<E, M>(models))
     }
+}
+
+impl<E: Relation, M: NestedUpdate<E>, N> Write<(), UpdateOf<E, M, N>> {
+    /// Updates the row of every one of `models`.
+    pub(crate) fn updating<'m>(models: impl IntoIterator<Item = &'m M>) -> Self
+    where
+        M: 'm,
+    {
+        Self::new(Graph::updating_all::<E, M>(models), |_| Ok(()))
+    }
+}
+
+impl<E: Relation, V: Updatable<E>> Write<u64, UpdateOf<E, V, Many>> {
+    /// Updates the row of every one of `shapes`, and gives back how many
+    /// there were.
+    pub(crate) fn updating_shapes<'v>(shapes: impl IntoIterator<Item = &'v V>) -> Self
+    where
+        V: 'v,
+    {
+        Self::counting(Graph::updating_shapes::<E, V>(shapes), read_count)
+    }
+
+    /// The same write, giving back the count or whether it is above zero.
+    #[cfg(any(feature = "sync", feature = "async"))]
+    pub(crate) fn matched<T: AffectedResult>(self) -> Write<T> {
+        Write::counting(self.graph, read_count)
+    }
+}
+
+/// The write of `graph` that gives back the ids of its roots, rows of `E`.
+fn yielding_ids<E: Entity, N: Arity, W>(graph: Graph) -> Write<N::Of<E::Id>, W> {
+    Write::yielding(graph, |graph, _| graph.yield_keys::<E>(), read_ids::<E, N>)
+}
+
+/// The id of the one written row that `values` hold, or the ids of several.
+pub(crate) fn read_ids<E: Entity, N: Arity>(
+    values: Vec<Value>,
+) -> Result<N::Of<E::Id>, ResultError> {
+    N::read(values, E::ID_COLUMNS.len(), E::Id::from_key)
+}
+
+/// The count of written rows as a `T`.
+fn read_count<T: AffectedResult>(written: usize) -> Result<T, ResultError> {
+    let count = u64::try_from(written).map_err(|_| ResultError::ShapeMismatch)?;
+
+    T::from_output(Output::Affected(count))
 }
 
 /// What the insert gives back. The rows are those of the models themselves,
@@ -49,34 +78,24 @@ impl<E: Entity, M: NestedInsert<E>> Write<Vec<E::Id>, InsertOf<E, M>> {
 /// Where the dialect has `RETURNING`, the insert itself gives the row back.
 /// MySQL reads it with a `SELECT` by its key right after, in the same
 /// transaction. It can do so for a supplied key or an identity key: any other
-/// is refused with [`WriteError::KeyNotReturned`] before anything is sent. A
+/// is refused with
+/// [`WriteError::KeyNotReturned`](crate::WriteError::KeyNotReturned) before anything is sent. A
 /// zero supplied for an identity key counts as not supplied: MySQL generates
 /// an id for it, unless the session's `sql_mode` has
 /// `NO_AUTO_VALUE_ON_ZERO`. What is given back is the stored row either way.
-impl<E: Entity, M, R> Write<R, InsertOf<E, M>> {
-    /// Returns the id of the one model's own row: the one the database
-    /// generated, or the one the application supplied. An insert of no model,
-    /// or of several, is refused with [`WriteError::NotOneRow`] before
-    /// anything is sent.
+impl<E: Entity, M, N: Arity, R> Write<R, InsertOf<E, M, N>> {
+    /// Returns the id of the one model's own row, or a `Vec` of those of
+    /// several in the order given: the ones the database generated, or the
+    /// ones the application supplied. It is what the write gives back unless
+    /// another finisher is asked.
     ///
     /// # Panics
     ///
-    /// Executing the write of one model panics if `E`, an entity written by
-    /// hand, names no key columns in
+    /// Executing the write panics if `E`, an entity written by hand, names no
+    /// key columns in
     /// [`ID_COLUMNS`](crate::entity::Relation::ID_COLUMNS).
-    pub fn returning_id(self) -> Write<E::Id> {
-        let yields = |graph: &mut Graph, _| match graph.roots() {
-            1 => graph.yield_keys::<E>(),
-            rows => graph.refuse(
-                WriteError::NotOneRow {
-                    table: E::TABLE,
-                    rows,
-                }
-                .into(),
-            ),
-        };
-
-        Write::yielding(self.graph, yields, E::Id::from_key)
+    pub fn returning_id(self) -> Write<N::Of<E::Id>> {
+        yielding_ids::<E, N, _>(self.graph)
     }
 
     /// Returns the models' own rows as `E`.
@@ -97,11 +116,6 @@ impl<E: Entity, M, R> Write<R, InsertOf<E, M>> {
         )
     }
 
-    /// Returns the one model's own row (see [`returning`](Self::returning)).
-    pub fn returning_one(self) -> Write<E> {
-        self.returning()
-    }
-
     /// Returns every model's own row (see [`returning`](Self::returning)).
     pub fn returning_all(self) -> Write<Vec<E>> {
         self.returning()
@@ -115,29 +129,13 @@ impl<E: Entity, M, R> Write<R, InsertOf<E, M>> {
 
     /// [`affected`](Self::affected), as the count or whether it is above zero.
     pub(crate) fn counted<T: AffectedResult>(self) -> Write<T> {
-        Write::yielding(
-            self.graph,
-            |graph, _| graph.yield_count(),
-            |values| match values.as_slice() {
-                [Value::I64(count)] => {
-                    let count = u64::try_from(*count).map_err(|_| ResultError::ShapeMismatch)?;
-
-                    T::from_output(Output::Affected(count))
-                }
-                _ => Err(ResultError::ShapeMismatch),
-            },
-        )
+        Write::counting(self.graph, read_count)
     }
 }
 
-/// `values` as rows of `width` columns.
-pub(super) fn in_rows(values: Vec<Value>, width: usize) -> Vec<Vec<Value>> {
-    let mut rows = Vec::with_capacity(values.len() / width);
-    let mut values = values.into_iter();
-
-    while values.len() > 0 {
-        rows.push(values.by_ref().take(width).collect());
+impl<E: Entity, M, R> Write<R, InsertOf<E, M>> {
+    /// Returns the one model's own row (see [`returning`](Self::returning)).
+    pub fn returning_one(self) -> Write<E> {
+        self.returning()
     }
-
-    rows
 }

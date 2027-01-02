@@ -23,7 +23,8 @@ where
 {
     let tx = conn.begin_tx(TxOptions::default()).await?;
 
-    tx.complete(insert::<Note>().value(note).affected()).await?;
+    tx.complete(insert::<Note>().values(note).affected())
+        .await?;
     tx.end_tx(TxEnd::Commit).await?;
 
     Ok(conn.complete(select::<Note>().all()).await?.len())

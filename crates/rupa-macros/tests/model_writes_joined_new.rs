@@ -67,7 +67,10 @@ fn a_new_joined_row_is_inserted_and_referred_to() {
     let (db, mut order) = stored();
     order.reviewer = Some(customer(None, "Grace"));
 
-    update::<Order>().one(&order).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&order)
+        .execute(&db)
+        .expect("saves");
 
     assert_eq!(names(&db), ["Ada", "Grace"]);
     assert_eq!((row(&db).customer_id, row(&db).reviewer_id), (1, Some(2)));
@@ -85,7 +88,10 @@ fn new_rows_replace_stored_ones_which_stay_with_their_own_joins() {
     };
     order.reviewer = Some(customer(None, "Grace"));
 
-    update::<Order>().one(&order).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&order)
+        .execute(&db)
+        .expect("saves");
 
     let cities = select::<City>().count().execute(&db).expect("counts");
     let read = load(&db);
@@ -101,7 +107,10 @@ fn a_stored_joined_row_gets_a_new_row_of_its_own() {
     let (db, mut order) = stored();
     order.customer.city.as_mut().expect("a city").id = None;
 
-    update::<Order>().one(&order).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&order)
+        .execute(&db)
+        .expect("saves");
 
     let read = load(&db);
 
@@ -130,7 +139,7 @@ fn an_order_with_nothing_else_to_set_must_still_exist() {
     assert_eq!(names(&db), ["Ada"]);
 
     update::<Order>()
-        .one(&reviewed)
+        .values(&reviewed)
         .execute(&db)
         .expect("saves");
 
@@ -150,11 +159,14 @@ fn none_keeps_a_reference_that_can_not_be_null() {
         customer: Some(customer(None, "Eve")),
     };
 
-    update::<Order>().one(&kept).execute(&db).expect("saves");
+    update::<Order>().values(&kept).execute(&db).expect("saves");
 
     assert_eq!(row(&db).customer_id, 1);
 
-    update::<Order>().one(&resold).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&resold)
+        .execute(&db)
+        .expect("saves");
 
     assert_eq!(row(&db).customer_id, 2);
 }
@@ -189,7 +201,7 @@ fn a_key_that_refers_to_a_joined_row_is_inserted_with_it() {
     db.register::<Remark>();
 
     let id = insert::<Remark>()
-        .value(&remark)
+        .values(&remark)
         .execute(&db)
         .expect("inserts");
 
@@ -205,7 +217,7 @@ fn a_new_row_of_the_same_table_is_inserted_above_a_stored_one() {
         parent: None,
     };
     let id = insert::<Category>()
-        .value(&saw)
+        .values(&saw)
         .execute(&db)
         .expect("inserts");
 
@@ -215,7 +227,10 @@ fn a_new_row_of_the_same_table_is_inserted_above_a_stored_one() {
         name: "tools".into(),
     });
 
-    update::<Category>().one(&saw).execute(&db).expect("saves");
+    update::<Category>()
+        .values(&saw)
+        .execute(&db)
+        .expect("saves");
 
     let rows: Vec<_> = select::<Category>()
         .order_by(Category::ID.asc())
@@ -238,7 +253,10 @@ fn a_new_row_of_any_type_is_inserted() {
         customer: customer(None, "Eve"),
     };
 
-    update::<Order>().one(&order).execute(&db).expect("saves");
+    update::<Order>()
+        .values(&order)
+        .execute(&db)
+        .expect("saves");
 
     assert_eq!(names(&db), ["Ada", "Eve"]);
     assert_eq!(row(&db).customer_id, 2);

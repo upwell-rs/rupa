@@ -60,7 +60,7 @@ macro_rules! statement_cases {
 
                 $captured!(capture, {
                     insert::<Note>()
-                        .value(&note(PLAIN_VALUE))
+                        .values(&note(PLAIN_VALUE))
                         .affected()
                         .execute(e)
                         $($await)*
@@ -183,7 +183,7 @@ macro_rules! statement_cases {
                 let taken = NewSetting::new(stack, key, PLAIN_VALUE);
 
                 insert::<Setting>()
-                    .value(&taken)
+                    .values(&taken)
                     .affected()
                     .execute(e)
                     $($await)*
@@ -191,7 +191,7 @@ macro_rules! statement_cases {
 
                 let refused = $captured!(capture, {
                     insert::<Setting>()
-                        .value(&taken)
+                        .values(&taken)
                         .affected()
                         .execute(e)
                         $($await)*

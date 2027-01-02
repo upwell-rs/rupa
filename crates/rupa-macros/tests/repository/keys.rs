@@ -85,7 +85,7 @@ fn key_db() -> MemoryDb {
         .execute(&db)
         .expect("stacks inserted");
     insert::<Blob>()
-        .value(&Blob {
+        .values(&Blob {
             digest: VarBinary::new([1_u8, 2, 3, 4]).expect("fits"),
             size: 4,
         })
@@ -93,7 +93,7 @@ fn key_db() -> MemoryDb {
         .execute(&db)
         .expect("blob inserted");
     rupa::core::insert::<Handle>()
-        .value(&Handle {
+        .values(&Handle {
             name: VarChar::new("ada").expect("fits"),
             owner: 1,
         })

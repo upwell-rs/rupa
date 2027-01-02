@@ -26,7 +26,7 @@ async fn settings<E: Executor>(e: &E) -> Vec<Setting> {
 
 async fn put<E: Executor>(e: &E, row: &NewSetting) -> u64 {
     insert::<Setting>()
-        .value(row)
+        .values(row)
         .on_conflict((Setting::STACK, Setting::KEY))
         .do_update((Setting::VALUE, Setting::HITS))
         .affected()
@@ -72,7 +72,7 @@ pub async fn case_upsert_inserts_then_updates<E: Executor>(e: &E) {
 pub async fn case_upsert_do_nothing_keeps_the_row<E: Executor>(e: &E) {
     let keep = || {
         insert::<Setting>()
-            .value(&NewSetting::new("prod", "theme", "ignored"))
+            .values(&NewSetting::new("prod", "theme", "ignored"))
             .on_conflict((Setting::STACK, Setting::KEY))
             .do_nothing()
             .affected()
@@ -88,7 +88,7 @@ pub async fn case_upsert_do_nothing_keeps_the_row<E: Executor>(e: &E) {
     assert_eq!(skipped, expected, "MySQL counts a row left as it was");
 
     let written = insert::<Setting>()
-        .value(&NewSetting::new("prod", "theme", "ignored"))
+        .values(&NewSetting::new("prod", "theme", "ignored"))
         .on_conflict((Setting::STACK, Setting::KEY))
         .do_nothing()
         .build::<bool>()
@@ -111,7 +111,7 @@ pub async fn case_upsert_assignments_read_existing_and_proposed<E: Executor>(e: 
     put(e, &NewSetting::new("prod", "theme", "dark")).await;
 
     let n = insert::<Setting>()
-        .value(&NewSetting::new("prod", "theme", "light"))
+        .values(&NewSetting::new("prod", "theme", "light"))
         .on_conflict((Setting::STACK, Setting::KEY))
         .do_update_set([
             Setting::VALUE.to(Setting::STACK),
@@ -157,14 +157,14 @@ pub async fn case_upsert_several_rows<E: Executor>(e: &E) {
 pub async fn case_upsert_outcome<E: Executor>(e: &E) {
     let update = |value| {
         insert::<Setting>()
-            .value(&NewSetting::new("prod", "theme", value))
+            .values(&NewSetting::new("prod", "theme", value))
             .on_conflict((Setting::STACK, Setting::KEY))
             .do_update(Setting::VALUE)
             .outcome()
     };
     let nothing = || {
         insert::<Setting>()
-            .value(&NewSetting::new("prod", "theme", "ignored"))
+            .values(&NewSetting::new("prod", "theme", "ignored"))
             .on_conflict((Setting::STACK, Setting::KEY))
             .do_nothing()
             .outcome()
@@ -204,18 +204,6 @@ pub async fn case_upsert_outcome<E: Executor>(e: &E) {
         }
         other => panic!("no expected upsert outcomes for {other:?}"),
     }
-
-    let several = insert::<Setting>()
-        .values(&[
-            NewSetting::new("a", "b", "c"),
-            NewSetting::new("d", "e", "f"),
-        ])
-        .on_conflict((Setting::STACK, Setting::KEY))
-        .do_nothing()
-        .outcome()
-        .execute(e)
-        .await;
-    assert!(several.is_err(), "an outcome covers one row");
 }
 
 /// The stored row comes back, inserted or updated; a skipped one does not.
@@ -227,7 +215,7 @@ pub async fn case_upsert_returning<E: Executor>(e: &E) {
     let row = NewSetting::new("prod", "theme", "dark");
 
     let inserted = insert::<Setting>()
-        .value(&row)
+        .values(&row)
         .on_conflict((Setting::STACK, Setting::KEY))
         .do_update(Setting::VALUE)
         .returning_one()
@@ -235,7 +223,7 @@ pub async fn case_upsert_returning<E: Executor>(e: &E) {
         .await
         .expect("returning insert");
     let updated = insert::<Setting>()
-        .value(&NewSetting::new("prod", "theme", "light"))
+        .values(&NewSetting::new("prod", "theme", "light"))
         .on_conflict((Setting::STACK, Setting::KEY))
         .do_update(Setting::VALUE)
         .returning_one()
@@ -243,7 +231,7 @@ pub async fn case_upsert_returning<E: Executor>(e: &E) {
         .await
         .expect("returning update");
     let skipped = insert::<Setting>()
-        .value(&row)
+        .values(&row)
         .on_conflict((Setting::STACK, Setting::KEY))
         .do_nothing()
         .returning_one()
@@ -262,7 +250,7 @@ pub async fn case_upsert_other_keys_still_conflict<E: Executor>(e: &E) {
     put(e, &NewSetting::new("prod", "theme", "dark")).await;
 
     let r = insert::<Setting>()
-        .value(&NewSetting::new("prod", "theme", "light"))
+        .values(&NewSetting::new("prod", "theme", "light"))
         .on_conflict(Setting::ID)
         .do_update(Setting::VALUE)
         .affected()
@@ -278,7 +266,7 @@ pub async fn case_upsert_on_constraint<E: Executor>(e: &E) {
     put(e, &NewSetting::new("prod", "theme", "dark")).await;
 
     let r = insert::<Setting>()
-        .value(&NewSetting::new("prod", "theme", "light"))
+        .values(&NewSetting::new("prod", "theme", "light"))
         .on_constraint("settings_stack_key")
         .do_update(Setting::VALUE)
         .affected()
@@ -302,12 +290,12 @@ pub async fn case_upsert_checks_not_null_before_the_conflict<E: Executor>(e: &E)
     let row = NewSetting::new("prod", "theme", "dark");
     let upserts = [
         insert::<Setting>()
-            .value(&row)
+            .values(&row)
             .on_conflict((Setting::STACK, Setting::KEY))
             .do_nothing()
             .affected(),
         insert::<Setting>()
-            .value(&row)
+            .values(&row)
             .on_conflict((Setting::STACK, Setting::KEY))
             .do_update(Setting::HITS)
             .affected(),

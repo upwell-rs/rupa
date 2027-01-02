@@ -158,20 +158,22 @@ A plain field neither grouped nor determined by a grouped key (beside a
 `#[model(entity = Order, insert, update)]` lets the struct be written as
 well as read: its own row and, where a field asks for it, the rows of its
 [joins](#writing-the-row-of-a-join) and [lists](#writing-the-rows-of-a-list).
-`insert::<E>().value(&m)`, `.values(&models)` and `update::<E>().one(&m)`
-take the model. What they give depends on whether any field is written:
+`insert().values(..)` and `update().values(..)` take `&m`, or several models
+as a slice, array, `Vec` or iterator of references, and infer the table from
+the model. What they give depends on whether any field is written:
 
-| Model | `Insertable` / `Updatable` | `.value(&m)`, `.values(..)`, `.one(&m)` give |
+| Model | `Insertable` / `Updatable` | `.values(..)` gives |
 |---|---|---|
-| no written field | yes, as `insert` and `update` say | the statement of its row, to build on |
+| no written field | yes, as `insert` and `update` say | the statement of its row or rows, to build on; for an update of several, a `Write` of all or none |
 | a written join or list | neither | a `Write` of all its rows, all or nothing |
 
 A model without a written field works wherever a shape does:
 
 ```ignore
-insert::<Order>().value(&m)                 // or .values(&rows)
-update::<Order>().one(&m)                   // or .apply(..) with a filter
-insert::<Order>().value(&m).on_conflict(Order::REFERENCE).do_update(Order::NOTE)
+insert().values(&m)                          // or .values(&rows)
+update().values(&m)                          // or .values(&rows)
+update::<Order>().apply(&m).filter(..)       // every row the filter matches
+insert().values(&m).on_conflict(Order::REFERENCE).do_update(Order::NOTE)
 
 #[query(insert, entity = Order)]
 fn add(&self, order: &OrderEdit) -> Result<u64, DatabaseError>;
@@ -181,9 +183,8 @@ fn save(&self, order: &OrderEdit) -> Result<u64, DatabaseError>;
 
 A model with a written field is no shape, because a statement of its own row
 would leave the other rows out. So there is no `.on_conflict(..)`,
-`.apply(&m)` or `.filter(..)` on its writes. A builder that already has
-`.set(..)` or a filter refuses `.one(&m)` with `WriteError::Combined` before
-anything is sent. A `#[query(insert)]` or `#[query(update)]` method of a
+`.apply(&m)` or `.filter(..)` on its writes, and an update that already has
+`.set(..)` or a filter has no `.values(..)`. A `#[query(insert)]` or `#[query(update)]` method of a
 [repository](macro@crate::repository) takes such a model; a free `#[query]`
 function, which builds one statement, doesn't. A `Write` runs on a
 connection, a pool, an open transaction or `Database`.
@@ -220,27 +221,34 @@ An insert ends in one of these:
 
 | Finisher | No written field | With a written join or list |
 |---|---|---|
-| none | not allowed: the insert needs a finisher | the id of the model's own row, a `Vec` of ids for `.values(..)` |
-| `.returning_id()` | the id of the one row, generated or supplied | the same |
+| none | not allowed: the insert needs a finisher | the id of the model's own row |
+| `.returning_id()` | the id of the row, generated or supplied | the same |
 | `.returning_one()`, `.returning_all()` | the stored row or rows, as the entity; needs `RETURNING`, so not on MySQL | the models' own rows, as the entity, on every database |
 | `.affected()` | how many rows were inserted | how many of the models' own rows |
-| `.returning_model()` | the model as stored, after `.value(..)` | the model as stored, joins and lists included; a `Vec` in the order given for `.values(..)` |
+| `.returning_model()` | the model as stored | the model as stored, joins and lists included |
 
-`.returning_id()` needs exactly one row, else it fails with
-`WriteError::NotOneRow` when it runs. So does `.returning_model()` on
-`.values(..)` of several models that have no written field.
+Of several models, an insert gives the ids and the models as a `Vec`, in the
+order given: a list of one gives a `Vec` of one, and an empty list sends
+nothing. For models without a written field those two finishers insert one
+row per statement, all in a transaction. `.returning_all()` and
+`.affected()` are one statement of every row, which refuses an empty list,
+and the database chooses the order of the rows that `.returning_all()`
+gives. `.returning_one()` exists for one value only.
 
 An update of a model with no written field is a statement: finish it with
 `.affected()`, or `.build::<bool>()`. A row that does not exist gives 0 or
-`false`. With a written join or list, executing gives `()` and a missing row
-is `WriteError::NotFound`; `.returning_model()` gives the model back.
+`false`. Several are one statement each in a transaction, and executing gives
+how many rows they matched. With a written join or list, executing gives `()`
+and a missing row is `WriteError::NotFound`; `.returning_model()` gives the
+model back, or a `Vec` in the order given.
 
 `.returning_model()` reads the model by its key in the transaction of the
 write, so when the read fails nothing is written. A model that its own joins
 leave out, such as one whose `#[inner_join]` finds no row, is
 `WriteError::NotReadBack`. So is one whose supplied key the database changed
 as it stored the row, where it does not say so: MySQL never does, and
-SQLite's `RETURNING` leaves out what triggers change.
+SQLite's `RETURNING` leaves out what triggers change. Several updated models
+of which two or more name the same row are `WriteError::SameRow`.
 
 MySQL can't read back a key that a default or trigger generates. An id, row
 or model that needs such a key is `WriteError::KeyNotReturned`, raised
@@ -296,8 +304,8 @@ struct OrderEdit {
 #[model(entity = Line, insert(parent = order_id), update)]
 struct LineEdit { #[id] id: Option<i64>, sku: String }
 
-let id = insert::<Order>().value(&order).execute(&db)?;   // the order, then its lines
-update::<Order>().one(&order).execute(&db)?;
+let id = insert().values(&order).execute(&db)?;   // the order, then its lines
+update().values(&order).execute(&db)?;
 ```
 
 | Option | on insert | on update | the listed rows need |
@@ -385,11 +393,11 @@ struct OrderEdit {
 #[model(entity = Customer, insert, update)]
 struct CustomerEdit { #[id] id: Option<i64>, name: String }
 
-insert::<Order>().value(&order).execute(&db)?;   // the customer, then the order
-update::<Order>().one(&order).execute(&db)?;     // the order, then its customer
+insert().values(&order).execute(&db)?;     // the customer, then the order
+update().values(&order).execute(&db)?;     // the order, then its customer
 
 order.reviewer = Some(CustomerEdit { id: None, name: "Grace".into() });
-update::<Order>().one(&order).execute(&db)?;     // adds Grace, and the order refers to her
+update().values(&order).execute(&db)?;     // adds Grace, and the order refers to her
 ```
 
 | Options | on insert | on update | `None` |
@@ -479,13 +487,13 @@ struct OrderEdit {
 let mut db = MemoryDb::new();
 db.register::<Order>();
 let edit = OrderEdit { code: "A-1".into(), total: 5 };
-let inserted = insert::<Order>().value(&edit).affected().execute(&db);
+let inserted = insert().values(&edit).affected().execute(&db);
 assert_eq!(inserted.expect("inserts"), 1);
 let edit = OrderEdit { total: 7, ..edit };
-let updated = update::<Order>().one(&edit).affected().execute(&db);
+let updated = update().values(&edit).affected().execute(&db);
 assert_eq!(updated.expect("updates"), 1);
-let id = insert::<Order>()
-    .value(&OrderEdit { code: "A-2".into(), total: 1 })
+let id = insert()
+    .values(&OrderEdit { code: "A-2".into(), total: 1 })
     .returning_id()
     .execute(&db);
 assert_eq!(id.expect("inserts"), "A-2");

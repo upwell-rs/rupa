@@ -33,7 +33,7 @@ fn read_notes() -> Query<Vec<Note>> {
 }
 
 fn add_note(title: &str) -> Query<u64> {
-    insert::<Note>().value(&note(title)).affected()
+    insert::<Note>().values(&note(title)).affected()
 }
 
 /// `a` begins with write intent and reads; `b` begins the same way while

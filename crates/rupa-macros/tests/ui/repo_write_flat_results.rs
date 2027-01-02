@@ -1,5 +1,5 @@
-//! What only a model with nested rows gives back: the ids of several values,
-//! and an update without a count.
+//! What a shape doesn't give back: rows without `returning`, a wrong id, and an
+//! update without a count.
 use rupa::DatabaseError;
 use rupa::prelude::*;
 
@@ -13,14 +13,14 @@ pub struct Note { #[id(generated)] id: i64, title: String }
 #[insertable(entity = Note)]
 pub struct NewNote { title: String }
 
-/// Notes with results that only nested rows give.
+/// Notes with results that a shape doesn't give.
 #[repository]
 pub trait Notes {
     #[query(insert)]
     fn row(&self, note: &NewNote) -> Result<Note, DatabaseError>;
 
     #[query(insert)]
-    fn ids(&self, notes: &[NewNote]) -> Result<Vec<i64>, DatabaseError>;
+    fn ids(&self, notes: &[NewNote]) -> Result<Vec<String>, DatabaseError>;
 
     #[query(update)]
     fn save(&self, note: &Note) -> Result<(), DatabaseError>;

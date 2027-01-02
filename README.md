@@ -233,11 +233,15 @@ struct OrderEdit {
 #[model(entity = Line, insert(parent = order_id), update)]
 struct LineEdit { #[id] id: Option<i64>, sku: String }
 
-let id = insert::<Order>().value(&new_order).execute(&pool)?;   // the order, then its lines
+let id = insert().values(&new_order).execute(&pool)?;            // the order, then its lines
 let mut order = select::<OrderEdit>().filter(|o| o.id.eq(id)).one().execute(&pool)?;
 order.lines.pop();                                              // `delete`: its row goes too
-update::<Order>().one(&order).execute(&pool)?;
+update().values(&order).execute(&pool)?;
 ```
+
+`.values(..)` takes one model or several (`&orders`), which are written
+together or not at all, and infers the table from their type. For several an
+insert gives a `Vec` of ids, in the order given.
 
 A save overwrites every column the model holds, and `delete` removes the
 stored rows the list lacks, so read

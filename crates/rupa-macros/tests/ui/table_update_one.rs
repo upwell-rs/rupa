@@ -12,5 +12,5 @@ struct Rename {
 }
 
 fn main() {
-    let _ = rupa::update::<Accounts>().one(&Rename { nick: None });
+    let _ = rupa::update::<Accounts>().values(&Rename { nick: None });
 }

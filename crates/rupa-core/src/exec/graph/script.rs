@@ -87,7 +87,7 @@ impl<R> Script for Program<R> {
 
     fn is_one_statement(&self, dialect: DialectId) -> bool {
         match self.read {
-            Read::Values(_) => self.graph.is_one_statement(dialect),
+            Read::Values(_) | Read::Written(_) => self.graph.is_one_statement(dialect),
             Read::Keys(_) => self.graph.steps.is_empty(),
         }
     }
@@ -102,10 +102,13 @@ impl<R> Script for Program<R> {
                 return self.graph.next(dialect);
             }
 
-            let values = mem::take(&mut self.graph).finish()?;
+            let graph = mem::take(&mut self.graph);
+            let written = graph.written();
+            let values = graph.finish()?;
 
             match self.read {
                 Read::Values(read) => self.result = Some(read(values)?),
+                Read::Written(read) => self.result = Some(read(written)?),
                 Read::Keys(begin) => self.reading = Some(begin(values, dialect)),
             }
         }

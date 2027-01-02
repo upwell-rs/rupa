@@ -22,7 +22,7 @@ macro_rules! dated {
         wait!(
             $h,
             insert::<Reading>()
-                .value(&blank)
+                .values(&blank)
                 .affected()
                 .execute($session)
         )

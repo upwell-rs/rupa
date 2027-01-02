@@ -39,7 +39,7 @@ fn pool_runs_queries(pool: &SqlitePool) -> Result<()> {
     raw().sql(SCHEMA).affected().execute(pool)?;
 
     let added = insert::<Note>()
-        .value(&note(1, "from the pool"))
+        .values(&note(1, "from the pool"))
         .affected()
         .execute(pool)?;
     let notes = select::<Note>().all().execute(pool)?;
@@ -78,7 +78,7 @@ fn transactions(pool: &SqlitePool) -> Result<()> {
 
     show("pool.begin()", &tx);
     insert::<Note>()
-        .value(&note(2, "in a transaction"))
+        .values(&note(2, "in a transaction"))
         .affected()
         .execute(&tx)?;
 
@@ -91,7 +91,7 @@ fn transactions(pool: &SqlitePool) -> Result<()> {
         savepoint.depth()
     );
     insert::<Note>()
-        .value(&note(3, "rolled back with its savepoint"))
+        .values(&note(3, "rolled back with its savepoint"))
         .affected()
         .execute(&savepoint)?;
     savepoint.rollback()?;
@@ -100,14 +100,14 @@ fn transactions(pool: &SqlitePool) -> Result<()> {
     let dropped = pool.begin()?;
 
     insert::<Note>()
-        .value(&note(4, "dropped"))
+        .values(&note(4, "dropped"))
         .affected()
         .execute(&dropped)?;
     drop(dropped);
 
     pool.transaction(|tx| -> std::result::Result<(), SqliteError> {
         insert::<Note>()
-            .value(&note(5, "in a closure"))
+            .values(&note(5, "in a closure"))
             .affected()
             .execute(tx)?;
 

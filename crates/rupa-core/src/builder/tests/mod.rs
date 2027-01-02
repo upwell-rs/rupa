@@ -2,6 +2,7 @@
 //! nested rows: what they run, and what they refuse before anything is sent.
 
 mod fixtures;
+mod inferred;
 mod inserts;
 mod shapes;
 mod support;

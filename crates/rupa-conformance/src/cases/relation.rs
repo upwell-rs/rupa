@@ -65,7 +65,7 @@ pub async fn case_backfill_reads_rows_and_writes_them_back<E: Executor>(e: &E) {
         };
 
         let n = update::<Stock>()
-            .one(&moved)
+            .values(&moved)
             .affected()
             .execute(e)
             .await

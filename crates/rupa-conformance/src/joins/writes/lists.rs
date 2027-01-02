@@ -38,7 +38,7 @@ async fn split<E: Transactional>(e: &E) -> SplitCart {
     };
 
     insert::<Cart>()
-        .value(&cart)
+        .values(&cart)
         .affected()
         .execute(e)
         .await

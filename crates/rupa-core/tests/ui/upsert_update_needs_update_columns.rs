@@ -29,7 +29,7 @@ impl Insertable<Event> for Event {
 
 fn main() {
     let _ = insert::<Event>()
-        .value(&Event)
+        .values(&Event)
         .on_conflict(Event::ID)
         .do_update(Event::ID);
 }

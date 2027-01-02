@@ -20,8 +20,8 @@ pub struct Renamed { #[id] id: i64, name: String }
 
 fn main() {
     let new = NewUser { name: String::new() };
-    let _ = insert::<User>().value(&new).returning_model();
+    let _ = insert::<User>().values(&new).returning_model();
 
     let renamed = Renamed { id: 1, name: String::new() };
-    let _ = update::<User>().one(&renamed).returning_model();
+    let _ = update::<User>().values(&renamed).returning_model();
 }

@@ -188,7 +188,7 @@ fn db() -> MemoryDb {
         .expect("seed");
     seed!(L1, L2, L3, L4, L5, L6, L7, L8, L9, L10, L11, L12, L13, L14);
     insert::<L15>()
-        .value(&L15 { id: 1, prev_id: 1 })
+        .values(&L15 { id: 1, prev_id: 1 })
         .affected()
         .execute(&db)
         .expect("seed");

@@ -121,7 +121,7 @@ async fn add(e: &impl Executor, count: usize) {
         };
 
         insert::<Note>()
-            .value(&note)
+            .values(&note)
             .affected()
             .execute(e)
             .await

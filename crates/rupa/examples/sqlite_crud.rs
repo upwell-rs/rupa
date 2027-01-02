@@ -12,8 +12,8 @@ use task::{NewTask, Task, TaskPatch};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = sqlite::open(task::SCHEMA)?;
-    let task = insert::<Task>()
-        .value(&NewTask {
+    let task = insert()
+        .values(&NewTask {
             title: "write examples".into(),
             done: false,
         })
@@ -21,8 +21,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .execute(&pool)?;
     assert_eq!(get::<Task>(&task.id).execute(&pool)?, Some(task.clone()));
 
-    update::<Task>()
-        .one(&TaskPatch {
+    update()
+        .values(&TaskPatch {
             id: task.id,
             done: Some(true),
         })

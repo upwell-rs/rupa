@@ -108,7 +108,7 @@ impl ReadModel {
             impl #impl_generics #ms::InsertValue<#base> for #ident #ty_generics #where_clause {
                 type Insert = #ms::Write<#id, #ms::InsertOf<#base, Self>>;
 
-                type InsertAll = #ms::Write<#ms::Vec<#id>, #ms::InsertOf<#base, Self>>;
+                type InsertAll = #ms::Write<#ms::Vec<#id>, #ms::InsertOf<#base, Self, #ms::Many>>;
 
                 fn insert(value: &Self) -> Self::Insert {
                     #ms::insert_nested(value)
@@ -137,8 +137,19 @@ impl ReadModel {
             impl #impl_generics #ms::UpdateValue<#base> for #ident #ty_generics #where_clause {
                 type Update = #ms::Write<(), #ms::UpdateOf<#base, Self>>;
 
-                fn update(builder: #ms::UpdateBuilder<#base>, value: &Self) -> Self::Update {
-                    #ms::update_nested(builder, value)
+                type UpdateAll = #ms::Write<(), #ms::UpdateOf<#base, Self, #ms::Many>>;
+
+                fn update(value: &Self) -> Self::Update {
+                    #ms::update_nested(value)
+                }
+
+                fn update_all<'__rupa>(
+                    values: impl ::core::iter::IntoIterator<Item = &'__rupa Self>,
+                ) -> Self::UpdateAll
+                where
+                    Self: '__rupa,
+                {
+                    #ms::update_all_nested(values)
                 }
             }
         }

@@ -87,7 +87,7 @@ fn exists_drops_ordering_and_paging() {
 
 #[test]
 fn insert_encodes_entity_as_stored() {
-    let q = insert::<User>().value(&User::sample()).affected();
+    let q = insert::<User>().values(&User::sample()).affected();
     let Statement::Insert(i) = q.statement() else {
         panic!()
     };

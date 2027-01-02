@@ -106,14 +106,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         lines: vec![line("apple", 1), line("pear", 2)],
     };
 
-    let id = insert::<Order>().value(&order).execute(&pool)?;
+    let id = insert().values(&order).execute(&pool)?;
 
     assert_eq!(id, 1);
 
-    let mut stored = insert::<Order>()
-        .value(&order)
-        .returning_model()
-        .execute(&pool)?;
+    let mut stored = insert().values(&order).returning_model().execute(&pool)?;
 
     assert_eq!((stored.id, stored.customer.id), (Some(2), Some(2)));
     assert_eq!(
@@ -125,7 +122,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     stored.lines[0].quantity = 5;
     stored.lines.pop();
     stored.lines.push(line("plum", 3));
-    update::<Order>().one(&stored).execute(&pool)?;
+    update().values(&stored).execute(&pool)?;
 
     let saved = select::<OrderEdit>()
         .filter(|order| order.id.eq(2))

@@ -35,7 +35,7 @@ fn new_order(id: ExprNode, returning: Option<&[&'static str]>) -> Statement {
 
 /// The insert of one order with `id`, which yields its id.
 fn flat(id: Value) -> Graph {
-    Graph::inserting_row::<Orders>([("id", id), ("note", Value::Text("gift".into()))])
+    Graph::inserting_rows::<Orders, _>([[("id", id), ("note", Value::Text("gift".into()))]])
 }
 
 /// An order with the id zero and one line, which yields its id.
@@ -99,7 +99,7 @@ fn mysql_gives_back_the_id_it_generates_for_a_zero_key() {
 
 #[test]
 fn mysql_reads_a_zero_outside_an_identity_column_as_it_is_supplied() {
-    let mut graph = Graph::inserting_row::<Tickets>([("tenant_id", Value::I64(0))]);
+    let mut graph = Graph::inserting_rows::<Tickets, _>([[("tenant_id", Value::I64(0))]]);
     let outcomes = vec![Outcome::Affected(1), row(vec![Value::I64(7)])];
     let ran = run(&mut graph, DialectId::MySql, outcomes).expect("it runs");
 

@@ -27,7 +27,7 @@ fn database_with_entry() -> SqliteExecutor {
     let exec = database();
 
     insert::<Entry>()
-        .value(&entry("old", Some(1)))
+        .values(&entry("old", Some(1)))
         .affected()
         .execute(&exec)
         .expect("inserts");
@@ -41,7 +41,7 @@ fn an_insert_leaves_generated_columns_to_the_database() {
     let new = order("A-1");
 
     let row = insert::<Order>()
-        .value(&new)
+        .values(&new)
         .returning_one()
         .execute(&exec)
         .expect("inserts");
@@ -55,12 +55,12 @@ fn an_insert_gives_back_a_generated_or_a_supplied_id() {
     let exec = database();
 
     let generated = insert::<Order>()
-        .value(&order("A-1"))
+        .values(&order("A-1"))
         .returning_id()
         .execute(&exec)
         .expect("inserts");
     let supplied = insert::<Entry>()
-        .value(&entry("new", None))
+        .values(&entry("new", None))
         .returning_id()
         .execute(&exec)
         .expect("inserts");
@@ -102,7 +102,7 @@ fn an_upsert_takes_a_model() {
 
     for order in [&first, &second] {
         insert::<Order>()
-            .value(order)
+            .values(order)
             .on_conflict(Order::REFERENCE)
             .do_update(Order::NOTE)
             .affected()
@@ -128,7 +128,7 @@ fn an_update_writes_every_column_of_its_row_but_generated_ones() {
     store(&exec, &rows);
 
     let updated = update::<Order>()
-        .one(&edited)
+        .values(&edited)
         .affected()
         .execute(&exec)
         .expect("updates");
@@ -145,7 +145,7 @@ fn an_update_without_a_key_is_refused() {
     store(&exec, &rows);
 
     let refused = update::<Order>()
-        .one(&order("A-2"))
+        .values(&order("A-2"))
         .affected()
         .execute(&exec)
         .expect_err("no key");
@@ -194,7 +194,7 @@ fn a_generic_model_with_a_composite_key_is_inserted_and_updated() {
     };
 
     let updated = update::<Entry>()
-        .one(&edit)
+        .values(&edit)
         .affected()
         .execute(&exec)
         .expect("updates");
@@ -218,7 +218,7 @@ fn a_key_part_that_is_none_is_refused() {
     };
 
     let refused = update::<Entry>()
-        .one(&edit)
+        .values(&edit)
         .affected()
         .execute(&exec)
         .expect_err("no key");

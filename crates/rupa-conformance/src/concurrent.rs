@@ -20,7 +20,7 @@ fn bump(row: &NewSetting) -> Query<u64> {
     let existing = Expr::<i64>::from_node(ExprNode::Column(Setting::HITS.column_ref()));
 
     insert::<Setting>()
-        .value(row)
+        .values(row)
         .on_conflict((Setting::STACK, Setting::KEY))
         .do_update_set(Setting::HITS.to(Expr::<i64>::raw_op(
             "+",

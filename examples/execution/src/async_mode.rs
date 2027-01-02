@@ -32,7 +32,7 @@ pub async fn run(url: &str) -> Result<()> {
 async fn pool_and_connection(pool: &SqlitePool) -> Result<()> {
     raw().sql(SCHEMA).affected().execute(pool).await?;
     insert::<Note>()
-        .value(&note(1, "from the async pool"))
+        .values(&note(1, "from the async pool"))
         .affected()
         .execute(pool)
         .await?;
@@ -56,7 +56,7 @@ async fn transactions(pool: &SqlitePool) -> Result<()> {
 
     show("pool.begin().await", &tx);
     insert::<Note>()
-        .value(&note(2, "in a transaction"))
+        .values(&note(2, "in a transaction"))
         .affected()
         .execute(&tx)
         .await?;
@@ -65,7 +65,7 @@ async fn transactions(pool: &SqlitePool) -> Result<()> {
 
     show("tx.begin().await (a savepoint)", &savepoint);
     insert::<Note>()
-        .value(&note(3, "rolled back with its savepoint"))
+        .values(&note(3, "rolled back with its savepoint"))
         .affected()
         .execute(&savepoint)
         .await?;
@@ -74,7 +74,7 @@ async fn transactions(pool: &SqlitePool) -> Result<()> {
 
     pool.transaction(async |tx| {
         insert::<Note>()
-            .value(&note(4, "in an async closure"))
+            .values(&note(4, "in an async closure"))
             .affected()
             .execute(tx)
             .await?;
@@ -156,7 +156,7 @@ async fn blocking() -> Result<()> {
 
     show("blocking.begin().await", &tx);
     insert::<Note>()
-        .value(&note(1, "sync driver, async traits"))
+        .values(&note(1, "sync driver, async traits"))
         .affected()
         .execute(&tx)
         .await?;

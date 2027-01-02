@@ -134,7 +134,7 @@ fn a_write_error_names_the_table_and_no_value() {
 
     for error in [
         WriteError::NoKey { table },
-        WriteError::Combined { table },
+        WriteError::NotReadBack { table },
         WriteError::NotFound { table },
         WriteError::NotLinked { table },
         WriteError::KeyNotReturned { table },

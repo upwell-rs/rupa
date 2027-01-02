@@ -112,11 +112,11 @@ fn cases(d: &dyn Dialect) -> String {
         ),
         (
             "insert returning",
-            show(&insert::<User>().value(&User::sample()).returning_one(), d),
+            show(&insert::<User>().values(&User::sample()).returning_one(), d),
         ),
         (
             "update",
-            show(&update::<User>().one(&User::sample()).affected(), d),
+            show(&update::<User>().values(&User::sample()).affected(), d),
         ),
         ("delete", show(&delete::<User>().by_id(&7).affected(), d)),
         (
@@ -191,7 +191,7 @@ fn sqlite() {
 
 #[test]
 fn capabilities_are_enforced() {
-    let returning = insert::<User>().value(&User::sample()).returning_one();
+    let returning = insert::<User>().values(&User::sample()).returning_one();
     let rendered = render_query(&returning, &MySql);
     assert!(
         matches!(&rendered, Err(RenderError::UnsupportedCapability(e)) if *e == Capability::Returning),

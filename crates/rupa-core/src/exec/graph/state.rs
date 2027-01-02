@@ -6,7 +6,6 @@ use crate::error::{ResultError, WriteError};
 use crate::exec::Outcome;
 use crate::ir::Statement;
 use crate::key::{KeyError, KeyRefs, KeyWriter, key_refs_with};
-use crate::model::{NestedInsert, NestedUpdate};
 use crate::query::Expect;
 use crate::value::{Value, ValueRef};
 
@@ -32,91 +31,10 @@ pub struct Graph {
     running: Option<Running>,
     pub(super) roots: Vec<NodeId>,
     pub(super) yields: Vec<Input>,
-    failed: Option<ResultError>,
+    pub(super) failed: Option<ResultError>,
 }
 
 impl Graph {
-    /// Inserts `model`, and yields the id of its own row. A model that can't
-    /// be written makes a graph that fails before anything is sent.
-    ///
-    /// # Panics
-    ///
-    /// If `E`, an entity written by hand, names no key columns in
-    /// [`ID_COLUMNS`](Relation::ID_COLUMNS).
-    pub fn inserting<E: Relation, M: NestedInsert<E> + ?Sized>(model: &M) -> Self {
-        let mut graph = Self::inserting_all::<E, M>([model]);
-
-        graph.yield_keys::<E>();
-
-        graph
-    }
-
-    /// Inserts every one of `models`, whose own rows are the roots of the
-    /// graph, and yields nothing yet. Without a model it runs nothing. A
-    /// model that can't be written makes a graph that fails before anything
-    /// is sent.
-    pub(super) fn inserting_all<'m, E: Relation, M: NestedInsert<E> + ?Sized + 'm>(
-        models: impl IntoIterator<Item = &'m M>,
-    ) -> Self {
-        Self::build(|graph| {
-            for model in models {
-                let node = model.insert_into(graph, &[])?;
-
-                graph.roots.push(node);
-            }
-
-            Ok(())
-        })
-    }
-
-    /// Inserts one row of `E` with `values`, one per column, and yields its
-    /// id.
-    pub(crate) fn inserting_row<E: Relation>(
-        values: impl IntoIterator<Item = (&'static str, Value)>,
-    ) -> Self {
-        let mut graph = Self::default();
-        let node = graph.push(Row::insert_owned::<E>(values));
-
-        graph.roots.push(node);
-        graph.yield_keys::<E>();
-
-        graph
-    }
-
-    /// Makes the graph fail with `error` before anything is sent, unless it
-    /// already failed.
-    pub(super) fn refuse(&mut self, error: ResultError) {
-        self.failed.get_or_insert(error);
-    }
-
-    /// Updates `model`, whose own row is the root of the graph, and yields
-    /// nothing. A model that can't be written makes a graph that fails before
-    /// anything is sent.
-    pub fn updating<E: Relation, M: NestedUpdate<E> + ?Sized>(model: &M) -> Self {
-        Self::build(|graph| {
-            let node = model.update_in(graph, &[])?;
-
-            graph.roots.push(node);
-
-            Ok(())
-        })
-    }
-
-    /// A graph of a write refused as it was asked for: it only fails with
-    /// `error`, before anything is sent.
-    pub(crate) fn failing(error: ResultError) -> Self {
-        Self::build(|_| Err(error))
-    }
-
-    /// The graph `add` fills, or one that only fails with its error.
-    fn build(add: impl FnOnce(&mut Self) -> Result<(), ResultError>) -> Self {
-        let mut graph = Self::default();
-
-        graph.failed = add(&mut graph).err();
-
-        graph
-    }
-
     /// Adds a new row of `E` with `values`, one per column. A column of
     /// `links` takes its value from there and never from `values`.
     pub fn insert<'v, E: Relation>(
