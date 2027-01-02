@@ -7,8 +7,11 @@ mod insert;
 mod paging;
 mod raw;
 mod select;
+#[cfg(all(test, feature = "sync", feature = "async"))]
+mod tests;
 mod update;
 mod upsert;
+mod value;
 
 use crate::column::ColumnMeta;
 use crate::entity::{Entity, Relation};
@@ -29,6 +32,9 @@ pub use update::{UpdateBuilder, update};
 pub use upsert::{Assignment, ColumnSet, IntoAssignments, OnConflictBuilder, Upsert};
 #[doc(hidden)]
 pub use upsert::{UpsertEntity, upsert_entity};
+pub use value::{InsertValue, UpdateValue};
+#[doc(hidden)]
+pub use value::{insert_all_nested, insert_nested, update_nested};
 
 /// ANDs `cond` onto `filter`. An empty [filter](crate::filter)'s `TRUE`
 /// adds nothing.
@@ -78,7 +84,7 @@ pub(crate) fn slots(first: usize, count: usize) -> impl Iterator<Item = ExprNode
 
 /// Each of `columns` equal to its node, ANDed. A column found in `metas`
 /// compares as its type.
-fn columns_equal(
+pub(crate) fn columns_equal(
     columns: &[&'static str],
     metas: &[ColumnMeta],
     nodes: impl Iterator<Item = ExprNode>,

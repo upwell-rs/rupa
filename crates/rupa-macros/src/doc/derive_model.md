@@ -217,4 +217,9 @@ assert_eq!(inserted.expect("inserts"), 1);
 let edit = OrderEdit { total: 7, ..edit };
 let updated = update::<Order>().one(&edit).affected().execute(&db);
 assert_eq!(updated.expect("updates"), 1);
+let id = insert::<Order>()
+    .value(&OrderEdit { code: "A-2".into(), total: 1 })
+    .returning_id()
+    .execute(&db);
+assert_eq!(id.expect("inserts"), "A-2");
 ```

@@ -6,6 +6,9 @@ use crate::model::BatchLoads;
 use crate::row::Row;
 use crate::value::{ScalarColumn, Value};
 
+#[cfg(test)]
+mod tests;
+
 /// Decodes one row, by position, into `Self`.
 pub trait FromRow: Sized {
     /// Decodes `row`, whose columns are in projection order.
@@ -24,18 +27,43 @@ pub trait FromRow: Sized {
 /// 4) for several. It is a key of itself ([`IdArg<Self>`]), whose values
 /// are written in `Relation::ID_COLUMNS` order and borrowed from the id.
 /// Lookups take any [`IdArg`] of the id, so callers can pass borrowed keys.
-pub trait IdValues: IdArg<Self> + Sized {}
+/// Such an id can also be read back from the database.
+pub trait IdValues: IdArg<Self> + Sized {
+    /// The id of these column values, in `Relation::ID_COLUMNS` order.
+    ///
+    /// # Errors
+    ///
+    /// When there is another number of values, or one is not of its type.
+    fn from_key(values: Vec<Value>) -> Result<Self, ResultError>;
+}
 
-impl<T: ScalarColumn> IdValues for T {}
+impl<T: ScalarColumn> IdValues for T {
+    fn from_key(values: Vec<Value>) -> Result<Self, ResultError> {
+        let [value] = parts(values)?;
+
+        Ok(T::from_value(value)?)
+    }
+}
 
 /// Composite ids: one scalar per id column, in field order.
 macro_rules! tuple_ids {
-    ($(($($part:ident $index:tt),+)),+ $(,)?) => {$(
-        impl<$($part: ScalarColumn),+> IdValues for ($($part,)+) {}
+    ($(($($part:ident $value:ident),+)),+ $(,)?) => {$(
+        impl<$($part: ScalarColumn),+> IdValues for ($($part,)+) {
+            fn from_key(values: Vec<Value>) -> Result<Self, ResultError> {
+                let [$($value),+] = parts(values)?;
+
+                Ok(($($part::from_value($value)?,)+))
+            }
+        }
     )+};
 }
 
-tuple_ids!((A 0, B 1), (A 0, B 1, C 2), (A 0, B 1, C 2, D 3));
+tuple_ids!((A a, B b), (A a, B b, C c), (A a, B b, C c, D d));
+
+/// The `N` values of a key.
+fn parts<const N: usize>(values: Vec<Value>) -> Result<[Value; N], ResultError> {
+    values.try_into().map_err(|_| ResultError::ShapeMismatch)
+}
 
 /// A table and its columns: everything a schema, a column handle or a
 /// write statement needs, with no row type. `#[derive(Entity)]` and
@@ -110,7 +138,9 @@ impl UniqueKey {
 )]
 pub trait Entity: Relation + FromRow {
     /// The id type: a scalar for single-column ids, a tuple of scalars for
-    /// composite ones.
+    /// composite ones. An entity names at least one key column in
+    /// [`ID_COLUMNS`](Relation::ID_COLUMNS): a table without a key is a
+    /// [`Relation`] only.
     type Id: IdValues;
 
     /// This entity's id, borrowed: `&Id` for a single id column, a tuple of

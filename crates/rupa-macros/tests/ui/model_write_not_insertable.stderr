@@ -1,0 +1,54 @@
+error[E0277]: `LineView` is not an insert shape for `Line`
+  --> tests/ui/model_write_not_insertable.rs:21:30
+   |
+21 |     let _ = insert::<Line>().value(&LineView { sku: String::new() });
+   |                              ^^^^^ unsatisfied trait bound
+   |
+help: the trait `Insertable<Line>` is not implemented for `LineView`
+  --> tests/ui/model_write_not_insertable.rs:13:1
+   |
+13 | pub struct LineView { sku: String }
+   | ^^^^^^^^^^^^^^^^^^^
+   = note: derive `Insertable` on an input struct with `#[insertable(entity = Line)]`, or add `insert` to `Line`'s `#[entity(..)]` to insert whole rows
+   = note: for a `Model`, add `insert` to its options: `#[model(entity = Line, insert)]`; one with `insert(parent = ..)` is inserted only as a `#[loaded(insert)]` field of its parent's model
+help: the trait `Insertable<Line>` is implemented for `Line`
+  --> tests/ui/model_write_not_insertable.rs:7:27
+   |
+ 7 | #[entity(table = "lines", insert)]
+   |                           ^^^^^^
+   = note: required for `LineView` to implement `InsertValue<Line>`
+
+error[E0277]: `NewLine` is not an insert shape for `Line`
+  --> tests/ui/model_write_not_insertable.rs:22:30
+   |
+22 |     let _ = insert::<Line>().value(&NewLine { sku: String::new() });
+   |                              ^^^^^ unsatisfied trait bound
+   |
+help: the trait `Insertable<Line>` is not implemented for `NewLine`
+  --> tests/ui/model_write_not_insertable.rs:18:1
+   |
+18 | pub struct NewLine { sku: String }
+   | ^^^^^^^^^^^^^^^^^^
+   = note: derive `Insertable` on an input struct with `#[insertable(entity = Line)]`, or add `insert` to `Line`'s `#[entity(..)]` to insert whole rows
+   = note: for a `Model`, add `insert` to its options: `#[model(entity = Line, insert)]`; one with `insert(parent = ..)` is inserted only as a `#[loaded(insert)]` field of its parent's model
+help: the trait `Insertable<Line>` is implemented for `Line`
+  --> tests/ui/model_write_not_insertable.rs:7:27
+   |
+ 7 | #[entity(table = "lines", insert)]
+   |                           ^^^^^^
+   = note: required for `NewLine` to implement `InsertValue<Line>`
+
+error[E0277]: `LineView` is not an update shape for `Line`
+  --> tests/ui/model_write_not_insertable.rs:23:30
+   |
+23 |     let _ = update::<Line>().one(&LineView { sku: String::new() });
+   |                              ^^^ unsatisfied trait bound
+   |
+help: the trait `Updatable<Line>` is not implemented for `LineView`
+  --> tests/ui/model_write_not_insertable.rs:13:1
+   |
+13 | pub struct LineView { sku: String }
+   | ^^^^^^^^^^^^^^^^^^^
+   = note: derive `Updatable` on a patch struct with `#[updatable(entity = Line)]`, or add `update` to `Line`'s `#[entity(..)]` to write whole rows back by id
+   = note: for a `Model`, add `update` to its options and mark its key: `#[model(entity = Line, update)]` and `#[id]`
+   = note: required for `LineView` to implement `UpdateValue<Line>`

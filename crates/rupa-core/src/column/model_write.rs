@@ -6,10 +6,15 @@
 //! generated or keys, so it emits a value for each field and these functions
 //! leave out the ones the statement does not write.
 
+use std::iter;
+
 use super::{Column, ColumnMeta};
 use crate::custom::str_eq;
 use crate::key::{KeyError, KeyWriter};
 use crate::value::{ScalarColumn, ValueRef};
+
+#[cfg(test)]
+mod tests;
 
 /// The statement a model's fields are written by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,6 +130,27 @@ pub fn written_values<const N: usize, const W: usize>(
         .into_iter()
 }
 
+/// Each of `columns` with its value of `values`, in order.
+///
+/// # Panics
+///
+/// If there is not exactly one value per column. Pairing them up to the
+/// shorter one would lose a value without a trace.
+pub fn with_values<V>(
+    columns: impl IntoIterator<Item = &'static str>,
+    values: impl IntoIterator<Item = V>,
+) -> impl Iterator<Item = (&'static str, V)> {
+    let mut columns = columns.into_iter();
+    let mut values = values.into_iter();
+
+    iter::from_fn(move || match (columns.next(), values.next()) {
+        (Some(column), Some(value)) => Some((column, value)),
+        (None, None) => None,
+        (Some(column), None) => panic!("expected a value for the column `{column}` to write"),
+        (None, Some(_)) => panic!("expected no more values to write than columns"),
+    })
+}
+
 /// A model's `#[id]` field, for the entity's key field of type `T`: a `T`,
 /// or an `Option<T>` whose `None` is a row that is not stored yet.
 #[diagnostic::on_unimplemented(
@@ -180,12 +206,6 @@ impl<E, T, K> InsertsKey<Option<T>, true> for Column<E, T, K> {
             None => ValueRef::Null(self.sql_type()),
         }
     }
-}
-
-/// Fails to compile unless a model's `#[id]` field of type `F` can be
-/// inserted as `column`: what a model checks that is inserted under a parent
-/// and so has no insert shape to check it.
-pub const fn assert_insert_key<F, const GENERATED: bool, C: InsertsKey<F, GENERATED>>(_column: &C) {
 }
 
 /// `value`, a model's `#[id]` field, as an insert writes it to `column`.

@@ -26,6 +26,7 @@ use crate::value::SqlType;
 
 use super::traits::Part;
 
+pub(crate) use key::same_key;
 #[cfg(any(feature = "sync", feature = "async"))]
 pub(crate) use level::read_link;
 pub(crate) use level::{Chain, Hook, StreamLoads};

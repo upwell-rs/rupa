@@ -6,7 +6,7 @@ use syn::Ident;
 use syn::spanned::Spanned;
 
 use crate::capability::{id_check, ids_message, required_check};
-use crate::model::{field_name, mentions_param};
+use crate::model::field_name;
 use crate::read_model::parse::{FieldKind, ReadModel, WriteOption};
 
 use super::field::{BaseField, may_be_base};
@@ -75,28 +75,6 @@ impl ReadModel {
         let check = id_check(&self.ms, &self.base, names, &ids_message(&self.ident), span);
 
         quote!(const _: () = { #check };)
-    }
-
-    /// The const checks, each reported at the field's type, that the `#[id]`
-    /// fields can be inserted: only a generated key may be an `Option`. An
-    /// insert shape needs none, since its values and bounds say the same; the
-    /// types a generic model gets are known to an impl only.
-    pub(super) fn insert_keys_check(&self, fields: &[BaseField<'_>]) -> TokenStream {
-        let (ms, base) = (&self.ms, &self.base);
-
-        fields
-            .iter()
-            .filter(|f| f.field.id.is_some() && !mentions_param(&f.field.ty, &self.params))
-            .map(|f| {
-                let ty = &f.field.ty;
-                let handle = self.handle(&quote!(#base), f.column);
-                let generated = self.generated(f);
-
-                quote_spanned! {ty.span()=>
-                    const _: () = #ms::assert_insert_key::<#ty, { #generated }, _>(&#handle);
-                }
-            })
-            .collect()
     }
 
     /// The const check, reported at the `insert` option, that `fields` and

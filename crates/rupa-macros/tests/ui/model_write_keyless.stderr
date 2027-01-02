@@ -1,0 +1,37 @@
+error[E0277]: `Events` is not an entity
+  --> tests/ui/model_write_keyless.rs:10:10
+   |
+10 | #[derive(Model)]
+   |          ^^^^^ unsatisfied trait bound
+   |
+help: the trait `rupa::Entity` is not implemented for `Events`
+  --> tests/ui/model_write_keyless.rs:4:1
+   |
+ 4 | / rupa::table!(
+ 5 | |     /// Events, which have no key.
+ 6 | |     Events = "events" { id: i64, note: String }
+   | |__________^
+   = note: derive or implement `Entity` for it; a `rupa::table!` relation is one when declared `as Row`
+   = note: this error originates in the derive macro `Model` which comes from the expansion of the macro `rupa::table` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Events` is not an entity
+  --> tests/ui/model_write_keyless.rs:11:26
+   |
+11 | #[model(entity = Events, update)]
+   |                          ^^^^^^ unsatisfied trait bound
+   |
+help: the trait `rupa::Entity` is not implemented for `Events`
+  --> tests/ui/model_write_keyless.rs:4:1
+   |
+ 4 | / rupa::table!(
+ 5 | |     /// Events, which have no key.
+ 6 | |     Events = "events" { id: i64, note: String }
+   | |__________^
+   = note: derive or implement `Entity` for it; a `rupa::table!` relation is one when declared `as Row`
+   = note: this error originates in the macro `rupa::table` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0080]: evaluation panicked: the `#[id]` fields of `Edit` must be the id fields of the entity, all of them, in the entity's order
+  --> tests/ui/model_write_keyless.rs:12:21
+   |
+12 | pub struct Edit { #[id] id: i64, note: String }
+   |                     ^^ evaluation of `_` failed here
