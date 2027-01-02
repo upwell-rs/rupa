@@ -164,17 +164,36 @@ impl sync::Portal for Conn {
     }
 }
 
-/// A pool of one shared [`Conn`] that counts its checkouts.
+/// A pool of one shared connection, such as a [`Conn`], that counts its
+/// checkouts.
 #[derive(Debug, Default)]
-struct Shared {
-    conn: Arc<Conn>,
+pub(crate) struct Shared<C> {
+    conn: Arc<C>,
     gets: AtomicUsize,
 }
 
-impl sync::Pool for Shared {
-    type Conn = Pooled<Arc<Conn>>;
+impl<C> Shared<C> {
+    /// The pool of `conn`, not yet checked out.
+    pub(crate) fn new(conn: C) -> Self {
+        Self {
+            conn: Arc::new(conn),
+            gets: AtomicUsize::new(0),
+        }
+    }
 
-    fn get(&self) -> Result<Pooled<Arc<Conn>>, Fake> {
+    /// How often the connection was checked out.
+    pub(crate) fn gets(&self) -> usize {
+        self.gets.load(Ordering::Relaxed)
+    }
+}
+
+impl<C> sync::Pool for Shared<C>
+where
+    C: sync::TxConnection + sync::Portal + Send + Sync + 'static,
+{
+    type Conn = Pooled<Arc<C>>;
+
+    fn get(&self) -> Result<Pooled<Arc<C>>, C::Error> {
         self.gets.fetch_add(1, Ordering::Relaxed);
 
         Ok(Pooled::new(Arc::clone(&self.conn)))
@@ -185,7 +204,12 @@ impl sync::Pool for Shared {
     }
 }
 
-crate::pool_executor!(sync, [] Shared, |_pool| &Postgres);
+crate::pool_executor!(
+    sync,
+    [C: sync::TxConnection + sync::Portal + Send + Sync + 'static]
+    Shared<C>,
+    |pool| pool.conn.dialect()
+);
 
 /// A result that is not `Send`: the affected-row count behind an `Rc`.
 struct Local(Rc<u64>);
@@ -293,22 +317,18 @@ fn a_pool_hands_run_to_a_checked_out_connection() {
     let pool = Shared::default();
 
     assert_ran(&pool.conn, "pool_executor!", update().execute(&pool));
-    assert_eq!(pool.gets.load(Ordering::Relaxed), 1);
+    assert_eq!(pool.gets(), 1);
 }
 
 #[test]
 fn a_page_past_the_end_counts_on_the_pages_checkout() {
-    let pool = Shared::default();
+    let pool = Shared::<Conn>::default();
 
     let page = past_the_end().execute(&pool).expect("pages");
 
     assert!(page.items.is_empty(), "the page is past the end");
     assert_eq!(page.total, 12, "the rows were counted");
-    assert_eq!(
-        pool.gets.load(Ordering::Relaxed),
-        1,
-        "one checkout for the page and its count"
-    );
+    assert_eq!(pool.gets(), 1, "one checkout for the page and its count");
     assert_eq!(pool.conn.take_runs(), 1, "through the driver's `run`");
 }
 

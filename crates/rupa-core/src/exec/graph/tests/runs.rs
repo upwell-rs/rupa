@@ -2,14 +2,13 @@
 //! modes.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::writes::{insert_order, update_order};
 use super::*;
 use crate::asynchronous::{SingleConnection, Transaction as _};
 use crate::connection::{DynConnection, complete_write_dyn, complete_write_dyn_awaited};
 use crate::error::DatabaseError;
-use crate::pool::{PoolStatus, Pooled};
+use crate::exec::tests::Shared;
 use crate::sync::Transaction as _;
 
 /// Where a write is executed.
@@ -19,6 +18,55 @@ pub(super) enum On {
     Connection,
     /// An open transaction on it.
     Transaction,
+}
+
+/// Runs a sync write and then an async one, each `on` its connection or a
+/// transaction opened on it, which commits afterwards; what the two gave.
+/// `$run` and `$wait` run the write on the connection or transaction each
+/// names.
+macro_rules! in_both_modes {
+    (
+        $blocking:ident, $awaited:ident, $on:expr,
+        |$conn:ident| $run:expr, |$other:ident| $wait:expr $(,)?
+    ) => {
+        match $on {
+            On::Connection => {
+                let done = {
+                    let $conn = &$blocking;
+
+                    $run
+                };
+                let other = {
+                    let $other = &$awaited;
+
+                    $wait
+                };
+
+                (done, other)
+            }
+            On::Transaction => {
+                let tx = sync::Transactional::begin(&$blocking).expect("begins");
+                let done = {
+                    let $conn = &tx;
+
+                    $run
+                };
+
+                tx.commit().expect("the transaction is usable");
+
+                let tx = now(asynchronous::Transactional::begin(&$awaited)).expect("begins");
+                let other = {
+                    let $other = &tx;
+
+                    $wait
+                };
+
+                now(tx.commit()).expect("the transaction is usable");
+
+                (done, other)
+            }
+        }
+    };
 }
 
 /// Executes `write` on `conn` in both modes, `on` the connection or an open
@@ -33,22 +81,13 @@ pub(super) fn execute<R: Send>(
     let blocking = conn();
     let awaited = Held::new(conn(), None);
 
-    let (result, other) = match on {
-        On::Connection => (write().execute(&blocking), now(write().execute(&awaited))),
-        On::Transaction => {
-            let tx = sync::Transactional::begin(&blocking).expect("begins");
-            let result = write().execute(&tx);
-
-            tx.commit().expect("the transaction is usable");
-
-            let tx = now(asynchronous::Transactional::begin(&awaited)).expect("begins");
-            let other = now(write().execute(&tx));
-
-            now(tx.commit()).expect("the transaction is usable");
-
-            (result, other)
-        }
-    };
+    let (result, other) = in_both_modes!(
+        blocking,
+        awaited,
+        on,
+        |conn| write().execute(conn),
+        |conn| now(write().execute(conn)),
+    );
 
     assert_eq!(result.is_ok(), other.is_ok(), "both modes agree");
     assert_eq!(blocking.sent(), awaited.conn.sent(), "both modes agree");
@@ -73,22 +112,7 @@ fn execute_dyn<R: Send>(
     let wait =
         |conn: &dyn DynConnection<Awaited>| now(complete_write_dyn_awaited(conn, write())).is_ok();
 
-    let (done, other) = match on {
-        On::Connection => (run(&blocking), wait(&awaited)),
-        On::Transaction => {
-            let tx = sync::Transactional::begin(&blocking).expect("begins");
-            let done = run(&tx);
-
-            tx.commit().expect("the transaction is usable");
-
-            let tx = now(asynchronous::Transactional::begin(&awaited)).expect("begins");
-            let other = wait(&tx);
-
-            now(tx.commit()).expect("the transaction is usable");
-
-            (done, other)
-        }
-    };
+    let (done, other) = in_both_modes!(blocking, awaited, on, |conn| run(conn), |conn| wait(conn));
 
     assert_eq!(done, other, "both modes agree");
     assert_eq!(blocking.sent(), awaited.conn.sent(), "both modes agree");
@@ -296,49 +320,21 @@ fn a_model_that_cannot_be_written_sends_nothing() {
     assert!(sent.is_empty(), "{sent:?}");
 }
 
-/// A pool of one shared [`Conn`] that counts its checkouts.
-#[derive(Debug)]
-struct Shared {
-    dialect: DynDialect,
-    conn: Arc<Conn>,
-    gets: AtomicUsize,
-}
-
-impl sync::Pool for Shared {
-    type Conn = Pooled<Arc<Conn>>;
-
-    fn get(&self) -> Result<Pooled<Arc<Conn>>, Fake> {
-        self.gets.fetch_add(1, Ordering::Relaxed);
-
-        Ok(Pooled::new(Arc::clone(&self.conn)))
-    }
-
-    fn status(&self) -> PoolStatus {
-        PoolStatus::default()
-    }
-}
-
-crate::pool_executor!(sync, [] Shared, |pool| &pool.dialect);
-
 #[test]
 fn a_pool_checks_out_one_connection_for_the_whole_write() {
-    let pool = Shared {
-        dialect: DynDialect::new(DialectId::MySql),
-        conn: Arc::new(mysql()),
-        gets: AtomicUsize::new(0),
-    };
+    let pool = Shared::new(mysql());
 
     assert!(update_order(None).execute(&pool).is_err());
-    assert_eq!(pool.gets.load(Ordering::Relaxed), 0, "nothing to send");
+    assert_eq!(pool.gets(), 0, "nothing to send");
 
     assert_eq!(insert_order(1).execute(&pool).expect("inserts"), 7);
-    assert_eq!(pool.gets.load(Ordering::Relaxed), 1);
+    assert_eq!(pool.gets(), 1);
 
     let erased = complete_write_dyn(&pool, insert_order(1)).expect("inserts");
     let awaited = now(complete_write_dyn_awaited(&pool, insert_order(1))).expect("inserts");
 
     assert_eq!((erased, awaited), (7, 7));
-    assert_eq!(pool.gets.load(Ordering::Relaxed), 3, "one for each write");
+    assert_eq!(pool.gets(), 3, "one for each write");
 }
 
 #[test]

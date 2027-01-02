@@ -31,7 +31,6 @@ pub mod dialect;
 pub mod entity;
 #[cfg(feature = "dynamic")]
 mod erased;
-/// Error types shared by the core and drivers.
 pub mod error;
 pub mod exec;
 pub mod expr;
