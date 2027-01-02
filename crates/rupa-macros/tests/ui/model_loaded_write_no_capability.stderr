@@ -1,0 +1,140 @@
+error[E0277]: `Post` cannot be inserted into
+  --> tests/ui/model_loaded_write_no_capability.rs:17:69
+   |
+15 | #[derive(Model)]
+   |          ----- in this derive macro expansion
+16 | #[model(entity = User, insert, update)]
+17 | pub struct UserEdit { #[id] id: Option<i64>, name: String, #[loaded(insert, delete)] posts: Vec<PostEdit> }
+   |                                                                     ^^^^^^ `Post` has no `insert` capability
+   |
+help: the trait `CanInsert` is not implemented for `Post`
+  --> tests/ui/model_loaded_write_no_capability.rs:9:1
+   |
+ 9 | pub struct Post { #[id(generated)] id: i64, #[column(references = User)] user_id: i64, title: String }
+   | ^^^^^^^^^^^^^^^
+   = note: add `insert` to the entity's options: `#[entity(table = "..", insert)]`
+help: the trait `CanInsert` is implemented for `User`
+  --> tests/ui/model_loaded_write_no_capability.rs:4:27
+   |
+ 4 | #[entity(table = "users", insert, update, delete)]
+   |                           ^^^^^^
+note: required by a bound in `insert_children`
+  --> $WORKSPACE/crates/rupa-core/src/model/write/children.rs
+   |
+   | pub fn insert_children<E, P, C>(
+...
+   |     E: Relation + CanInsert,
+   |                   ^^^^^^^^^ required by this bound in `insert_children`
+   = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `PostEdit` can't be inserted into `Post`
+  --> tests/ui/model_loaded_write_no_capability.rs:17:69
+   |
+17 | pub struct UserEdit { #[id] id: Option<i64>, name: String, #[loaded(insert, delete)] posts: Vec<PostEdit> }
+   |                                                                     ^^^^^^ not a model that inserts `Post` rows
+   |
+help: the trait `rupa::__macro_support::NestedInsert<Post>` is not implemented for `PostEdit`
+  --> tests/ui/model_loaded_write_no_capability.rs:13:1
+   |
+13 | pub struct PostEdit { #[id] id: Option<i64>, title: String }
+   | ^^^^^^^^^^^^^^^^^^^
+   = note: add `insert` to the model's options: `#[model(entity = Post, insert)]`, or `insert(parent = column)` where the parent supplies a column
+   = note: a `#[loaded]` field with write options holds a `#[derive(Model)]` of the rows, not an entity
+help: the trait `rupa::__macro_support::NestedInsert<User>` is implemented for `UserEdit`
+  --> tests/ui/model_loaded_write_no_capability.rs:15:10
+   |
+15 | #[derive(Model)]
+   |          ^^^^^
+note: required by a bound in `insert_children`
+  --> $WORKSPACE/crates/rupa-core/src/model/write/children.rs
+   |
+   | pub fn insert_children<E, P, C>(
+...
+   |     C: NestedInsert<E>,
+   |        ^^^^^^^^^^^^^^^ required by this bound in `insert_children`
+   = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: rows of `Post` cannot be deleted
+  --> tests/ui/model_loaded_write_no_capability.rs:17:77
+   |
+15 | #[derive(Model)]
+   |          ----- in this derive macro expansion
+16 | #[model(entity = User, insert, update)]
+17 | pub struct UserEdit { #[id] id: Option<i64>, name: String, #[loaded(insert, delete)] posts: Vec<PostEdit> }
+   |                                                                             ^^^^^^ `Post` has no `delete` capability
+   |
+help: the trait `CanDelete` is not implemented for `Post`
+  --> tests/ui/model_loaded_write_no_capability.rs:9:1
+   |
+ 9 | pub struct Post { #[id(generated)] id: i64, #[column(references = User)] user_id: i64, title: String }
+   | ^^^^^^^^^^^^^^^
+   = note: add `delete` to the entity's options: `#[entity(table = "..", delete)]`
+help: the trait `CanDelete` is implemented for `User`
+  --> tests/ui/model_loaded_write_no_capability.rs:4:43
+   |
+ 4 | #[entity(table = "users", insert, update, delete)]
+   |                                           ^^^^^^
+note: required by a bound in `delete_children`
+  --> $WORKSPACE/crates/rupa-core/src/model/write/children.rs
+   |
+   | pub fn delete_children<E, P, C>(
+...
+   |     E: Relation + CanDelete,
+   |                   ^^^^^^^^^ required by this bound in `delete_children`
+   = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Post` cannot be inserted into
+  --> tests/ui/model_loaded_write_no_capability.rs:17:69
+   |
+15 | #[derive(Model)]
+   |          ----- in this derive macro expansion
+16 | #[model(entity = User, insert, update)]
+17 | pub struct UserEdit { #[id] id: Option<i64>, name: String, #[loaded(insert, delete)] posts: Vec<PostEdit> }
+   |                                                                     ^^^^^^ `Post` has no `insert` capability
+   |
+help: the trait `CanInsert` is not implemented for `Post`
+  --> tests/ui/model_loaded_write_no_capability.rs:9:1
+   |
+ 9 | pub struct Post { #[id(generated)] id: i64, #[column(references = User)] user_id: i64, title: String }
+   | ^^^^^^^^^^^^^^^
+   = note: add `insert` to the entity's options: `#[entity(table = "..", insert)]`
+help: the trait `CanInsert` is implemented for `User`
+  --> tests/ui/model_loaded_write_no_capability.rs:4:27
+   |
+ 4 | #[entity(table = "users", insert, update, delete)]
+   |                           ^^^^^^
+note: required by a bound in `insert_new_children`
+  --> $WORKSPACE/crates/rupa-core/src/model/write/children.rs
+   |
+   | pub fn insert_new_children<E, P, C>(
+...
+   |     E: Relation + CanInsert,
+   |                   ^^^^^^^^^ required by this bound in `insert_new_children`
+   = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `PostEdit` can't be inserted into `Post`
+  --> tests/ui/model_loaded_write_no_capability.rs:17:69
+   |
+17 | pub struct UserEdit { #[id] id: Option<i64>, name: String, #[loaded(insert, delete)] posts: Vec<PostEdit> }
+   |                                                                     ^^^^^^ not a model that inserts `Post` rows
+   |
+help: the trait `rupa::__macro_support::NestedInsert<Post>` is not implemented for `PostEdit`
+  --> tests/ui/model_loaded_write_no_capability.rs:13:1
+   |
+13 | pub struct PostEdit { #[id] id: Option<i64>, title: String }
+   | ^^^^^^^^^^^^^^^^^^^
+   = note: add `insert` to the model's options: `#[model(entity = Post, insert)]`, or `insert(parent = column)` where the parent supplies a column
+   = note: a `#[loaded]` field with write options holds a `#[derive(Model)]` of the rows, not an entity
+help: the trait `rupa::__macro_support::NestedInsert<User>` is implemented for `UserEdit`
+  --> tests/ui/model_loaded_write_no_capability.rs:15:10
+   |
+15 | #[derive(Model)]
+   |          ^^^^^
+note: required by a bound in `insert_new_children`
+  --> $WORKSPACE/crates/rupa-core/src/model/write/children.rs
+   |
+   | pub fn insert_new_children<E, P, C>(
+...
+   |     C: NestedInsert<E> + KeyedModel<E>,
+   |        ^^^^^^^^^^^^^^^ required by this bound in `insert_new_children`
+   = note: this error originates in the derive macro `Model` (in Nightly builds, run with -Z macro-backtrace for more info)

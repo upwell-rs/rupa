@@ -1,3 +1,7 @@
+//! Runs the shared conformance suite against the memory backend.
+
+mod common;
+
 use rupa_conformance::{
     Blob, Blocking, Consignment, ConsignmentItem, Document, DomainOrder, Entry, File, Grant,
     Harness, Item, Label, Note, Order, Price, Review, Setting, Stack, StatusNote, SyncHarness,
@@ -5,11 +9,13 @@ use rupa_conformance::{
 };
 use rupa_driver_memory::{AsyncMemoryDb, MemoryDb};
 
+use common::register_cart;
+
 /// Registers the tables of the conformance suite on a memory database of
 /// either mode.
 macro_rules! register {
     ($database:expr) => {
-        $database
+        register_cart!($database)
             .register::<Item>()
             .register::<Note>()
             .register::<Review>()
@@ -86,9 +92,10 @@ impl SyncHarness for SyncMemoryDb {
 
 #[test]
 fn conformance_async() {
-    pollster::block_on(rupa_conformance::run(
-        &mut AsyncMemory(AsyncMemoryDb::new()),
-    ));
+    let mut h = AsyncMemory(AsyncMemoryDb::new());
+
+    pollster::block_on(rupa_conformance::run(&mut h));
+    pollster::block_on(rupa_conformance::run_writes(&mut h));
 }
 
 #[test]

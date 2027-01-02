@@ -10,7 +10,9 @@ use rupa::core::model::NestedInsert;
 use rupa::core::{SqlType, Value};
 use rupa::prelude::*;
 use rupa::{DialectId, Postgres};
-use write_models::{ChildLine, Country, CountryEdit, Line, LineEdit, Otherwise, line, text};
+use write_models::{
+    ChildLine, Country, CountryEdit, Inserts, Line, LineEdit, Otherwise, line, text,
+};
 
 /// [`ChildLine`], its stock unit a type of the caller's choice.
 #[derive(Model)]
@@ -19,16 +21,6 @@ struct AnyChildLine<S> {
     #[id]
     id: Option<i64>,
     sku: S,
-}
-
-/// Whether `T` is a model inserted on its own as a row of `E`: the inherent
-/// constant when it is, and otherwise that of [`Otherwise`].
-struct Models<T, E>(std::marker::PhantomData<(T, E)>);
-
-impl<T, E> Otherwise for Models<T, E> {}
-
-impl<E: Relation, T: Insertable<E>> Models<T, E> {
-    const ANSWER: bool = true;
 }
 
 /// The SQL and values of the statement `graph` runs first on PostgreSQL.
@@ -121,9 +113,9 @@ fn a_model_under_a_parent_is_inserted_with_the_parents_columns() {
         assert_eq!(values, [text("bolt"), Value::I64(7)]);
     }
 
-    const { assert!(Models::<LineEdit, Line>::ANSWER) };
-    const { assert!(!Models::<ChildLine, Line>::ANSWER) };
-    const { assert!(!Models::<AnyChildLine<String>, Line>::ANSWER) };
+    const { assert!(Inserts::<LineEdit, Line>::ANSWER) };
+    const { assert!(!Inserts::<ChildLine, Line>::ANSWER) };
+    const { assert!(!Inserts::<AnyChildLine<String>, Line>::ANSWER) };
 }
 
 #[test]

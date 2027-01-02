@@ -4,11 +4,12 @@
 use std::hash::{Hash, Hasher};
 use std::mem;
 
+use crate::ir::{ColumnRef, ExprNode};
 use crate::value::Value;
 
 /// The values of one link key, owned.
 #[derive(Debug, Default)]
-pub(super) struct Key(pub(super) Vec<Value>);
+pub(crate) struct Key(pub(crate) Vec<Value>);
 
 impl Key {
     /// Whether any value is `NULL`, which matches no row.
@@ -30,6 +31,25 @@ impl Hash for Key {
         for value in &self.0 {
             hash_value(value, state);
         }
+    }
+}
+
+/// Whether `columns` of a statement's first table hold one of `keys`, whose
+/// values it binds: an `IN`, of row values for several columns.
+pub(crate) fn one_of(columns: &[&'static str], keys: impl Iterator<Item = Key>) -> ExprNode {
+    let column = |name: &&'static str| ExprNode::Column(ColumnRef::new(name));
+    let values = |Key(values): Key| values.into_iter().map(ExprNode::Value);
+
+    match columns {
+        [single] => ExprNode::In {
+            expr: Box::new(column(single)),
+            list: keys.flat_map(values).collect(),
+            negated: false,
+        },
+        _ => ExprNode::RowIn {
+            left: columns.iter().map(column).collect(),
+            rows: keys.map(|key| values(key).collect()).collect(),
+        },
     }
 }
 

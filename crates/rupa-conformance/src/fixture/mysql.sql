@@ -77,3 +77,38 @@ CREATE TABLE conformance.labels (
     CONSTRAINT labels_item FOREIGN KEY (item_id) REFERENCES conformance.items (id),
     CONSTRAINT labels_name_not_empty CHECK (name <> '')
 );
+CREATE TABLE conformance.carts (
+    id      BIGINT AUTO_INCREMENT PRIMARY KEY,
+    note    VARCHAR(255) NOT NULL
+);
+CREATE TABLE conformance.cart_lines (
+    id      BIGINT AUTO_INCREMENT PRIMARY KEY,
+    cart_id BIGINT NOT NULL,
+    sku     VARCHAR(64) NOT NULL,
+    qty     INT NOT NULL,
+    item_id BIGINT,
+    CONSTRAINT cart_lines_sku UNIQUE (cart_id, sku)
+);
+CREATE TABLE conformance.cart_marks (
+    id      BIGINT AUTO_INCREMENT PRIMARY KEY,
+    line_id BIGINT NOT NULL,
+    label   VARCHAR(255) NOT NULL
+);
+CREATE TABLE conformance.cart_slots (
+    cart_id BIGINT NOT NULL,
+    slot    INT NOT NULL,
+    name    VARCHAR(255) NOT NULL,
+    PRIMARY KEY (cart_id, slot)
+);
+CREATE TABLE conformance.cart_options (
+    cart_id BIGINT NOT NULL,
+    kind    VARCHAR(64) NOT NULL,
+    code    VARCHAR(64) NOT NULL,
+    amount  INT NOT NULL,
+    PRIMARY KEY (cart_id, kind, code)
+);
+CREATE TABLE conformance.cart_codes (
+    code    VARCHAR(64) PRIMARY KEY,
+    cart_id BIGINT NOT NULL,
+    amount  INT NOT NULL
+);

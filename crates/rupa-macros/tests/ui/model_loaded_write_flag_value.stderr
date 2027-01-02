@@ -1,0 +1,5 @@
+error: `insert` is a flag and takes no value
+  --> tests/ui/model_loaded_write_flag_value.rs:13:69
+   |
+13 | pub struct UserEdit { #[id] id: Option<i64>, name: String, #[loaded(insert = true)] posts: Vec<Post> }
+   |                                                                     ^^^^^^

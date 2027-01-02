@@ -11,4 +11,5 @@ help: the trait `Updatable<User>` is not implemented for `User`
   | ^^^^^^^^^^^
   = note: derive `Updatable` on a patch struct with `#[updatable(entity = User)]`, or add `update` to `User`'s `#[entity(..)]` to write whole rows back by id
   = note: for a `Model`, add `update` to its options and mark its key: `#[model(entity = User, update)]` and `#[id]`
+  = note: a `Model` that writes the rows of its `#[loaded]` fields is no update shape: only `update::<User>().one(..)` takes one
   = note: required for `User` to implement `UpdateValue<User>`

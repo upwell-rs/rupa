@@ -1,5 +1,8 @@
 //! The models and helpers the `model_writes` tests share.
 
+use std::marker::PhantomData;
+
+use rupa::Insertable;
 use rupa::core::Value;
 use rupa::prelude::*;
 
@@ -63,6 +66,16 @@ pub struct CountryEdit<C> {
 /// where it does.
 pub trait Otherwise {
     const ANSWER: bool = false;
+}
+
+/// Whether `T` is an insert shape of `E`: the inherent constant when it is,
+/// and otherwise that of [`Otherwise`].
+pub struct Inserts<T, E>(PhantomData<(T, E)>);
+
+impl<T, E> Otherwise for Inserts<T, E> {}
+
+impl<E: Relation, T: Insertable<E>> Inserts<T, E> {
+    pub const ANSWER: bool = true;
 }
 
 pub fn line() -> LineEdit {

@@ -7,7 +7,7 @@ use syn::spanned::Spanned;
 
 use crate::capability::{id_check, ids_message, required_check};
 use crate::model::field_name;
-use crate::read_model::parse::{FieldKind, ReadModel, WriteOption};
+use crate::read_model::parse::{FieldKind, ModelField, ReadModel, WriteOption};
 
 use super::field::{BaseField, may_be_base};
 
@@ -42,15 +42,25 @@ impl ReadModel {
             .collect()
     }
 
-    /// Refuses `option` on a model whose rows are groups of the base's.
-    pub(super) fn writes_rows(&self, option: &WriteOption, span: Span) -> syn::Result<()> {
-        let grouped = self.fields.iter().find_map(|field| match field.kind {
+    /// Whether the model says which row of the base it is: it has `#[id]`
+    /// fields and its rows are not groups.
+    pub(super) fn keyed_model(&self, fields: &[BaseField<'_>]) -> bool {
+        self.grouped_by().is_none() && fields.iter().any(|f| f.field.id.is_some())
+    }
+
+    /// The field that makes the model's rows groups of the base's, and what
+    /// it is.
+    fn grouped_by(&self) -> Option<(&ModelField, &'static str)> {
+        self.fields.iter().find_map(|field| match field.kind {
             FieldKind::Aggregate { .. } => Some((field, "an aggregate")),
             _ if field.group => Some((field, "a `#[group_by]` key")),
             _ => None,
-        });
+        })
+    }
 
-        match grouped {
+    /// Refuses `option` on a model whose rows are groups of the base's.
+    pub(super) fn writes_rows(&self, option: &WriteOption, span: Span) -> syn::Result<()> {
+        match self.grouped_by() {
             None => Ok(()),
             Some((field, what)) => Err(syn::Error::new(
                 span,

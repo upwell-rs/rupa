@@ -14,8 +14,8 @@ use crate::custom::str_eq;
 use crate::key::{IdArg, KeyError, KeyWriter};
 
 pub use super::model_write::{
-    InsertsKey, KeyField, WriteKind, count_written, insert_key, is_generated, with_values,
-    write_key_field, written_columns, written_fields, written_values,
+    InsertsKey, KeyField, WriteKind, count_written, insert_key, is_generated, optional_key,
+    with_values, write_key_field, written_columns, written_fields, written_values,
 };
 
 /// How a field of type `Self` without an attribute is stored: as the type

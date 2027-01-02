@@ -91,10 +91,55 @@ fn several_models_give_their_rows_in_order() {
 }
 
 #[test]
-#[should_panic(expected = "updates no row of the table it gives back")]
+#[should_panic(expected = "changes no stored row of the table it gives back")]
 fn a_row_that_is_updated_again_is_not_given_back() {
     let mut graph = Graph::inserting_all::<Orders, _>(&[order(None, lines(0))]);
 
     update_order(&mut graph, &["note"], &[]);
     graph.yield_rows::<Orders>();
+}
+
+#[test]
+#[should_panic(expected = "changes no stored row of the table it gives back")]
+fn a_row_that_may_be_deleted_is_not_given_back() {
+    let mut graph = Graph::inserting_all::<Orders, _>(&[order(None, lines(0))]);
+    let all = nested::field(Orders::TABLE, &[]).children;
+
+    graph.delete_except::<Orders>(all, Vec::new(), Vec::new());
+    graph.yield_rows::<Orders>();
+}
+
+#[test]
+fn a_row_given_back_is_inserted_alone_and_the_rows_below_it_together() {
+    let parcels = [
+        nested::Parcel {
+            scans: vec![nested::scan(None, "dock"), nested::scan(None, "truck")],
+            ..nested::parcel(None, "a")
+        },
+        nested::parcel(None, "b"),
+    ];
+    let mut graph = Graph::inserting_all::<nested::Parcels, _>(&parcels);
+
+    graph.yield_keys::<nested::Parcels>();
+
+    let outcomes = vec![
+        row(vec![Value::I64(4)]),
+        Outcome::Affected(2),
+        row(vec![Value::I64(5)]),
+    ];
+    let ran = run(&mut graph, DialectId::Postgres, outcomes).expect("it runs");
+    let ran: Vec<_> = ran.iter().map(nested::short).collect();
+
+    assert_eq!(
+        ran,
+        [
+            "INSERT parcels (code) ('a') RETURNING id",
+            "INSERT scans (place, of) ('dock', 4), ('truck', 4)",
+            "INSERT parcels (code) ('b') RETURNING id",
+        ]
+    );
+    assert_eq!(
+        graph.finish().expect("their ids"),
+        [Value::I64(4), Value::I64(5)]
+    );
 }

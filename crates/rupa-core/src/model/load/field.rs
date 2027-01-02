@@ -15,7 +15,7 @@ use crate::ir::{
 use crate::row::RowCursor;
 use crate::value::{SqlType, Value};
 
-use super::key::Key;
+use super::key::{Key, one_of};
 use super::level::{Level, Sequence, read_link};
 use super::{Keys, Loaded, child_select, column_type, link_types};
 use crate::model::traits::Part;
@@ -240,7 +240,7 @@ where
 
 /// How many keys of `width` values one statement binds, beside the
 /// `params` it binds already, under `max_params`; at least one.
-pub(super) fn chunk_len(max_params: usize, params: usize, width: usize) -> usize {
+pub(crate) fn chunk_len(max_params: usize, params: usize, width: usize) -> usize {
     (max_params.saturating_sub(params) / width).max(1)
 }
 
@@ -251,25 +251,8 @@ pub(super) fn chunk_select(
     keys: impl Iterator<Item = Key>,
 ) -> Statement {
     let mut select = select.clone();
-    let columns = || {
-        link.iter()
-            .map(|(_, child)| ExprNode::Column(ColumnRef::of(SourceId(0), child)))
-    };
-    let filter = match link.len() {
-        1 => ExprNode::In {
-            expr: Box::new(columns().next().expect("a relation has a column")),
-            list: keys
-                .flat_map(|Key(values)| values.into_iter().map(ExprNode::Value))
-                .collect(),
-            negated: false,
-        },
-        _ => ExprNode::RowIn {
-            left: columns().collect(),
-            rows: keys
-                .map(|Key(values)| values.into_iter().map(ExprNode::Value).collect())
-                .collect(),
-        },
-    };
+    let children: Vec<_> = link.iter().map(|(_, child)| *child).collect();
+    let filter = one_of(&children, keys);
 
     select.filter = Some(match select.filter.take() {
         Some(cond) => ExprNode::Binary(BinOp::And, Box::new(cond), Box::new(filter)),
@@ -338,7 +321,7 @@ fn ascending(expr: ExprNode) -> OrderBy {
 }
 
 /// The parameters `select` binds.
-pub(super) fn params(select: &Select) -> usize {
+pub(crate) fn params(select: &Select) -> usize {
     let joins = match &select.from {
         FromClause::Join { joins, .. } => joins.as_slice(),
         FromClause::Table(_) => &[],

@@ -5,6 +5,7 @@ mod between;
 mod declared;
 mod loaded;
 mod models;
+mod writes;
 
 use rupa::core::{InJoin, Src};
 
@@ -13,6 +14,7 @@ use super::*;
 pub use declared::*;
 pub use loaded::*;
 pub use models::*;
+pub use writes::*;
 
 pub(super) async fn seed<E: Executor>(e: &E) {
     insert::<Item>()

@@ -11,6 +11,7 @@ help: the trait `Insertable<_>` is not implemented for `NotInsertable`
    | ^^^^^^^^^^^^^^^^^^^^^^^^
    = note: derive `Insertable` on an input struct with `#[insertable(entity = _)]`, or add `insert` to `_`'s `#[entity(..)]` to insert whole rows
    = note: for a `Model`, add `insert` to its options: `#[model(entity = _, insert)]`; one with `insert(parent = ..)` is inserted only as a `#[loaded(insert)]` field of its parent's model
+   = note: a `Model` that writes the rows of its `#[loaded]` fields is no insert shape: only `insert::<_>().value(..)` and `.values(..)` take one
 help: the trait `Insertable<Note>` is implemented for `Note`
   --> tests/ui/crud_value_not_insertable.rs:5:28
    |
@@ -37,6 +38,7 @@ help: the trait `Insertable<_>` is not implemented for `NotInsertable`
    | ^^^^^^^^^^^^^^^^^^^^^^^^
    = note: derive `Insertable` on an input struct with `#[insertable(entity = _)]`, or add `insert` to `_`'s `#[entity(..)]` to insert whole rows
    = note: for a `Model`, add `insert` to its options: `#[model(entity = _, insert)]`; one with `insert(parent = ..)` is inserted only as a `#[loaded(insert)]` field of its parent's model
+   = note: a `Model` that writes the rows of its `#[loaded]` fields is no insert shape: only `insert::<_>().value(..)` and `.values(..)` take one
 help: the trait `Insertable<Note>` is implemented for `Note`
   --> tests/ui/crud_value_not_insertable.rs:5:28
    |

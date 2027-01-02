@@ -12,6 +12,9 @@ use rupa::sql::script::{Backslash, Grammar, Script};
 use rupa::{Database, SecurityContext, TxOptions};
 
 use super::enums::db_repository_takes_enums;
+use crate::joins::{
+    case_write_failure_leaves_nothing, case_write_generated_keys, case_write_inside_a_transaction,
+};
 use crate::{Harness, NewNote, Note};
 
 /// Runs a DDL script statement by statement through `e`, split by
@@ -115,6 +118,9 @@ pub async fn run_pool_cases(mut fresh: impl AsyncFnMut() -> Database) {
         db_repository_takes_enums,
         db_secure_tx_is_checked_at_run_time,
         db_connections_return_to_the_pool,
+        case_write_generated_keys,
+        case_write_failure_leaves_nothing,
+        case_write_inside_a_transaction,
     );
 }
 

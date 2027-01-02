@@ -1,13 +1,18 @@
 //! The memory backend as a `Database`: one shared connection, through the
 //! registry like any other driver.
 
+mod common;
+
 use rupa::{DbConfig, Driver, Registry};
 use rupa_conformance::{Document, Item, Label, Note, Order, Review, StatusNote};
 use rupa_driver_memory::MemoryDriver;
 
+use common::register_cart;
+
 fn registry() -> Registry {
     Registry::new().with(MemoryDriver::new().setup(|db| {
-        db.register::<Item>()
+        register_cart!(db)
+            .register::<Item>()
             .register::<Note>()
             .register::<Review>()
             .register::<Document>()

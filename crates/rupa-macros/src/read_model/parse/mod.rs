@@ -7,5 +7,6 @@ mod loaded;
 mod model;
 mod write;
 
+pub(super) use self::loaded::LoadedWrites;
 pub(super) use self::model::{FieldKind, Loaded, ModelField, ReadModel};
-pub(super) use self::write::WriteOption;
+pub(super) use self::write::{WriteKeyword, WriteOption};
