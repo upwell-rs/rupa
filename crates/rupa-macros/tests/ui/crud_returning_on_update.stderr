@@ -1,5 +1,5 @@
-error: `returning` applies to `insert`
-  --> tests/ui/crud_returning_on_update.rs:11:13
+error: `update, returning` returns the stored model, read back with its nested rows
+  --> tests/ui/crud_returning_on_update.rs:12:40
    |
-11 |     #[query(update, returning)]
-   |             ^^^^^^
+12 |     fn save(&self, n: &Note) -> Result<u64, DatabaseError>;
+   |                                        ^^^

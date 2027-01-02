@@ -8,6 +8,7 @@ mod generic_models;
 mod generic_shapes;
 mod joins;
 mod keys;
+mod model_writes;
 mod paged;
 mod statics;
 mod streams;

@@ -10,11 +10,15 @@ mod counter;
 mod model;
 mod postgres;
 
-pub use cases::{Case, Lookups, ids, local, memory, ready, sans_io, seeded_pool, sqlite};
+pub use cases::{
+    Case, Lookups, database, ids, local, memory, ready, sans_io, seed_members, seeded_pool, sqlite,
+};
 pub use counter::{CountingAlloc, Counts, Measured, count, installed, measure};
 pub use model::{
-    AsyncMembers, AsyncMembersRepo, HANDLES_SQLITE_DDL, Handle, Handles, HandlesRepo, MEMBERS,
-    MEMBERS_POSTGRES_DDL, MEMBERS_SQLITE_DDL, Member, Members, MembersRepo, SEATS_SQLITE_DDL, Seat,
-    StaticMembers, StaticMembersRepo, handle_name, handles, member_fields, members, seats,
+    AsyncMembers, AsyncMembersRepo, Author, AuthorModel, Comment, CommentModel, HANDLES_SQLITE_DDL,
+    Handle, Handles, HandlesRepo, MEMBERS, MEMBERS_POSTGRES_DDL, MEMBERS_SQLITE_DDL, Member,
+    MemberModel, MemberRow, Members, MembersRepo, NOTES_SQLITE_DDL, NewNote, Note, NoteModel,
+    POSTS_SQLITE_DDL, Post, PostModel, SEATS_SQLITE_DDL, Seat, StaticMembers, StaticMembersRepo,
+    handle_name, handles, member_fields, members, seats,
 };
 pub use postgres::{POSTGRES_CASES, postgres};

@@ -260,6 +260,7 @@ where
         case_write_returns_a_flat_model,
         case_write_returns_a_grouped_model,
         case_write_through_a_dyn_connection,
+        case_write_through_a_repository,
     );
 }
 

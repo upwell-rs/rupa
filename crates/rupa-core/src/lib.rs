@@ -175,6 +175,11 @@ pub mod __macro_support {
     pub use crate::prepared::RowRefs;
     pub use crate::prepared::{Bind, Placeholder, StaticQuery, StaticStatement};
     pub use crate::query::Query;
+    #[cfg(any(feature = "sync", feature = "async"))]
+    pub use crate::repo::{
+        Affected, InsertQuery, ManyIds, OneId, Returned, Run, begin, insert_every, insert_once,
+        insert_one, insert_query, listed, update_one,
+    };
     pub use crate::repo::{DynRepository, ErrInto, RepoIter};
     #[cfg(feature = "async")]
     pub use crate::repo::{

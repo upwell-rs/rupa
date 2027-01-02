@@ -106,31 +106,55 @@ impl Default for Lookups {
     }
 }
 
-fn seed(exec: &mut SqliteExecutor) {
+/// Runs the statements of `ddl` on `exec`.
+fn create_tables(exec: &mut SqliteExecutor, ddl: &str) {
     exec.connection()
-        .execute_batch(MEMBERS_SQLITE_DDL)
-        .expect("members table created");
-    exec.connection()
-        .execute_batch(HANDLES_SQLITE_DDL)
-        .expect("handles table created");
+        .execute_batch(ddl)
+        .expect("tables created");
+}
+
+/// An in-memory SQLite database with the tables of `ddl`.
+pub fn database(ddl: &str) -> SqliteExecutor {
+    let mut exec = SqliteExecutor::open_in_memory().expect("SQLite opens");
+
+    create_tables(&mut exec, ddl);
+
+    exec
+}
+
+/// Inserts [`members`] into their table.
+pub fn seed_members(exec: &SqliteExecutor) {
     insert::<Member>()
         .values(&members())
         .affected()
         .execute(exec)
         .expect("members seeded");
+}
+
+fn seed(exec: &mut SqliteExecutor) {
+    create_tables(exec, MEMBERS_SQLITE_DDL);
+    create_tables(exec, HANDLES_SQLITE_DDL);
+    seed_members(exec);
     insert::<Handle>()
         .values(&handles())
         .affected()
         .execute(exec)
         .expect("handles seeded");
-    exec.connection()
-        .execute_batch(SEATS_SQLITE_DDL)
-        .expect("seats table created");
+    create_tables(exec, SEATS_SQLITE_DDL);
     insert::<Seat>()
         .values(&seats())
         .affected()
         .execute(exec)
         .expect("seats seeded");
+}
+
+/// An in-memory SQLite database seeded as [`seeded_pool`] is.
+fn seeded_executor() -> SqliteExecutor {
+    let mut exec = SqliteExecutor::open_in_memory().expect("SQLite opens");
+
+    seed(&mut exec);
+
+    exec
 }
 
 /// An in-memory SQLite pool (one connection) with the seeded members.
@@ -212,13 +236,7 @@ pub fn sqlite() -> Vec<Case> {
     let pool = seeded_pool();
     let database = Database::new(Blocking(seeded_pool()));
     let pool_database = Database::new(Blocking(seeded_pool()));
-    let exec = {
-        let mut exec = SqliteExecutor::open_in_memory().expect("SQLite opens");
-
-        seed(&mut exec);
-
-        exec
-    };
+    let exec = seeded_executor();
     let repo = MembersRepo::new(seeded_pool());
     let filter_repo = MembersRepo::new(seeded_pool());
     let shared: Arc<dyn AsyncMembers> = Arc::new(AsyncMembersRepo::new(seeded_pool()));
@@ -231,22 +249,10 @@ pub fn sqlite() -> Vec<Case> {
     let handle_repo = HandlesRepo::new(seeded_pool());
     let handle_names: Vec<String> = (1..=MEMBERS).map(handle_name).collect();
     let mut next_handle = 0;
-    let seat_exec = {
-        let mut exec = SqliteExecutor::open_in_memory().expect("SQLite opens");
-
-        seed(&mut exec);
-
-        exec
-    };
+    let seat_exec = seeded_executor();
     let seat_keys: Vec<(i64, String)> = seats().into_iter().map(|s| (s.team, s.handle)).collect();
     let mut next_seat = 0;
-    let blocking = {
-        let mut exec = SqliteExecutor::open_in_memory().expect("SQLite opens");
-
-        seed(&mut exec);
-
-        Blocking(exec)
-    };
+    let blocking = Blocking(seeded_executor());
     let mut blocking_id = ids();
     let writes = {
         let pool = seeded_pool();

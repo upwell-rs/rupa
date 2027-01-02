@@ -1,0 +1,5 @@
+error: an `insert` returns `u64`, `bool` or the row's id; add `returning` to get the stored row(s)
+  --> tests/ui/repo_insert_optional_id.rs:13:44
+   |
+13 |     fn write(&self, note: &Note) -> Result<Option<i64>, DatabaseError>;
+   |                                            ^^^^^^^^^^^

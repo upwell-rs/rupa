@@ -210,6 +210,10 @@ name = "sqlite_repository_crud"
 required-features = ["sqlite"]
 
 [[example]]
+name = "sqlite_model_writes"
+required-features = ["sqlite"]
+
+[[example]]
 name = "memory_repository_test"
 required-features = ["memory"]
 test = true

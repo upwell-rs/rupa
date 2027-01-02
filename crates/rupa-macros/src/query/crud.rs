@@ -56,6 +56,45 @@ pub(crate) fn is_many(ty: &Type) -> bool {
     matches!(inner, Type::Slice(_)) || single_generic(inner, "Vec").is_some()
 }
 
+/// The type of one of the values `ty` holds: `V` of `&[V]`, `Vec<V>` or
+/// `&Vec<V>`; `ty` itself, without its reference, for one value.
+pub(crate) fn element_type(ty: &Type) -> &Type {
+    match deref_type(ty).unwrap_or(ty) {
+        Type::Slice(slice) => &slice.elem,
+        other => single_generic(other, "Vec").unwrap_or(other),
+    }
+}
+
+/// Why a count can't be the result of `insert, returning`.
+pub(crate) const RETURNED_ROWS: &str =
+    "`insert, returning` returns the stored row(s): `T` or `Vec<T>`";
+
+/// The one parameter of a CRUD method that takes its value or its id.
+pub(crate) fn value_param<'a>(
+    attr: &QueryAttr,
+    sig: &'a Signature,
+) -> syn::Result<&'a (Ident, Type)> {
+    let (crud, span) = attr.crud.expect("checked by caller");
+
+    if let [param] = sig.params.as_slice() {
+        return Ok(param);
+    }
+
+    let what = match crud {
+        Crud::Get => "the id",
+        Crud::Insert => "the value(s) to insert",
+        Crud::Update => "the value describing the update",
+        Crud::Delete if attr.entity.is_some() => "the id",
+        Crud::Delete => "the value to delete (or name `entity` and take the id)",
+        Crud::Upsert => "the value(s) to insert or update",
+    };
+
+    Err(syn::Error::new(
+        span,
+        format!("this method takes exactly one parameter: {what}"),
+    ))
+}
+
 pub(crate) fn crud_body(
     ms: &TokenStream,
     attr: &QueryAttr,
@@ -91,20 +130,7 @@ pub(crate) fn crud_body(
         );
     }
 
-    let [(param, param_ty)] = sig.params.as_slice() else {
-        let what = match crud {
-            Crud::Get => "the id",
-            Crud::Insert => "the value(s) to insert",
-            Crud::Update => "the value describing the update",
-            Crud::Delete if attr.entity.is_some() => "the id",
-            Crud::Delete => "the value to delete (or name `entity` and take the id)",
-            Crud::Upsert => "the value(s) to insert or update",
-        };
-        return Err(syn::Error::new(
-            span,
-            format!("this method takes exactly one parameter: {what}"),
-        ));
-    };
+    let (param, param_ty) = value_param(attr, sig)?;
     let value = value_ref(param, param_ty);
 
     Ok(match crud {
@@ -125,10 +151,7 @@ pub(crate) fn crud_body(
             let rows = insert_rows(ms, sig, param_ty, &value, &quote_spanned!(span=> _), span);
             if attr.returning {
                 if matches!(shape, Shape::U64 | Shape::Bool) {
-                    return Err(syn::Error::new(
-                        sig.result_span,
-                        "`insert, returning` returns the stored row(s): `T` or `Vec<T>`",
-                    ));
+                    return Err(syn::Error::new(sig.result_span, RETURNED_ROWS));
                 }
 
                 quote_spanned!(sig.result_span=> #rows.returning::<#result>())
@@ -140,17 +163,21 @@ pub(crate) fn crud_body(
                     ));
                 }
 
-                let entity = attr
-                    .entity
-                    .as_ref()
-                    .map(|e| quote!(#e))
-                    .unwrap_or(quote_spanned!(span=> _));
+                let entity = attr.entity_or_inferred(span);
                 let rows = insert_rows(ms, sig, param_ty, &value, &entity, span);
 
                 quote_spanned!(sig.result_span=> #rows.build::<#result>())
             }
         }
         Crud::Update => {
+            if attr.returning {
+                return Err(syn::Error::new(
+                    span,
+                    "`update, returning` reads a model back with more statements, which takes a \
+                     `#[repository]` method; a `#[query]` function builds one",
+                ));
+            }
+
             if !matches!(shape, Shape::U64 | Shape::Bool) {
                 return Err(syn::Error::new(
                     sig.result_span,
@@ -249,15 +276,7 @@ fn upsert(
 
     let (entity, inferred) = match &attr.entity {
         Some(entity) => (entity, false),
-        None => {
-            let inner = deref_type(param_ty).unwrap_or(param_ty);
-            let entity = match inner {
-                Type::Slice(s) => &*s.elem,
-                other => single_generic(other, "Vec").unwrap_or(other),
-            };
-
-            (entity, true)
-        }
+        None => (element_type(param_ty), true),
     };
     let entity_tokens = quote!(#entity);
     let columns = |fields: &[Ident]| {

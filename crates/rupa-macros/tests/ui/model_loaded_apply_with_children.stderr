@@ -13,7 +13,7 @@ help: the trait `Updatable<User>` is not implemented for `UserEdit`
    | ^^^^^^^^^^^^^^^^^^^
    = note: derive `Updatable` on a patch struct with `#[updatable(entity = User)]`, or add `update` to `User`'s `#[entity(..)]` to write whole rows back by id
    = note: for a `Model`, add `update` to its options and mark its key: `#[model(entity = User, update)]` and `#[id]`
-   = note: a `Model` that writes the rows of its `#[loaded]` fields is no update shape: only `update::<User>().one(..)` takes one
+   = note: a `Model` that writes the rows of its `#[loaded]` fields is no update shape: only `update::<User>().one(..)` and repository methods that return `()` or, with `returning`, the model take one
 help: the trait `Updatable<Post>` is implemented for `PostEdit`
   --> tests/ui/model_loaded_apply_with_children.rs:13:10
    |
