@@ -9,6 +9,8 @@ use syn::{Ident, LitInt, LitStr, Token, Type};
 
 use crate::dsl::{self, Expr};
 
+use super::parse_fields;
+
 pub enum Count {
     Param(Ident),
     Lit(LitInt),
@@ -95,46 +97,6 @@ pub enum UpsertTarget {
 pub enum UpsertAction {
     Update(Vec<Ident>),
     Nothing,
-}
-
-/// The most fields `on = (..)` or `update = (..)` takes: the largest tuple
-/// of column handles the upsert builder accepts.
-const MAX_FIELDS: usize = 8;
-
-/// `field` or `(a, b, ..)`: one to [`MAX_FIELDS`] distinct fields.
-fn parse_fields(input: ParseStream) -> syn::Result<Vec<Ident>> {
-    if !input.peek(syn::token::Paren) {
-        return Ok(vec![input.parse()?]);
-    }
-
-    let content;
-    let paren = syn::parenthesized!(content in input);
-    let fields = syn::punctuated::Punctuated::<Ident, Token![,]>::parse_terminated(&content)?;
-    if fields.is_empty() {
-        return Err(syn::Error::new(
-            paren.span.join(),
-            "expected at least one field",
-        ));
-    }
-
-    let mut seen = BTreeSet::new();
-    for (n, field) in fields.iter().enumerate() {
-        if n == MAX_FIELDS {
-            return Err(syn::Error::new(
-                field.span(),
-                format!("at most {MAX_FIELDS} fields"),
-            ));
-        }
-
-        if !seen.insert(field) {
-            return Err(syn::Error::new(
-                field.span(),
-                format!("`{field}` given twice"),
-            ));
-        }
-    }
-
-    Ok(fields.into_iter().collect())
 }
 
 #[derive(Default)]

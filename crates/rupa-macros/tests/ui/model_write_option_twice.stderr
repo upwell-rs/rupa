@@ -1,0 +1,5 @@
+error: `insert` given twice
+  --> tests/ui/model_write_option_twice.rs:11:33
+   |
+11 | #[model(entity = Order, insert, insert)]
+   |                                 ^^^^^^

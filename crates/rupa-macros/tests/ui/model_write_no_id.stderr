@@ -1,0 +1,5 @@
+error: `update` writes the row the model's key names: mark each key field with `#[id]`
+  --> tests/ui/model_write_no_id.rs:11:25
+   |
+11 | #[model(entity = Order, update)]
+   |                         ^^^^^^

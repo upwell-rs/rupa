@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: this Insertable struct is missing field `customer` of `Order`, which is neither nullable nor generated; add the field, or mark it `#[column(generated)]` on `Order` if the database supplies it
+  --> tests/ui/model_write_missing_required.rs:11:25
+   |
+11 | #[model(entity = Order, insert)]
+   |                         ^^^^^^ evaluation of `_` failed here

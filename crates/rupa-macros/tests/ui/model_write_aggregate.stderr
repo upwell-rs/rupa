@@ -1,0 +1,5 @@
+error: `insert` writes rows of the table, but `orders` is an aggregate: the model's rows are groups, which no table row stands for
+  --> tests/ui/model_write_aggregate.rs:11:25
+   |
+11 | #[model(entity = Order, insert)]
+   |                         ^^^^^^

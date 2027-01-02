@@ -124,6 +124,7 @@ pub fn derive_composite(input: TokenStream) -> TokenStream {
         inner_join,
         left_join,
         loaded,
+        id,
         rupa
     )
 )]
