@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: `insert` of `customer` writes `NULL` for `None`, but a column that refers to its row can't be `NULL`: make the field an `#[inner_join]` that is no `Option`
+  --> tests/ui/model_join_insert_none_not_null.rs:28:40
+   |
+28 |     #[left_join(via = Order::customer, insert)]
+   |                                        ^^^^^^ evaluation of `_` failed here

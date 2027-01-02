@@ -108,7 +108,43 @@ CREATE TABLE conformance.cart_options (
     PRIMARY KEY (cart_id, kind, code)
 );
 CREATE TABLE conformance.cart_codes (
-    code    VARCHAR(64) PRIMARY KEY,
-    cart_id BIGINT NOT NULL,
-    amount  INT NOT NULL
+    code     VARCHAR(64) PRIMARY KEY,
+    cart_id  BIGINT NOT NULL,
+    amount   INT NOT NULL,
+    buyer_id BIGINT
+);
+CREATE TABLE conformance.cart_addresses (
+    id      BIGINT AUTO_INCREMENT PRIMARY KEY,
+    city    VARCHAR(255) NOT NULL
+);
+CREATE TABLE conformance.cart_buyers (
+    id         BIGINT AUTO_INCREMENT PRIMARY KEY,
+    name       VARCHAR(255) NOT NULL,
+    address_id BIGINT,
+    CONSTRAINT cart_buyers_address FOREIGN KEY (address_id)
+        REFERENCES conformance.cart_addresses (id)
+);
+CREATE TABLE conformance.cart_orders (
+    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
+    note      VARCHAR(255) NOT NULL,
+    buyer_id  BIGINT NOT NULL,
+    payer_id  BIGINT,
+    seat_cart BIGINT,
+    seat_slot INT,
+    CONSTRAINT cart_orders_buyer FOREIGN KEY (buyer_id)
+        REFERENCES conformance.cart_buyers (id),
+    CONSTRAINT cart_orders_payer FOREIGN KEY (payer_id)
+        REFERENCES conformance.cart_buyers (id),
+    CONSTRAINT cart_orders_seat FOREIGN KEY (seat_cart, seat_slot)
+        REFERENCES conformance.cart_slots (cart_id, slot)
+);
+CREATE TABLE conformance.cart_categories (
+    id        BIGINT AUTO_INCREMENT PRIMARY KEY,
+    name      VARCHAR(255) NOT NULL,
+    parent_id BIGINT,
+    pinned_id BIGINT,
+    CONSTRAINT cart_categories_parent FOREIGN KEY (parent_id)
+        REFERENCES conformance.cart_categories (id),
+    CONSTRAINT cart_categories_pinned FOREIGN KEY (pinned_id)
+        REFERENCES conformance.cart_categories (id)
 );

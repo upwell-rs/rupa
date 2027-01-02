@@ -39,7 +39,7 @@ help: the trait `rupa::__macro_support::NestedInsert<Post>` is not implemented f
 13 | pub struct PostEdit { #[id] id: Option<i64>, title: String }
    | ^^^^^^^^^^^^^^^^^^^
    = note: add `insert` to the model's options: `#[model(entity = Post, insert)]`, or `insert(parent = column)` where the parent supplies a column
-   = note: a `#[loaded]` field with write options holds a `#[derive(Model)]` of the rows, not an entity
+   = note: a `#[loaded]` or joined field with write options holds a `#[derive(Model)]` of the rows, not an entity
 help: the trait `rupa::__macro_support::NestedInsert<User>` is implemented for `UserEdit`
   --> tests/ui/model_loaded_write_no_capability.rs:15:10
    |
@@ -124,7 +124,7 @@ help: the trait `rupa::__macro_support::NestedInsert<Post>` is not implemented f
 13 | pub struct PostEdit { #[id] id: Option<i64>, title: String }
    | ^^^^^^^^^^^^^^^^^^^
    = note: add `insert` to the model's options: `#[model(entity = Post, insert)]`, or `insert(parent = column)` where the parent supplies a column
-   = note: a `#[loaded]` field with write options holds a `#[derive(Model)]` of the rows, not an entity
+   = note: a `#[loaded]` or joined field with write options holds a `#[derive(Model)]` of the rows, not an entity
 help: the trait `rupa::__macro_support::NestedInsert<User>` is implemented for `UserEdit`
   --> tests/ui/model_loaded_write_no_capability.rs:15:10
    |

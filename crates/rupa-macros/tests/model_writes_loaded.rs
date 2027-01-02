@@ -3,32 +3,16 @@
 
 #[path = "support/loaded_models.rs"]
 mod loaded_models;
-#[path = "support/write_models.rs"]
-#[expect(
-    dead_code,
-    reason = "only the questions of the shared models are used here"
-)]
-mod write_models;
-
-use std::marker::PhantomData;
+#[path = "support/write_shapes.rs"]
+mod write_shapes;
 
 use loaded_models::{
     Adding, AnyOrder, Editing, InvoiceEdit, Item, ItemEdit, Line, LineKey, MarkEdit, Order,
     OrderEdit, Pruning, database, item, line, order,
 };
-use rupa::Updatable;
 use rupa::prelude::*;
 use rupa_driver_memory::MemoryDb;
-use write_models::{Inserts, Otherwise};
-
-/// Whether `T` is an update shape of `E`, as [`Inserts`] tells for inserts.
-struct Updates<T, E>(PhantomData<(T, E)>);
-
-impl<T, E> Otherwise for Updates<T, E> {}
-
-impl<E: Relation, T: Updatable<E>> Updates<T, E> {
-    const ANSWER: bool = true;
-}
+use write_shapes::{Inserts, Otherwise, Updates};
 
 /// A database holding [`order`], and the order as it is stored.
 fn stored() -> (MemoryDb, OrderEdit) {

@@ -31,8 +31,34 @@ pub struct Rev;
     note = "declare one with `#[column(references = ..)]` on the referring column; a join can give its condition instead: `inner_join_on` / `left_join_on`, or `on = ..` on a model's joined field"
 )]
 pub trait JoinTo<E, D, R> {
+    /// The columns the condition equates, each of `Self` with its `E` one.
+    /// Generated code's; not public API.
+    #[doc(hidden)]
+    const LINK: &'static [(&'static str, &'static str)];
+
     /// The `ON` condition, with `Self` as source `new` and `E` as `earlier`.
     fn on(new: SourceId, earlier: SourceId) -> ExprNode;
+}
+
+/// The [`JoinTo::LINK`] of a relation of `N` columns: `new`, the columns of
+/// the joined side, paired in order with `earlier`.
+///
+/// Sides of different lengths are left unpaired at the end: [`RefersTo`] and
+/// [`RefersToKey`] refuse to compile such a relation, at the target it names.
+#[doc(hidden)]
+pub const fn relation_link<const N: usize>(
+    new: &[&'static str],
+    earlier: &[&'static str],
+) -> [(&'static str, &'static str); N] {
+    let mut link = [("", ""); N];
+    let mut i = 0;
+
+    while i < N && i < new.len() && i < earlier.len() {
+        link[i] = (new[i], earlier[i]);
+        i += 1;
+    }
+
+    link
 }
 
 /// `fk = target.id`: the `ON` condition of a declared relation. `fk` is the

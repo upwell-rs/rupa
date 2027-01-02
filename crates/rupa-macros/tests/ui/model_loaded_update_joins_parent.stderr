@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: `update` of `lines` never changes the columns that refer to this row, but `LineEdit` changes one of them, with the row it inserts through a join: give the list a child model whose join has no `insert`, such as one with `update` only or none
+  --> tests/ui/model_loaded_update_joins_parent.rs:27:14
+   |
+27 |     #[loaded(update)]
+   |              ^^^^^^ evaluation of `_::_` failed here

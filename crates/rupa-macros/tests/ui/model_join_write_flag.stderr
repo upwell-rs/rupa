@@ -1,0 +1,29 @@
+error: `insert` given twice
+  --> tests/ui/model_join_write_flag.rs:26:84
+   |
+26 | pub struct InsertTwice { note: String, #[inner_join(insert, via = Order::customer, insert)] customer: CustomerEdit }
+   |                                                                                    ^^^^^^
+
+error: `update` given twice
+  --> tests/ui/model_join_write_flag.rs:30:83
+   |
+30 | pub struct UpdateTwice { note: String, #[left_join(via = Order::reviewer, update, update)] reviewer: Option<CustomerEdit> }
+   |                                                                                   ^^^^^^
+
+error: `insert` is a flag and takes no value
+  --> tests/ui/model_join_write_flag.rs:34:76
+   |
+34 | pub struct InsertValue { note: String, #[inner_join(via = Order::customer, insert = true)] customer: CustomerEdit }
+   |                                                                            ^^^^^^
+
+error: `update` is a flag and takes no value
+  --> tests/ui/model_join_write_flag.rs:38:74
+   |
+38 | pub struct UpdateList { note: String, #[left_join(via = Order::reviewer, update(note))] reviewer: Option<CustomerEdit> }
+   |                                                                          ^^^^^^
+
+error: expected `via = Entity::relation`, `on = <condition>`, `insert` or `update`
+  --> tests/ui/model_join_write_flag.rs:42:72
+   |
+42 | pub struct Unknown { note: String, #[inner_join(via = Order::customer, upsert)] customer: CustomerEdit }
+   |                                                                        ^^^^^^

@@ -1,0 +1,11 @@
+error: `insert` of `customer` never runs without `insert` or `update` on the model: add it to `#[model(..)]`
+  --> tests/ui/model_join_write_never_runs.rs:26:73
+   |
+26 | pub struct ReadOnly { note: String, #[inner_join(via = Order::customer, insert)] customer: CustomerEdit }
+   |                                                                         ^^^^^^
+
+error: `update` of `reviewer` never runs without `update` on the model: add it to `#[model(..)]`
+  --> tests/ui/model_join_write_never_runs.rs:30:80
+   |
+30 | pub struct NoUpdate { note: String, #[left_join(via = Order::reviewer, insert, update)] reviewer: Option<CustomerEdit> }
+   |                                                                                ^^^^^^
