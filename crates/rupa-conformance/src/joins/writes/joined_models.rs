@@ -167,15 +167,6 @@ pub(super) async fn seed_buyers<E: Transactional>(e: &E) {
         .expect("inserts a buyer");
 }
 
-/// Inserts `order` with the rows it joins, and gives its key.
-pub(super) async fn place<E: Transactional>(e: &E, order: &OrderEdit) -> i64 {
-    insert::<CartOrder>()
-        .value(order)
-        .execute(e)
-        .await
-        .expect("inserts the order")
-}
-
 /// The stored order `$id`, read as the model `$model`.
 macro_rules! order_as {
     ($model:ty, $e:expr, $id:expr) => {

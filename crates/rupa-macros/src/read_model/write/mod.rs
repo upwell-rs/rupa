@@ -9,6 +9,7 @@
 //! traits of the write graph are emitted for every model with a write option,
 //! and `KeyedModel` for every model with a key.
 
+mod bounds;
 mod checks;
 mod children;
 mod field;

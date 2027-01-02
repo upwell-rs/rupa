@@ -1,25 +1,10 @@
 //! `update` alone on an inserting model that lacks the reference column.
 use rupa::prelude::*;
 
-#[derive(Debug, Clone, PartialEq, Entity)]
-#[entity(table = "customers", insert, update, delete)]
-pub struct Customer { #[id(generated)] id: i64, name: String }
+#[path = "common/joined.rs"]
+mod joined;
 
-#[derive(Debug, Clone, PartialEq, Entity)]
-#[entity(table = "orders", insert, update, delete)]
-pub struct Order {
-    #[id(generated)]
-    id: i64,
-    #[column(references = Customer)]
-    customer_id: i64,
-    #[column(references = Customer)]
-    reviewer_id: Option<i64>,
-    note: String,
-}
-
-#[derive(Model)]
-#[model(entity = Customer, insert, update)]
-pub struct CustomerEdit { #[id] id: Option<i64>, name: String }
+use joined::{CustomerEdit, Order};
 
 /// The column can be `NULL`, so an insert would leave it so.
 #[derive(Model)]

@@ -37,6 +37,7 @@ mod model;
 mod on;
 mod query;
 mod read_model;
+mod relation;
 mod repository;
 mod schema_change;
 mod table;

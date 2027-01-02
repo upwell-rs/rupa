@@ -9,8 +9,8 @@ use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::{DeriveInput, Ident, Path};
 
-use crate::entity::{Relation, relation_items};
 use crate::model;
+use crate::relation::{Relation, relation_items};
 
 /// One declared composite foreign key.
 pub struct ForeignKeyDecl {

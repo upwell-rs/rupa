@@ -196,6 +196,20 @@ pub(super) fn new_cart(own_code: &str) -> CartEdit {
     }
 }
 
+/// Inserts `model` with the rows nested in it, and gives its key.
+pub(super) async fn place<T, E, M>(e: &E, model: &M) -> i64
+where
+    T: Relation + CanInsert,
+    E: Transactional,
+    M: InsertValue<T, Insert = Write<i64, InsertOf<T, M>>>,
+{
+    insert::<T>()
+        .value(model)
+        .execute(e)
+        .await
+        .expect("inserts the model")
+}
+
 /// Saves `model`, a model with nested rows, over the stored one.
 pub(super) async fn save<T, E, M>(e: &E, model: &M)
 where
@@ -232,11 +246,7 @@ pub(super) async fn load<E: Executor>(e: &E, id: i64) -> CartEdit {
 
 /// Inserts `cart` and reads it back.
 pub(super) async fn stored<E: Transactional>(e: &E, cart: CartEdit) -> CartEdit {
-    let id = insert::<Cart>()
-        .value(&cart)
-        .execute(e)
-        .await
-        .expect("inserts the cart");
+    let id = place(e, &cart).await;
 
     load(e, id).await
 }

@@ -18,7 +18,10 @@ mod plain_sync;
 mod repository;
 mod returning;
 
-use rupa::{ConstraintKind, ErrorKind, UpdateOf, UpdateValue, Write, WriteError};
+use rupa::{
+    CanInsert, ConstraintKind, ErrorKind, InsertOf, InsertValue, UpdateOf, UpdateValue, Write,
+    WriteError,
+};
 
 use super::*;
 

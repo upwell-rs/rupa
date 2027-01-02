@@ -36,7 +36,6 @@ pub(crate) fn value_ref(ident: &Ident, ty: &Type) -> TokenStream {
     }
 }
 
-/// Whether `ty` holds several values: `&[V]`, `Vec<V>`, `&Vec<V>`.
 /// Whether `ty` is a path whose last segment is `name` with no arguments, so
 /// `Upserted` and `rupa::Upserted` both match.
 fn ends_with(ty: &Type, name: &str) -> bool {
@@ -51,6 +50,7 @@ fn ends_with(ty: &Type, name: &str) -> bool {
             .is_some_and(|s| s.ident == name && s.arguments.is_none())
 }
 
+/// Whether `ty` holds several values: `&[V]`, `Vec<V>`, `&Vec<V>`.
 pub(crate) fn is_many(ty: &Type) -> bool {
     let inner = deref_type(ty).unwrap_or(ty);
     matches!(inner, Type::Slice(_)) || single_generic(inner, "Vec").is_some()
